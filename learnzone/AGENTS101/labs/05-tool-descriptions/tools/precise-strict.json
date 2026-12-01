@@ -1,0 +1,33 @@
+[
+  {"type": "function", "function": {
+    "name": "filings_search_report",
+    "description": "Search the text of one company's annual report for a fiscal year and return matching passages with page number and section. Use it to find figures that are NOT line items (headcount, backlog, dividends, leases) or to locate where something is disclosed. Do NOT use it to read revenue, ebitda, net_income, net_debt, total_assets or cash: use filings_get_line_item for those. Set response_format to \"concise\" (short snippets, about 60 tokens each) unless you need the whole page (\"detailed\", about 2,500 tokens per page). Numbers in a passage keep the unit written in it, e.g. \"EUR 2.1 billion\". Example: {\"company\": \"ACME SA\", \"fiscal_year\": 2024, \"query\": \"employees\", \"response_format\": \"concise\"}.",
+    "parameters": {"type": "object",
+      "properties": {
+        "company": {"type": "string", "enum": ["ACME SA", "Brightwater plc", "Corvo SpA", "Delta Holdings Inc"]},
+        "fiscal_year": {"type": "integer", "minimum": 2000, "maximum": 2100, "description": "Fiscal year label as printed on the report cover: FY2024 -> 2024."},
+        "query": {"type": "string", "description": "A few keywords, e.g. \"lease liabilities\"."},
+        "response_format": {"type": "string", "enum": ["concise", "detailed"]}},
+      "required": ["company", "fiscal_year", "query", "response_format"],
+      "additionalProperties": false}}},
+  {"type": "function", "function": {
+    "name": "filings_get_line_item",
+    "description": "Return one reported figure from a company's audited annual report already loaded in the filings database. Use when you know the company, the fiscal year and the line item. Do NOT use to search free text; use filings_search_report for that. The value is as reported: read currency and scale (units, thousands or millions) from the result and convert yourself. period_end in the result is the fiscal year end date; use it as rate_date for fx_get_closing_rate. Example: {\"company\": \"ACME SA\", \"fiscal_year\": 2024, \"line_item\": \"net_debt\"}.",
+    "parameters": {"type": "object",
+      "properties": {
+        "company": {"type": "string", "enum": ["ACME SA", "Brightwater plc", "Corvo SpA", "Delta Holdings Inc"]},
+        "fiscal_year": {"type": "integer", "minimum": 2000, "maximum": 2100, "description": "Fiscal year label as printed on the report cover: FY2024 -> 2024."},
+        "line_item": {"type": "string", "enum": ["revenue", "ebitda", "net_income", "net_debt", "total_assets", "cash"]}},
+      "required": ["company", "fiscal_year", "line_item"],
+      "additionalProperties": false}}},
+  {"type": "function", "function": {
+    "name": "fx_get_closing_rate",
+    "description": "Return the closing exchange rate on one date: how many units of quote_currency one unit of base_currency buys. It does not convert amounts: multiply the amount by the rate yourself. To state a reported figure in another currency, use the period_end of that figure as rate_date. Example: {\"base_currency\": \"USD\", \"quote_currency\": \"EUR\", \"rate_date\": \"2024-12-31\"} returns 1 USD = 0.96 EUR.",
+    "parameters": {"type": "object",
+      "properties": {
+        "base_currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217 code, e.g. USD."},
+        "quote_currency": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "ISO 4217 code, e.g. EUR."},
+        "rate_date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "ISO 8601 date, YYYY-MM-DD."}},
+      "required": ["base_currency", "quote_currency", "rate_date"],
+      "additionalProperties": false}}}
+]

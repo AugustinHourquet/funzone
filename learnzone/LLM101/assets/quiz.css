@@ -1,0 +1,57 @@
+/* Styles for assets/quiz.js. Relies on tokens from course.css. */
+.quiz { margin: 1.5rem 0 2rem; }
+.quiz-card {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1rem 1.1rem;
+  margin-bottom: 1rem;
+  background: var(--bg);
+}
+.quiz-q { margin: 0 0 0.8rem; }
+.quiz-n { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin-right: 0.3rem; }
+.quiz-options { display: grid; gap: 0.45rem; }
+.quiz-option {
+  display: flex;
+  gap: 0.7rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 0.55rem 0.8rem;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.quiz-option:hover:not(:disabled) { border-color: var(--muted); }
+.quiz-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.quiz-option:disabled { cursor: default; }
+.quiz-letter { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); flex: none; }
+.quiz-option.is-correct { border-color: var(--good); background: var(--v-soft); }
+.quiz-option.is-wrong { border-color: var(--bad); background: var(--accent-soft); }
+.quiz-feedback { display: none; font-size: 0.9rem; margin-top: 0.8rem; line-height: 1.5; }
+.quiz-feedback.shown { display: block; }
+.quiz-feedback .good { color: var(--good); }
+.quiz-feedback .bad { color: var(--bad); }
+.quiz-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.quiz-score { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); margin: 0; }
+.quiz-reset {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+}

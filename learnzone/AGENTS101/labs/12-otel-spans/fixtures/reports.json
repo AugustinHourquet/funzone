@@ -1,0 +1,325 @@
+{
+ "_note": "Fictional companies and figures, written for this lab; not from any real filing. Sessions 7, 13 and 18 are scanned PDFs (slow extract_table).",
+ "reports": [
+  {
+   "session": 1,
+   "company": "Norrvik Logistics AB",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    17,
+    47
+   ],
+   "table_page": 47,
+   "table": {
+    "net_debt_eur_m": 184.2,
+    "ebitda_eur_m": 117.3
+   },
+   "page_text": "Norrvik Logistics AB | Annual report 2025 | Notes to the consolidated financial statements | page 47\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   114.2     108.5\nTerm loans and revolving facility         75.5      68.0\nLease liabilities (IFRS 16)               35.0      33.9\nLess: cash and cash equivalents          -40.5     -39.1\nNet debt                                 184.2     171.3\n\nOperating profit                          83.3      79.1\nDepreciation and amortisation             34.0      33.5\nEBITDA                                   117.3     112.6\n\nNet debt / EBITDA                         1.57      1.52\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 2,
+   "company": "Calder Ridge Foods plc",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    24,
+    54
+   ],
+   "table_page": 54,
+   "table": {
+    "net_debt_eur_m": 315.4,
+    "ebitda_eur_m": 154.6
+   },
+   "page_text": "Calder Ridge Foods plc | Annual report 2025 | Notes to the consolidated financial statements | page 54\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   195.5     185.7\nTerm loans and revolving facility        129.3     116.4\nLease liabilities (IFRS 16)               59.9      58.1\nLess: cash and cash equivalents          -69.3     -66.9\nNet debt                                 315.4     293.3\n\nOperating profit                         109.8     104.3\nDepreciation and amortisation             44.8      44.1\nEBITDA                                   154.6     148.4\n\nNet debt / EBITDA                         2.04      1.98\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 3,
+   "company": "Vessant Energie SA",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    31,
+    61
+   ],
+   "table_page": 61,
+   "table": {
+    "net_debt_eur_m": 481.7,
+    "ebitda_eur_m": 191.9
+   },
+   "page_text": "Vessant Energie SA | Annual report 2025 | Notes to the consolidated financial statements | page 61\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   298.7     283.8\nTerm loans and revolving facility        197.5     177.8\nLease liabilities (IFRS 16)               91.5      88.8\nLess: cash and cash equivalents         -106.0    -102.4\nNet debt                                 481.7     448.0\n\nOperating profit                         136.2     129.4\nDepreciation and amortisation             55.7      54.8\nEBITDA                                   191.9     184.2\n\nNet debt / EBITDA                         2.51      2.43\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 4,
+   "company": "Halvorsen Marine ASA",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    38,
+    68
+   ],
+   "table_page": 68,
+   "table": {
+    "net_debt_eur_m": 683.0,
+    "ebitda_eur_m": 229.2
+   },
+   "page_text": "Halvorsen Marine ASA | Annual report 2025 | Notes to the consolidated financial statements | page 68\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   423.5     402.3\nTerm loans and revolving facility        280.0     252.0\nLease liabilities (IFRS 16)              129.8     125.9\nLess: cash and cash equivalents         -150.3    -145.0\nNet debt                                 683.0     635.2\n\nOperating profit                         162.7     154.6\nDepreciation and amortisation             66.5      65.4\nEBITDA                                   229.2     220.0\n\nNet debt / EBITDA                         2.98      2.89\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 5,
+   "company": "Brightmoor Retail plc",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    45,
+    75
+   ],
+   "table_page": 75,
+   "table": {
+    "net_debt_eur_m": 919.4,
+    "ebitda_eur_m": 266.5
+   },
+   "page_text": "Brightmoor Retail plc | Annual report 2025 | Notes to the consolidated financial statements | page 75\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   570.0     541.5\nTerm loans and revolving facility        377.0     339.3\nLease liabilities (IFRS 16)              174.7     169.5\nLess: cash and cash equivalents         -202.3    -195.3\nNet debt                                 919.4     855.0\n\nOperating profit                         189.2     179.7\nDepreciation and amortisation             77.3      76.1\nEBITDA                                   266.5     255.8\n\nNet debt / EBITDA                         3.45      3.34\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 6,
+   "company": "Oberland Kabel GmbH",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    52,
+    82
+   ],
+   "table_page": 82,
+   "table": {
+    "net_debt_eur_m": 461.8,
+    "ebitda_eur_m": 303.8
+   },
+   "page_text": "Oberland Kabel GmbH | Annual report 2025 | Notes to the consolidated financial statements | page 82\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   286.3     272.0\nTerm loans and revolving facility        189.3     170.4\nLease liabilities (IFRS 16)               87.7      85.1\nLess: cash and cash equivalents         -101.5     -98.0\nNet debt                                 461.8     429.5\n\nOperating profit                         215.7     204.9\nDepreciation and amortisation             88.1      86.7\nEBITDA                                   303.8     291.6\n\nNet debt / EBITDA                         1.52      1.47\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 7,
+   "company": "Ostrava Rail Parts a.s.",
+   "fiscal_year": 2025,
+   "scanned": true,
+   "search_hit_pages": [
+    59,
+    89
+   ],
+   "table_page": 89,
+   "table": {
+    "net_debt_eur_m": 161.4,
+    "ebitda_eur_m": 81.1
+   },
+   "page_text": "Ostrava Rail Parts a.s. | Annual report 2025 | Notes to the consolidated financial statements | page 89\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   100.1      95.1\nTerm loans and revolving facility         66.2      59.6\nLease liabilities (IFRS 16)               30.7      29.8\nLess: cash and cash equivalents          -35.6     -34.4\nNet debt                                 161.4     150.1\n\nOperating profit                          57.6      54.7\nDepreciation and amortisation             23.5      23.2\nEBITDA                                    81.1      77.9\n\nNet debt / EBITDA                         1.99      1.93\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 8,
+   "company": "Lusitano Ceramica SA",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    66,
+    96
+   ],
+   "table_page": 96,
+   "table": {
+    "net_debt_eur_m": 291.3,
+    "ebitda_eur_m": 118.4
+   },
+   "page_text": "Lusitano Ceramica SA | Annual report 2025 | Notes to the consolidated financial statements | page 96\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   180.6     171.6\nTerm loans and revolving facility        119.4     107.5\nLease liabilities (IFRS 16)               55.3      53.6\nLess: cash and cash equivalents          -64.0     -61.8\nNet debt                                 291.3     270.9\n\nOperating profit                          84.1      79.9\nDepreciation and amortisation             34.3      33.8\nEBITDA                                   118.4     113.7\n\nNet debt / EBITDA                         2.46      2.38\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 9,
+   "company": "Kestrel Pharma NV",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    13,
+    43
+   ],
+   "table_page": 43,
+   "table": {
+    "net_debt_eur_m": 456.2,
+    "ebitda_eur_m": 155.7
+   },
+   "page_text": "Kestrel Pharma NV | Annual report 2025 | Notes to the consolidated financial statements | page 43\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   282.8     268.7\nTerm loans and revolving facility        187.0     168.3\nLease liabilities (IFRS 16)               86.7      84.1\nLess: cash and cash equivalents         -100.3     -96.8\nNet debt                                 456.2     424.3\n\nOperating profit                         110.5     105.0\nDepreciation and amortisation             45.2      44.5\nEBITDA                                   155.7     149.5\n\nNet debt / EBITDA                         2.93      2.84\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 10,
+   "company": "Aldermere Homes plc",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    20,
+    50
+   ],
+   "table_page": 50,
+   "table": {
+    "net_debt_eur_m": 656.2,
+    "ebitda_eur_m": 193.0
+   },
+   "page_text": "Aldermere Homes plc | Annual report 2025 | Notes to the consolidated financial statements | page 50\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   406.8     386.5\nTerm loans and revolving facility        269.0     242.1\nLease liabilities (IFRS 16)              124.7     121.0\nLess: cash and cash equivalents         -144.3    -139.3\nNet debt                                 656.2     610.3\n\nOperating profit                         137.0     130.2\nDepreciation and amortisation             56.0      55.1\nEBITDA                                   193.0     185.3\n\nNet debt / EBITDA                          3.4      3.29\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 11,
+   "company": "Rhonelle Vins SA",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    27,
+    57
+   ],
+   "table_page": 57,
+   "table": {
+    "net_debt_eur_m": 338.5,
+    "ebitda_eur_m": 230.3
+   },
+   "page_text": "Rhonelle Vins SA | Annual report 2025 | Notes to the consolidated financial statements | page 57\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   209.9     199.4\nTerm loans and revolving facility        138.8     124.9\nLease liabilities (IFRS 16)               64.3      62.4\nLess: cash and cash equivalents          -74.5     -71.9\nNet debt                                 338.5     314.8\n\nOperating profit                         163.5     155.3\nDepreciation and amortisation             66.8      65.8\nEBITDA                                   230.3     221.1\n\nNet debt / EBITDA                         1.47      1.42\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 12,
+   "company": "Tamsin Data Centres Ltd",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    34,
+    64
+   ],
+   "table_page": 64,
+   "table": {
+    "net_debt_eur_m": 519.1,
+    "ebitda_eur_m": 267.6
+   },
+   "page_text": "Tamsin Data Centres Ltd | Annual report 2025 | Notes to the consolidated financial statements | page 64\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   321.8     305.7\nTerm loans and revolving facility        212.8     191.5\nLease liabilities (IFRS 16)               98.6      95.6\nLess: cash and cash equivalents         -114.1    -110.0\nNet debt                                 519.1     482.8\n\nOperating profit                         190.0     180.5\nDepreciation and amortisation             77.6      76.4\nEBITDA                                   267.6     256.9\n\nNet debt / EBITDA                         1.94      1.88\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 13,
+   "company": "Grauberg Chemie AG",
+   "fiscal_year": 2025,
+   "scanned": true,
+   "search_hit_pages": [
+    41,
+    71
+   ],
+   "table_page": 71,
+   "table": {
+    "net_debt_eur_m": 734.8,
+    "ebitda_eur_m": 304.9
+   },
+   "page_text": "Grauberg Chemie AG | Annual report 2025 | Notes to the consolidated financial statements | page 71\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   455.6     432.8\nTerm loans and revolving facility        301.3     271.2\nLease liabilities (IFRS 16)              139.6     135.4\nLess: cash and cash equivalents         -161.7    -156.0\nNet debt                                 734.8     683.4\n\nOperating profit                         216.5     205.7\nDepreciation and amortisation             88.4      87.0\nEBITDA                                   304.9     292.7\n\nNet debt / EBITDA                         2.41      2.33\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 14,
+   "company": "Pellucid Optics BV",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    48,
+    78
+   ],
+   "table_page": 78,
+   "table": {
+    "net_debt_eur_m": 236.7,
+    "ebitda_eur_m": 82.2
+   },
+   "page_text": "Pellucid Optics BV | Annual report 2025 | Notes to the consolidated financial statements | page 78\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   146.8     139.5\nTerm loans and revolving facility         97.0      87.3\nLease liabilities (IFRS 16)               45.0      43.6\nLess: cash and cash equivalents          -52.1     -50.3\nNet debt                                 236.7     220.1\n\nOperating profit                          58.4      55.5\nDepreciation and amortisation             23.8      23.4\nEBITDA                                    82.2      78.9\n\nNet debt / EBITDA                         2.88      2.79\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 15,
+   "company": "Sarrano Textiles SpA",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    55,
+    85
+   ],
+   "table_page": 85,
+   "table": {
+    "net_debt_eur_m": 400.3,
+    "ebitda_eur_m": 119.5
+   },
+   "page_text": "Sarrano Textiles SpA | Annual report 2025 | Notes to the consolidated financial statements | page 85\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   248.2     235.8\nTerm loans and revolving facility        164.1     147.7\nLease liabilities (IFRS 16)               76.1      73.8\nLess: cash and cash equivalents          -88.1     -85.0\nNet debt                                 400.3     372.3\n\nOperating profit                          84.8      80.6\nDepreciation and amortisation             34.7      34.1\nEBITDA                                   119.5     114.7\n\nNet debt / EBITDA                         3.35      3.25\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 16,
+   "company": "Fjordline Ferries AS",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    62,
+    92
+   ],
+   "table_page": 92,
+   "table": {
+    "net_debt_eur_m": 222.7,
+    "ebitda_eur_m": 156.8
+   },
+   "page_text": "Fjordline Ferries AS | Annual report 2025 | Notes to the consolidated financial statements | page 92\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   138.1     131.2\nTerm loans and revolving facility         91.3      82.2\nLease liabilities (IFRS 16)               42.3      41.0\nLess: cash and cash equivalents          -49.0     -47.3\nNet debt                                 222.7     207.1\n\nOperating profit                         111.3     105.7\nDepreciation and amortisation             45.5      44.8\nEBITDA                                   156.8     150.5\n\nNet debt / EBITDA                         1.42      1.38\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 17,
+   "company": "Marlow & Pike Insurance plc",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    69,
+    99
+   ],
+   "table_page": 99,
+   "table": {
+    "net_debt_eur_m": 366.8,
+    "ebitda_eur_m": 194.1
+   },
+   "page_text": "Marlow & Pike Insurance plc | Annual report 2025 | Notes to the consolidated financial statements | page 99\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   227.4     216.0\nTerm loans and revolving facility        150.4     135.4\nLease liabilities (IFRS 16)               69.7      67.6\nLess: cash and cash equivalents          -80.7     -77.9\nNet debt                                 366.8     341.1\n\nOperating profit                         137.8     130.9\nDepreciation and amortisation             56.3      55.4\nEBITDA                                   194.1     186.3\n\nNet debt / EBITDA                         1.89      1.83\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 18,
+   "company": "Ardent Steelworks Oy",
+   "fiscal_year": 2025,
+   "scanned": true,
+   "search_hit_pages": [
+    16,
+    46
+   ],
+   "table_page": 46,
+   "table": {
+    "net_debt_eur_m": 546.1,
+    "ebitda_eur_m": 231.4
+   },
+   "page_text": "Ardent Steelworks Oy | Annual report 2025 | Notes to the consolidated financial statements | page 46\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   338.6     321.7\nTerm loans and revolving facility        223.9     201.5\nLease liabilities (IFRS 16)              103.8     100.7\nLess: cash and cash equivalents         -120.2    -116.0\nNet debt                                 546.1     507.9\n\nOperating profit                         164.3     156.1\nDepreciation and amortisation             67.1      66.0\nEBITDA                                   231.4     222.1\n\nNet debt / EBITDA                         2.36      2.29\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 19,
+   "company": "Quillon Media SE",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    23,
+    53
+   ],
+   "table_page": 53,
+   "table": {
+    "net_debt_eur_m": 760.4,
+    "ebitda_eur_m": 268.7
+   },
+   "page_text": "Quillon Media SE | Annual report 2025 | Notes to the consolidated financial statements | page 53\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   471.4     447.8\nTerm loans and revolving facility        311.8     280.6\nLease liabilities (IFRS 16)              144.5     140.2\nLess: cash and cash equivalents         -167.3    -161.4\nNet debt                                 760.4     707.2\n\nOperating profit                         190.8     181.3\nDepreciation and amortisation             77.9      76.7\nEBITDA                                   268.7     258.0\n\nNet debt / EBITDA                         2.83      2.74\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  },
+  {
+   "session": 20,
+   "company": "Bellwether Agri Ltd",
+   "fiscal_year": 2025,
+   "scanned": false,
+   "search_hit_pages": [
+    30,
+    60
+   ],
+   "table_page": 60,
+   "table": {
+    "net_debt_eur_m": 1009.8,
+    "ebitda_eur_m": 306.0
+   },
+   "page_text": "Bellwether Agri Ltd | Annual report 2025 | Notes to the consolidated financial statements | page 60\nNote 21 Net debt and EBITDA (EUR million)\n                                         2025      2024\nSenior unsecured bonds                   626.1     594.8\nTerm loans and revolving facility        414.0     372.6\nLease liabilities (IFRS 16)              191.9     186.1\nLess: cash and cash equivalents         -222.2    -214.4\nNet debt                                1009.8     939.1\n\nOperating profit                         217.3     206.4\nDepreciation and amortisation             88.7      87.4\nEBITDA                                   306.0     293.8\n\nNet debt / EBITDA                          3.3       3.2\nThe bonds carry a leverage covenant of 3.5x net debt to EBITDA, tested semi-annually.\nThe revolving facility of EUR 150 million was undrawn at the reporting date except as shown.\nLease liabilities relate mainly to warehouses, offices and vehicles. Cash includes restricted\ncash of EUR 4.2 million held in escrow for a pending acquisition (note 31)."
+  }
+ ]
+}

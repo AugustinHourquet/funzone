@@ -1,0 +1,66 @@
+{
+  "_note": "Ten sections of the FY2025 annual report of Kestrel Components SA, a fictional company. Amounts in EUR millions unless the field name says otherwise. The texts are short so --live stays cheap; offline token sizes come from model_calls.json (_design), not from these texts. kind: simple = a plain table (routable to the small model), hard = notes, segments, auditor's opinion.",
+  "company": "Kestrel Components SA (fictional)",
+  "sections": [
+    {
+      "id": "s01", "title": "Consolidated income statement", "kind": "simple",
+      "text": "Consolidated income statement, year ended 31 December 2025 (EUR m)\nRevenue 1,240.0\nCost of sales (790.0)\nGross profit 450.0\nOperating expenses (268.0)\nOperating profit 182.0\nNet finance costs (24.0)\nIncome tax (37.0)\nNet income 121.0",
+      "fields": {"revenue": ["number", 1240.0], "cost_of_sales": ["number", 790.0], "gross_profit": ["number", 450.0],
+                 "operating_expenses": ["number", 268.0], "operating_profit": ["number", 182.0], "net_income": ["number", 121.0]}
+    },
+    {
+      "id": "s02", "title": "Balance sheet: assets", "kind": "simple",
+      "text": "Consolidated balance sheet at 31 December 2025, assets (EUR m)\nNon-current assets 1,310.0\nInventories 210.0\nTrade receivables 285.0\nCash and cash equivalents 245.0\nCurrent assets 740.0\nTotal assets 2,050.0",
+      "fields": {"total_assets": ["number", 2050.0], "non_current_assets": ["number", 1310.0], "current_assets": ["number", 740.0],
+                 "inventories": ["number", 210.0], "trade_receivables": ["number", 285.0], "cash": ["number", 245.0]}
+    },
+    {
+      "id": "s03", "title": "Balance sheet: equity and liabilities", "kind": "simple",
+      "text": "Consolidated balance sheet at 31 December 2025, equity and liabilities (EUR m)\nTotal equity 905.0\nBorrowings, non-current 540.0\nOther non-current liabilities 150.0\nNon-current liabilities 690.0\nBorrowings, current 95.0\nTrade and other payables 360.0\nCurrent liabilities 455.0\nTotal liabilities 1,145.0",
+      "fields": {"total_equity": ["number", 905.0], "non_current_liabilities": ["number", 690.0], "current_liabilities": ["number", 455.0],
+                 "total_liabilities": ["number", 1145.0], "borrowings_non_current": ["number", 540.0], "borrowings_current": ["number", 95.0]}
+    },
+    {
+      "id": "s04", "title": "Cash flow statement", "kind": "simple",
+      "text": "Consolidated cash flow statement, year ended 31 December 2025 (EUR m)\nNet cash from operating activities 214.0\nPurchase of property, plant and equipment (128.0)\nNet cash used in investing activities (132.0)\nDividends paid (44.0)\nNet cash used in financing activities (58.0)\nNet increase in cash 24.0",
+      "fields": {"operating_cf": ["number", 214.0], "investing_cf": ["number", -132.0], "financing_cf": ["number", -58.0],
+                 "capex": ["number", 128.0], "dividends_paid": ["number", 44.0], "net_change_in_cash": ["number", 24.0]}
+    },
+    {
+      "id": "s05", "title": "Per-share data", "kind": "simple",
+      "text": "Per-share data, 2025\nBasic EPS (EUR) 1.21\nDiluted EPS (EUR) 1.19\nProposed dividend per share (EUR) 0.48\nShares outstanding at year end (m) 100.0\nWeighted average shares (m) 99.8\nPayout ratio 39.7%",
+      "fields": {"eps_basic": ["number", 1.21], "eps_diluted": ["number", 1.19], "dividend_per_share": ["number", 0.48],
+                 "shares_outstanding_m": ["number", 100.0], "weighted_avg_shares_m": ["number", 99.8], "payout_ratio_pct": ["number", 39.7]}
+    },
+    {
+      "id": "s06", "title": "Quarterly revenue", "kind": "simple",
+      "text": "Revenue by quarter, 2025 (EUR m)\nQ1 290.0\nQ2 305.0\nQ3 312.0\nQ4 333.0\nFirst half 595.0\nSecond half 645.0",
+      "fields": {"q1": ["number", 290.0], "q2": ["number", 305.0], "q3": ["number", 312.0],
+                 "q4": ["number", 333.0], "h1": ["number", 595.0], "h2": ["number", 645.0]}
+    },
+    {
+      "id": "s07", "title": "Employees", "kind": "simple",
+      "text": "Employees and staff costs, 2025\nHeadcount at year end 4,820\nAverage headcount 4,760\nWages and salaries (EUR m) 236.0\nSocial charges (EUR m) 71.0\nPension costs (EUR m) 18.0\nShare-based payments (EUR m) 4.0",
+      "fields": {"headcount_year_end": ["number", 4820], "average_headcount": ["number", 4760], "wages_and_salaries": ["number", 236.0],
+                 "social_charges": ["number", 71.0], "pension_costs": ["number", 18.0], "share_based_payments": ["number", 4.0]}
+    },
+    {
+      "id": "s08", "title": "Note 14: borrowings (H1)", "kind": "hard",
+      "text": "Note 14. Borrowings. Non-current borrowings of EUR 540.0m comprise a EUR 400.0m term loan maturing in 2029 and a EUR 140.0m green bond maturing in 2031. The group has a EUR 250.0m revolving credit facility maturing in 2028, of which EUR 95.0m was drawn at year end and is shown in current borrowings. The weighted average interest rate on gross borrowings was 4.1% (2024: 3.6%).",
+      "fields": {"term_loan": ["number", 400.0], "bond": ["number", 140.0], "revolving_credit_drawn": ["number", 95.0],
+                 "revolving_credit_facility_size": ["number", 250.0], "weighted_avg_interest_rate_pct": ["number", 4.1], "earliest_maturity_year": ["number", 2028]}
+    },
+    {
+      "id": "s09", "title": "Note 4: segment reporting (H2)", "kind": "hard",
+      "text": "Note 4. Segment information. The group reports two operating segments. Industrial: revenue EUR 780.0m, operating profit EUR 131.0m. Aerospace: revenue EUR 460.0m, operating profit EUR 69.0m. Unallocated head-office costs of EUR 18.0m reconcile segment profit to the group operating profit of EUR 182.0m.",
+      "fields": {"industrial_revenue": ["number", 780.0], "industrial_operating_profit": ["number", 131.0], "aerospace_revenue": ["number", 460.0],
+                 "aerospace_operating_profit": ["number", 69.0], "unallocated_costs": ["number", -18.0], "segment_count": ["number", 2]}
+    },
+    {
+      "id": "s10", "title": "Independent auditor's report (H3)", "kind": "hard",
+      "text": "Independent auditor's report to the shareholders of Kestrel Components SA. Opinion: in our opinion the consolidated financial statements give a true and fair view. We draw no emphasis of matter and report no material uncertainty related to going concern. We identified three key audit matters: revenue recognition, goodwill impairment and inventory valuation. Varenne Audit Partners, 4 March 2026.",
+      "fields": {"auditor_name": ["string", "Varenne Audit Partners"], "opinion": ["string", "unqualified"], "report_date": ["string", "2026-03-04"],
+                 "key_audit_matters": ["number", 3], "going_concern_uncertainty": ["boolean", false], "emphasis_of_matter": ["boolean", false]}
+    }
+  ]
+}

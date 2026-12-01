@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evals II: binary judges</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 08 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Evals II: binary evaluators and LLM judges</h1>
+<p class="subtitle">A judge is a classifier. Validate it like one before you trust its numbers.</p>
+
+<div class="win"><strong>Today's win:</strong> from a human-labelled dev and test set, you compute each judge's <a href="../reference/glossary.html#tpr-tnr">TPR and TNR</a>, reject the judge that raw agreement flatters, spot a dev/test gap as overfitting, and correct a production pass rate for judge error.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A judge agrees with your expert on 95% of <a href="../reference/glossary.html#trace">traces</a>. Is it ready to measure production quality? What would you ask to see?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>One failure mode, pass or fail</h2>
+<p><a href="0007-evals-error-analysis.html">Lesson 7</a>'s <a href="../reference/glossary.html#error-analysis">error analysis</a> ended with a failure taxonomy. Some categories survive prompt fixes and no code rule catches them. Those get a <a href="../reference/glossary.html#judge">judge</a>. Once validated, it is the measurement method of one <a href="../reference/glossary.html#success-criterion">success criterion</a>.</p>
+<p><strong>Binary.</strong> A binary evaluator is an <a href="../reference/glossary.html#eval">eval</a> that returns only Pass or Fail for one criterion, from code or from a judge. Husain and Shankar: “Binary evaluations force clearer thinking and more consistent labeling.”<sup class="cite"><a href="#ref-1">1</a></sup> On 1–5 scores: “People don't know what to do with a 3 or 4”.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>One judge per failure mode.</strong> “The most common mistake people make is directing their LLM judge to catch too many different kinds of errors at once.”<sup class="cite"><a href="#ref-1">1</a></sup> Anthropic's engineering post gives the same rule: “grade each dimension with an isolated LLM-as-judge rather than using one to grade all dimensions”.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<h2><span class="num">02</span>Code first, then one expert</h2>
+<p>“Use a code-based eval when an objective rule can identify the failure.” “Use an LLM judge when the failure requires human judgment.”<sup class="cite"><a href="#ref-1">1</a></sup> A code-based eval is a deterministic check written in code.</p>
+<p><strong>Who labels.</strong> “In most organizations there is usually one (maybe two) key individuals whose judgment is crucial for the success of your AI product.”<sup class="cite"><a href="#ref-2">2</a></sup> The expert answers “Did the AI achieve the desired outcome?” and writes a critique “detailed enough so that you can use it in a few-shot prompt for a LLM judge.”<sup class="cite"><a href="#ref-2">2</a></sup> Then “hand-validate each label.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Expect the criterion to move.</strong> “users need criteria to grade outputs, but grading outputs helps users define criteria.”<sup class="cite"><a href="#ref-4">4</a></sup> Criteria drift is this change in criteria as people grade outputs.</p>
+
+<h2><span class="num">03</span>Validate the judge like a classifier</h2>
+<p>“Treat the judge as a binary classifier.” “Ask a trusted domain expert to label examples, then split them into train, dev, and test sets.”<sup class="cite"><a href="#ref-2">2</a></sup> The mapping:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Set</th><th>Share</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td>Train</td><td>10–20%</td><td>Few-shot examples in the judge prompt</td></tr>
+    <tr><td>Dev</td><td>40–45%</td><td>Compare verdicts with labels while you edit the prompt</td></tr>
+    <tr><td>Test</td><td>40–45%</td><td>Run once, after the last change</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Aim for 30 to 50 Pass and 30 to 50 Fail examples in each of dev and test.<sup class="cite"><a href="#ref-1">1</a></sup> Totals per failure mode differ across the authors' pages, from about 100 to 200.<sup class="cite"><a href="#ref-1">1</a>,<a href="#ref-2">2</a></sup> “Below 60 examples, the confidence intervals are often too wide to support a useful conclusion.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>Overfitting.</strong> “If test scores are much worse than dev scores, investigate whether you've overfit.” Then “repeat development with a new, untouched test set reserved for the final check.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Two rates, not agreement.</strong> “Treat the human labels as ground truth and report the judge's True Positive Rate and True Negative Rate separately.”<sup class="cite"><a href="#ref-2">2</a></sup> In this course, <a href="../reference/glossary.html#tpr-tnr">TPR / TNR</a> are the share of true passes the judge passes and of true fails it fails. Raw agreement, the share of examples where judge and human give the same verdict, hides the rare class: “if an error occurs in 5% of examples, a judge that always predicts Pass still has 95% agreement” “while detecting none of the errors.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p class="sidenote">Naming trap: Husain and Shankar's FAQ counts a failure as the positive class, so its TPR is this course's TNR.<sup class="cite"><a href="#ref-1">1</a></sup> Say “passes kept” and “failures caught” to avoid the flip.</p>
+<p><strong>No universal threshold.</strong> “Catching more failures can come at the cost of more false alarms.” “Choose acceptable levels based on the consequences for your application.”<sup class="cite"><a href="#ref-1">1</a></sup> No source gives a number. A false alarm is a human Pass the judge fails.</p>
+<p><strong>Fixing a judge.</strong> Read where it disagrees with the labels; missing context and vague instructions are common causes.<sup class="cite"><a href="#ref-1">1</a></sup> Few-shot examples “first write a detailed critique explaining your reasoning,” “then provide a pass/fail judgment”.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<h2><span class="num">04</span>Worked example: the wrong-column judge</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Every count and rate in sections 04 to 06 is an illustrative design value, not a measurement. The lab reuses them as simulated fixture values.</p>
+</div>
+<p>Lesson 7's “wrong period or column” category persists: the extractor takes a prior-year or parent-only figure. Column layouts vary, so no code rule catches it. The judge sees the page excerpt, the extracted field and its cited location.</p>
+<p>A senior credit analyst labels 200 traces with Pass/Fail and a critique. Train 30 (15 Pass, 15 Fail), dev 85 and test 85 (50 Pass, 35 Fail each).</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Judge</th><th>Set</th><th>Pass→PASS</th><th>Pass→FAIL</th><th>Fail→FAIL</th><th>Fail→PASS</th><th>TPR</th><th>TNR</th><th>Agreement</th></tr></thead>
+  <tbody>
+    <tr><td>Always PASS</td><td>test</td><td>50</td><td>0</td><td>0</td><td>35</td><td>100%</td><td>0%</td><td>58.8%</td></tr>
+    <tr><td>v1 generic</td><td>dev</td><td>48</td><td>2</td><td>21</td><td>14</td><td>96.0%</td><td>60.0%</td><td>81.2%</td></tr>
+    <tr><td>v2 criterion</td><td>dev</td><td>47</td><td>3</td><td>31</td><td>4</td><td>94.0%</td><td>88.6%</td><td>91.8%</td></tr>
+    <tr><td>v2 criterion</td><td>test</td><td>46</td><td>4</td><td>30</td><td>5</td><td>92.0%</td><td>85.7%</td><td>89.4%</td></tr>
+  </tbody>
+</table>
+</div>
+<p>v1 asks “Is this extraction correct?” It agrees 81.2% of the time and lets 14 of 35 wrong-column extractions through. v2 defines the criterion, uses the train examples with critiques as few-shots, and puts the critique before the verdict. TNR rises to 88.6% for a 2-point TPR loss. On test, v2 stays within 3 points of dev: no sign of overfitting.</p>
+
+<h2><span class="num">05</span>Correct the production pass rate</h2>
+<p>“Once you know your judge's True Positive and True Negative rates, you can correct its estimates”.<sup class="cite"><a href="#ref-1">1</a></sup> An ICML 2026 paper shows that “imperfect sensitivity and specificity of the LLM judges induce bias in naive evaluation scores.”<sup class="cite"><a href="#ref-6">6</a></sup> The <code>judgy</code> README gives the correction, valid only if TPR + TNR &gt; 1, with a bootstrap interval:<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p class="math">θ̂ = (p_obs + TNR − 1) ÷ (TPR + TNR − 1)</p>
+<p><code>p_obs</code> is the judge's observed pass rate. This course calls θ̂ the corrected pass rate. Use test rates, never dev rates.</p>
+<p>v2 judges 1,000 production traces (simulated truth: 950 Pass, 50 Fail) and passes 881.</p>
+<p class="math">(0.881 + 0.857 − 1) ÷ (0.920 + 0.857 − 1) = 0.738 ÷ 0.777 = 95.0%</p>
+<p>The naive 88.1% understates quality by 7 points. The 119 flags hold 43 real failures and 76 false alarms: 64% of the review queue. The FAQ warns: “If failures are rare, even a small false-alarm rate can create a lot of unnecessary reviews.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<div id="calc"></div>
+<p>Defaults reproduce v2 on test. Try an always-PASS judge: Pass→PASS 50, Pass→FAIL 0, Fail→FAIL 0, Fail→PASS 35.</p>
+
+<p><strong>After validation.</strong> In CI, “Favor assertions or other deterministic checks over LLM-as-judge evaluators”<sup class="cite"><a href="#ref-1">1</a></sup> (<a href="0009-evals-agents-ci-gates.html">lesson 9</a>). And “you would almost never use a slow or non-deterministic LLM-as-Judge as a synchronous <a href="../reference/glossary.html#guardrail">guardrail</a>.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>On Mistral.</strong> Mistral Studio judges are “an LLM judge with a prompt and an output type” (Public Preview, Enterprise tier only). The docs say nothing about validating judges against human labels.<sup class="cite"><a href="#ref-7">7</a></sup> That step is yours.</p>
+
+<h2><span class="num">06</span>Practice: pick the judge</h2>
+<p>Three judges for the wrong-column failure mode. Dev and test each hold 50 human Pass and 35 human Fail.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Judge</th><th>Set</th><th>Pass→PASS</th><th>Pass→FAIL</th><th>Fail→FAIL</th><th>Fail→PASS</th></tr></thead>
+  <tbody>
+    <tr><td>A (generic prompt)</td><td>test</td><td>49</td><td>1</td><td>20</td><td>15</td></tr>
+    <tr><td>B (criterion + critiques)</td><td>test</td><td>46</td><td>4</td><td>30</td><td>5</td></tr>
+    <tr><td>C (B + 20 dev examples pasted in)</td><td>dev</td><td>49</td><td>1</td><td>34</td><td>1</td></tr>
+    <tr><td>C</td><td>test</td><td>45</td><td>5</td><td>27</td><td>8</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Work each answer on paper, then pick.</p>
+<div id="practice"></div>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><a href="../labs/08-judge-validation/"><code>cd labs/08-judge-validation &amp;&amp; uv run lab.py</code></a>. Switch <code>--prompt</code> (v0 to v3) and <code>--split</code> (dev, test, prod); watch TPR, TNR and the corrected pass rate move. Numbers are simulated fixture values.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Before we let an AI grade the AI, we test that automated reviewer against your own expert's decisions, and report how many real errors it catches and how many good results it wrongly flags. That tells you whether the dashboard's quality figure can be trusted, and how much review work false alarms create. We re-check it whenever the product or the documents change, so the number stays honest after launch.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your customer's LLM judge reports a 90% pass rate on extracted financial data, and it agrees with their analyst 92% of the time. Do you trust the 90%? What would you do?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Agreement alone says little.</strong> If failures are rare, an always-PASS judge scores high agreement and catches nothing.<sup class="cite"><a href="#ref-2">2</a></sup> I need TPR and TNR separately, on human-labelled data.</li>
+      <li><strong>How were they measured?</strong> Train examples go in the prompt, dev guides edits, test runs once.<sup class="cite"><a href="#ref-1">1</a></sup> A large dev/test gap means overfitting. Labels come from the real domain expert, hand-checked.<sup class="cite"><a href="#ref-1">1</a>,<a href="#ref-2">2</a></sup> Under about 60 examples the intervals are too wide.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Scope.</strong> One binary judge per failure mode, with a precise criterion.<sup class="cite"><a href="#ref-1">1</a></sup> One “is it correct?” judge hides which errors it misses. Anything a code rule can catch (scale, balance-sheet identity) becomes an assertion.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+      <li><strong>Correct the 90%.</strong> θ̂ = (p_obs + TNR − 1) ÷ (TPR + TNR − 1), valid only if TPR + TNR &gt; 1.<sup class="cite"><a href="#ref-5">5</a></sup> With illustrative test rates TPR 0.92 and TNR 0.857, 90% observed becomes about 97.4% corrected. Report a bootstrap interval that includes the labelled set's uncertainty.<sup class="cite"><a href="#ref-5">5</a>,<a href="#ref-6">6</a></sup></li>
+      <li><strong>Operational cost.</strong> False alarms fill the review queue; with rare failures they can dominate it.<sup class="cite"><a href="#ref-1">1</a></sup> Set the TPR/TNR balance by the cost of a missed error against a wasted review. In a regulated bank a missed wrong figure usually costs more; that is judgment, not a sourced figure.</li>
+      <li><strong>Keep it valid.</strong> Re-label a sample and re-measure when the model, prompt or document mix changes; criteria drift.<sup class="cite"><a href="#ref-4">4</a></sup> Do not run it as a synchronous guardrail.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://hamel.dev/blog/posts/llm-judge/">“Using LLM-as-a-Judge For Evaluation: A Complete Guide”</a>, Hamel Husain</span>
+  <span class="why">The whole loop on one page, from one expert's labels to TPR/TNR over agreement. Its companion FAQ flips TPR and TNR. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, 18 Sep 2026, modified 21 Sep 2026. Questions on binary evaluations, judge disagreement, example counts, trusting an automated eval, automation, RAG, CI vs production and fixing outputs.</li>
+    <li id="ref-2">Hamel Husain, <a href="https://hamel.dev/blog/posts/llm-judge/">“Using LLM-as-a-Judge For Evaluation: A Complete Guide”</a>, hamel.dev, 29 Oct 2024, modified 1 Sep 2026. Steps 1, 3 and 5; “How do you validate an LLM judge against human labels?”; “How many examples do you need?”.</li>
+    <li id="ref-3">Grace, Hadfield, Olivares and De Jonghe, Anthropic, <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, 9 Jan 2026. Vendor engineering post. Grader section.</li>
+    <li id="ref-4">Shankar, Zamfirescu-Pereira, Hartmann, Parameswaran and Arawjo, <a href="https://arxiv.org/abs/2404.12272">“Who Validates the Validators?”</a>, arXiv 2404.12272, 18 Apr 2024 (UIST 2024). Abstract.</li>
+    <li id="ref-5"><a href="https://github.com/ai-evals-course/judgy"><code>judgy</code> README</a>, GitHub org ai-evals-course, MIT licence, no author or date shown, read 2026-11-12. A reference implementation, not an authority.</li>
+    <li id="ref-6">Lee, Zeng, Jeong, Sohn and Lee, <a href="https://proceedings.mlr.press/v306/lee26bl.html">“How to Correctly Report LLM-as-a-Judge Evaluations”</a>, ICML 2026, PMLR 306, pp. 65231–65252. Abstract only was read; its exact estimator was not.</li>
+    <li id="ref-7">Mistral AI, <a href="https://docs.mistral.ai/studio/observability">“Observability”</a>, Mistral Docs, Studio section, undated, read 2026-11-12.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0007-evals-error-analysis.html">← Previous: error analysis</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0009-evals-agents-ci-gates.html">Next: agent evals and CI gates →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+/* Judge validation maths of section 05. Positive class = Pass (course glossary). */
+function judgeCase(v) {
+  var tpr = v.pp / (v.pp + v.pf);
+  var tnr = v.ff / (v.ff + v.fp);
+  var agreement = (v.pp + v.ff) / (v.pp + v.pf + v.ff + v.fp);
+  var youden = tpr + tnr - 1;
+  var raw = youden > 0 ? (v.p_obs / 100 + tnr - 1) / youden : NaN;
+  var theta = isFinite(raw) ? Math.min(1, Math.max(0, raw)) : NaN;
+  var trueFails = v.volume * (1 - theta);
+  var flags = v.volume * (1 - v.p_obs / 100);
+  var caught = trueFails * tnr;
+  return {
+    tpr: tpr, tnr: tnr, agreement: agreement,
+    raw: raw, theta: theta, clamped: isFinite(raw) && raw !== theta,
+    flags: flags, caught: caught, falseAlarms: Math.max(0, flags - caught)
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "pp", label: "Human Pass, judge PASS", value: 46, min: 0, step: 1, unit: "traces · assumption" },
+    { key: "pf", label: "Human Pass, judge FAIL", value: 4, min: 0, step: 1, unit: "traces · assumption" },
+    { key: "ff", label: "Human Fail, judge FAIL", value: 30, min: 0, step: 1, unit: "traces · assumption" },
+    { key: "fp", label: "Human Fail, judge PASS", value: 5, min: 0, step: 1, unit: "traces · assumption" },
+    { key: "p_obs", label: "Judge pass rate on production", value: 88.1, min: 0, max: 100, step: 0.1, unit: "% · assumption" },
+    { key: "volume", label: "Production traces judged", value: 1000, min: 0, step: 100, unit: "traces · assumption" }
+  ],
+  outputs: [
+    { label: "TPR (passes kept)",
+      compute: function (v) { return judgeCase(v).tpr; },
+      format: Calc.fmt.percent(1) },
+    { label: "TNR (failures caught)",
+      compute: function (v) { return judgeCase(v).tnr; },
+      format: Calc.fmt.percent(1) },
+    { label: "Raw agreement",
+      compute: function (v) { return judgeCase(v).agreement; },
+      format: Calc.fmt.percent(1) },
+    { label: "Corrected pass rate",
+      compute: function (v) { return judgeCase(v); },
+      format: function (r) {
+        if (!r || !isFinite(r.theta)) return "undefined: judge no better than chance";
+        return (r.theta * 100).toFixed(1) + "%" + (r.clamped ? " (clamped: inputs inconsistent)" : "");
+      },
+      state: function (r) { return r && isFinite(r.theta) && !r.clamped ? "good" : "bad"; } },
+    { label: "Flags sent to review",
+      compute: function (v) { return judgeCase(v).flags; },
+      format: Calc.fmt.number(0) },
+    { label: "Real failures caught",
+      compute: function (v) { return judgeCase(v).caught; },
+      format: Calc.fmt.number(0) },
+    { label: "False alarms",
+      compute: function (v) { return judgeCase(v).falseAlarms; },
+      format: Calc.fmt.number(0) }
+  ]
+});
+
+Quiz.mount(document.getElementById("practice"), {
+  id: "lesson-0008-practice",
+  questions: [
+    { q: "Judge A on test: TPR, TNR and raw agreement?",
+      options: ["57.1%, 98.0%, 81.2%", "98.0%, 57.1%, 69.0%", "98.0%, 57.1%, 81.2%", "92.0%, 85.7%, 89.4%"],
+      answer: 2,
+      explain: "TPR 49 &divide; 50 = 98.0%. TNR 20 &divide; 35 = 57.1%. Agreement (49 + 20) &divide; 85 = 81.2%. A misses 15 of 35 wrong-column extractions." },
+    { q: "Judge B on test: TPR, TNR and raw agreement?",
+      options: ["92.0%, 85.7%, 89.4%", "85.7%, 92.0%, 89.4%", "92.0%, 85.7%, 76.0%", "94.0%, 88.6%, 91.8%"],
+      answer: 0,
+      explain: "TPR 46 &divide; 50 = 92.0%. TNR 30 &divide; 35 = 85.7%. Agreement 76 &divide; 85 = 89.4%. The last option is v2 on dev from section 04." },
+    { q: "Which row has the highest raw agreement, and do you trust it?",
+      options: [
+        "B on test, 89.4%; yes, the test set was untouched",
+        "C on dev, 97.6%; no, dev leaked into its prompt",
+        "C on dev, 97.6%; yes, it beats both other judges",
+        "A on test, 81.2%; no, it misses too many failures"
+      ],
+      answer: 1,
+      explain: "C on dev: 83 &divide; 85 = 97.6%. Twenty dev examples sit in its prompt, so dev is contaminated. Its test TNR is 27 &divide; 35 = 77.1%, 20 points lower." },
+    { q: "Which judge do you ship for this failure mode?",
+      options: [
+        "A: highest test TPR, so the fewest false alarms",
+        "C: highest raw agreement of all the rows shown",
+        "None: no judge reaches 90% on both the rates",
+        "B: highest test TNR, with dev and test close"
+      ],
+      answer: 3,
+      explain: "B (B is v2 from section 04, so its dev rates are 94.0% and 88.6%). A lets 15 of 35 failures through. C's dev numbers are unreliable and its test TNR (77.1%) is below B's. No source sets a 90% bar. Before use, check B's false alarms are acceptable to the reviewers." },
+    { q: "Judge A passes 95.2% of 1,000 production traces. Corrected pass rate, with A's test rates?",
+      options: ["95.2%", "94.9%", "88.1%", "97.6%"],
+      answer: 1,
+      explain: "(0.952 + 0.571 &minus; 1) &divide; (0.980 + 0.571 &minus; 1) = 0.523 &divide; 0.551 = 94.9%. The rate is right, yet in the lab's simulated batch A still misses 21 of 50 failures. Correction fixes the rate, not the flags." },
+    { q: "Can you correct an always-PASS judge's rate the same way?",
+      options: [
+        "Yes: just use TPR 100% and TNR 0%",
+        "No: it needs a larger set of labels",
+        "No: its TPR plus TNR is only one",
+        "Yes: but only if you use test rates"
+      ],
+      answer: 2,
+      explain: "1 + 0 &minus; 1 = 0, so the formula divides by zero. The judge carries no information about quality." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0008",
+  questions: [
+    { q: "A judge always answers PASS. Failures are 5% of traces. What does it score?",
+      options: [
+        "5% agreement, and its TPR is 0%",
+        "50% agreement, and its TNR is 50%",
+        "95% agreement, yet its TNR is 0%",
+        "95% agreement, so it is safe now"
+      ],
+      answer: 2,
+      explain: "It agrees on every Pass, 95% of traces, and catches none of the failures. Report TPR and TNR separately." },
+    { q: "In this course's glossary, what does TNR measure for a judge?",
+      options: [
+        "The share of human Passes the judge also passes",
+        "The share of judge FAILs that the human confirms",
+        "The share of traces where judge and human agree",
+        "The share of human Fails the judge also fails"
+      ],
+      answer: 3,
+      explain: "TNR is the share of true fails the judge fails: failures caught. The FAQ flips the names, because it counts a failure as the positive class." },
+    { q: "What is the dev set for when you build a judge?",
+      options: [
+        "Comparing verdicts to labels while you edit the prompt",
+        "Holding the few-shot examples you paste into the prompt",
+        "Giving one final score once every change is finished",
+        "Sampling live traffic to estimate the real pass rate"
+      ],
+      answer: 0,
+      explain: "Train examples go in the prompt. Dev guides your edits. Test is run once at the end. Production rates are corrected, not measured on dev." },
+    { q: "Dev TNR is 97%, test TNR is 77%. What is the likely cause?",
+      options: [
+        "Test labels hold more Passes than the dev labels do",
+        "The prompt was tuned until it fit the dev examples",
+        "The judge model is too small to read long pages",
+        "The human expert was too harsh on the test set"
+      ],
+      answer: 1,
+      explain: "A large dev/test gap signals overfitting. Repeat development with a new, untouched test set." },
+    { q: "Lesson 7. In the glossary, what must come before any automated eval?",
+      options: [
+        "A public benchmark run that ranks judge models",
+        "Likert rubrics scored by a domain expert panel",
+        "CI gates that block every release below threshold",
+        "Reading the traces by hand and grouping failures"
+      ],
+      answer: 3,
+      explain: "Error analysis: reading traces by hand, writing down what went wrong and grouping the notes into failure categories. Each judge targets one category." },
+    { q: "Lesson 2. Which three parts make a success criterion?",
+      options: [
+        "A metric, a threshold and a method agreed upfront",
+        "A baseline, a break-even month and an ROI estimate",
+        "A model, a harness and the maximum step count",
+        "A use case, a budget and an executive sponsor"
+      ],
+      answer: 0,
+      explain: "A metric, a threshold and a measurement method, agreed before the PoV starts. A validated judge is the measurement method for one criterion." }
+  ]
+});
+</script>
+</body>
+</html>

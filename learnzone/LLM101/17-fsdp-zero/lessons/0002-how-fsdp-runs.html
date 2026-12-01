@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How FSDP Runs</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/zero-calc.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">FSDP &amp; ZeRO · Lesson 02 · ~30 min · <a href="../reference/fsdp-zero-cheatsheet.html">cheat sheet</a></p>
+<h1>How ZeRO-3 and FSDP actually run a step</h1>
+<p class="subtitle">Gather a layer, use it, free it. Why that costs 1.5× the communication of plain DP, and how it hides.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> narrate one FSDP training step (all-gather, compute, free, reduce-scatter), justify the 1.5× communication figure, and show in NumPy that sharded SGD gives exactly the same weights as plain data parallelism.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">In <a href="0001-where-training-memory-goes.html">lesson 1</a>, ZeRO-3 shards the parameters themselves. But a layer’s matmul needs the <em>whole</em> weight matrix. How can a GPU compute with parameters it does not hold?</span>
+  </summary>
+  <p>Hold your guess. Section 1 answers it, and the answer also explains the extra communication.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Gather it, use it, free it</h2>
+
+<p>Between steps each GPU holds only a 1/<var>N</var> shard of every parameter. Just before a layer (an “FSDP unit”) runs, the GPUs <b>all-gather</b> its shards so each has the full weights, compute, then <b>free</b> the peers’ shards again.<sup class="cite"><a href="#ref-2">2</a></sup>
+In PyTorch FSDP, all parameters of one unit are flattened into one large <code>FlatParameter</code>, and each rank owns one shard of it.<sup class="cite"><a href="#ref-2">2</a></sup>
+The backward pass does the same, and once a unit’s gradients exist FSDP “frees the peer shards and launches ReduceScatter to reduce and shard gradients”, so each rank keeps only its slice.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>That answers the prediction: a GPU computes with a layer it only briefly holds in full. Peak memory is the sharded states plus roughly <em>one or two</em> layers’ worth of full weights, not the whole model. Step through one iteration of a 4-layer model:</p>
+
+<figure>
+  <div id="stepper"></div>
+  <figcaption>Blue = layer currently materialised in full on every rank. Press ▶ through the forward pass, then the backward pass, and watch the collective counters.</figcaption>
+</figure>
+
+<span class="sidenote">This is the ZeRO Stage 3 schedule. The ZeRO paper describes it as: parameters are gathered partition by partition in the forward pass and discarded after use, then gathered again “for the backward propagation in the reverse order.”<sup class="cite"><a href="#ref-1">1</a></sup></span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Why the bill is 1.5×</h2>
+
+<p>Count collectives in units of Ψ, the volume of one full copy of the parameters:</p>
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Collectives per step</th><th>Volume</th></tr>
+  <tr><td>Plain DP</td><td>gradient all-reduce (= reduce-scatter + all-gather)</td><td>2Ψ</td></tr>
+  <tr><td>ZeRO-1, ZeRO-2</td><td>gradient reduce-scatter, then all-gather of updated params</td><td>2Ψ</td></tr>
+  <tr><td>ZeRO-3 / FSDP full shard</td><td>all-gather in forward, all-gather in backward, reduce-scatter of gradients</td><td>3Ψ</td></tr>
+</table>
+</div>
+
+<p>The paper’s verdict: baseline DP moves 2Ψ per step, stages 1 and 2 are “exactly the same as the baseline DP”, and stage 3 totals 3Ψ, “1.5x compared to the baseline.”<sup class="cite"><a href="#ref-1">1</a></sup>
+The Playbook counts it layer by layer: ZeRO-3 adds 2 × <i>num_layers</i> − 1 extra all-gathers per step compared with ZeRO-2.<sup class="cite"><a href="#ref-3">3</a></sup>
+The PyTorch FSDP paper agrees: full sharding gives the lowest memory but “the most communication overhead”, about 1.5× DDP’s with ring collectives.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="callout">
+  <span class="label">The interview trade-off, in one line</span>
+  ZeRO-1 and ZeRO-2 are nearly free lunches (same communication, less memory). ZeRO-3 buys an <var>N</var>-fold memory cut for 50% more communication, which is only affordable if that communication hides behind compute.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Hiding the cost: overlap and prefetch</h2>
+
+<p>The all-gather for layer <var>l</var>+1 does not depend on layer <var>l</var>’s compute, so it can run at the same time. FSDP issues all-gathers on a separate CUDA stream so that communication can overlap computation.<sup class="cite"><a href="#ref-2">2</a></sup>
+Two knobs matter:</p>
+<ul>
+  <li><b>Backward prefetch:</b> issue the <em>next</em> all-gather before the current reduce-scatter. The FSDP paper reports about 18% speed-up on GPT-175B.<sup class="cite"><a href="#ref-2">2</a></sup> In the docs it is <code>backward_prefetch</code>: <code>BACKWARD_PRE</code> overlaps most but uses the most memory.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><b>Rate limiter:</b> prefetching too eagerly would gather many layers at once and blow the memory you sharded to save. FSDP caps it at two in-flight all-gathers (<code>limit_all_gathers</code>, default on).<sup class="cite"><a href="#ref-2">2</a></sup><sup class="cite"><a href="#ref-4">4</a></sup></li>
+</ul>
+<p>Overlap has limits: the Playbook gives a rule of thumb that ZeRO-3 prefetching stops hiding the cost when data parallelism grows much beyond about 512.<sup class="cite"><a href="#ref-3">3</a></sup>
+<b>Hybrid sharding</b> is the common fix: shard within a node, replicate across nodes, so the expensive collectives stay on fast links.<sup class="cite"><a href="#ref-2">2</a></sup><sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<h3>One paragraph on CPU offload</h3>
+<p>If even sharded states do not fit, <b>ZeRO-Offload</b> moves gradients, optimizer states and the optimizer update itself to CPU memory, keeping fp16 parameters and the forward and backward compute on the GPU. It builds on ZeRO-2’s partitioning and the paper reports training models of over 13 billion parameters on a single GPU.<sup class="cite"><a href="#ref-5">5</a></sup>
+You pay with CPU-GPU traffic and a CPU-side optimizer step. DeepSpeed exposes it as <code>offload_optimizer</code> and <code>offload_param</code>, PyTorch FSDP as <code>CPUOffload(offload_params=True)</code>, which keeps parameters on the CPU and runs the optimizer step there.<sup class="cite"><a href="#ref-4">4</a></sup><sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>FSDP versus DeepSpeed: same ideas, two vocabularies</h2>
+
+<p>PyTorch’s FSDP is “motivated by” DeepSpeed’s ZeRO, with a redesign aligned with PyTorch’s other components; the paper says ZeRO “inspired the FSDP design, but FSDP is intrinsically different.”<sup class="cite"><a href="#ref-2">2</a></sup>
+The Playbook simply calls PyTorch’s native ZeRO-3 implementation FSDP.<sup class="cite"><a href="#ref-3">3</a></sup> A working translation table:</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>You say</th><th>DeepSpeed</th><th>PyTorch FSDP</th></tr>
+  <tr><td>Shard everything</td><td><code>"stage": 3</code></td><td><code>FULL_SHARD</code> (the default)</td></tr>
+  <tr><td>Shard grads + optimizer</td><td><code>"stage": 2</code></td><td><code>SHARD_GRAD_OP</code> *</td></tr>
+  <tr><td>No sharding</td><td>plain DP</td><td><code>NO_SHARD</code> (like DDP)</td></tr>
+  <tr><td>Shard in node, replicate across</td><td>not covered in this course</td><td><code>HYBRID_SHARD</code></td></tr>
+  <tr><td>Offload to CPU</td><td><code>offload_optimizer</code>, <code>offload_param</code></td><td><code>CPUOffload</code></td></tr>
+</table>
+</div>
+<p style="font-size:0.8rem;color:var(--muted)">* My mapping from the description: the docs say gradients and optimizer states are sharded and parameters are resharded only after backward, which is ZeRO-2 behaviour. The docs do not label it “ZeRO-2” themselves.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p>Mentally link back to <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">KV caching</a>: that was an <em>inference</em> memory story (cache grows with sequence length). FSDP/ZeRO is a <em>training</em> memory story (replicated model states). Different tools, same question in an interview: “what exactly occupies the bytes?”</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>The last two questions revisit lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Walk me through one training step with FSDP / ZeRO-3.”</span>
+  </summary>
+  <p>Each GPU holds a 1/<var>N</var> shard of parameters, gradients and optimizer states. For each layer in the forward pass, GPUs all-gather the layer’s parameters, compute, and free the gathered copy. The backward pass all-gathers again, computes gradients, then reduce-scatters them so each GPU keeps only its gradient shard. Finally each GPU updates its own parameter shard with its own optimizer state.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Why is ZeRO-3 1.5 times the communication of data parallelism, and when does that hurt?”</span>
+  </summary>
+  <p>Plain DP moves 2Ψ (reduce-scatter plus all-gather, i.e. an all-reduce). ZeRO-3 all-gathers the parameters twice (forward and backward) and reduce-scatters gradients once, 3Ψ. It hurts when communication cannot overlap with compute: slow interconnect, small per-GPU batches, or very large <var>N</var>. Hybrid sharding keeps collectives inside a node.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-3">3</a></sup></p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“FSDP or DeepSpeed ZeRO: how do you choose, and what is offload for?”</span>
+  </summary>
+  <p>They implement the same sharding idea. FSDP is native to PyTorch, so it composes with other PyTorch features; DeepSpeed ships stages 1–3 and offload behind a JSON config. Offload moves optimizer states and gradients (and optionally parameters) to CPU memory when the GPU still cannot hold the shards, trading speed for capacity.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_sharded_sgd.py</code>. Four simulated workers each store a quarter of a weight vector. You implement the two collectives, <code>all_gather</code> and <code>reduce_scatter</code>, and a <code>sharded_step</code> that chains them. The checker trains the same linear model with plain DP and with your sharded step and compares the weights.</p>
+
+<pre>uv run python learnzone/LLM101/17-fsdp-zero/exercises/l0002_sharded_sgd.py</pre>
+
+<p>You’re done when every line prints <code>OK</code> and the sharded-versus-DP gap is about zero.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>all_gather</code> is <code>np.concatenate(shards)</code>. For <code>reduce_scatter</code>, first average the N gradients with <code>np.mean(local_grads, axis=0)</code> (shape <code>(P,)</code>), then slice worker <code>i</code>’s part: <code>[i*S:(i+1)*S]</code> with <code>S = P // N</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>In <code>sharded_step</code>: gather once, then compute one gradient per worker from <code>batches</code> using the <em>same</em> gathered vector, reduce-scatter the list of gradients, and return <code>s - LR * g</code> for each shard and its gradient shard. Return a list of <code>(S,)</code> arrays, not the full vector.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def all_gather(shards):
+    return np.concatenate(shards)
+
+def reduce_scatter(local_grads):
+    S = len(local_grads[0]) // len(local_grads)
+    mean_g = np.mean(local_grads, axis=0)
+    return [mean_g[i * S : (i + 1) * S] for i in range(len(local_grads))]
+
+def sharded_step(shards, batches):
+    w = all_gather(shards)
+    grads = [local_grad(w, X, y) for X, y in batches]
+    gshards = reduce_scatter(grads)
+    return [s - LR * g for s, g in zip(shards, gshards)]</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The result matches DP to floating-point precision, not just approximately. Why is sharding “free” in accuracy?</span>
+  </summary>
+  <p>Sharding changes where numbers are stored, not what is computed. Every worker still uses the full weights for its own mini-batch, the gradients are still averaged over all workers, and the update is element-wise (SGD), so each shard’s update only needs its own slice of the averaged gradient.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2304.11277">Zhao et al.: “PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel” (VLDB 2023)</a>
+  <span class="why">Section 3 (the algorithm, prefetching, rate limiter) is the best single description of how a real implementation schedules the all-gathers you just simulated. For a more narrative take, read the ZeRO section of the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale Playbook</a>.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why reduce-scatter instead of all-reduce?” or “give me a mock interview on ZeRO and FSDP.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Rajbhandari et al. (2020). <a href="https://arxiv.org/abs/1910.02054">“ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.”</a> Sections 5, 7.</li>
+    <li id="ref-2">Zhao et al. (2023). <a href="https://arxiv.org/abs/2304.11277">“PyTorch FSDP: Experiences on Scaling Fully Sharded Data Parallel.”</a> Sections 1, 3, 5, 6.</li>
+    <li id="ref-3">Hugging Face. <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook.”</a> ZeRO section.</li>
+    <li id="ref-4">PyTorch. <a href="https://docs.pytorch.org/docs/2.15/fsdp.html">“FullyShardedDataParallel” documentation</a> (<code>ShardingStrategy</code>, <code>CPUOffload</code>, <code>backward_prefetch</code>, <code>limit_all_gathers</code>).</li>
+    <li id="ref-5">Ren et al. (2021). <a href="https://arxiv.org/abs/2101.06840">“ZeRO-Offload: Democratizing Billion-Scale Model Training.”</a></li>
+    <li id="ref-6">DeepSpeed. <a href="https://www.deepspeed.ai/tutorials/zero/">“Zero Redundancy Optimizer” tutorial</a> (<code>stage</code>, <code>offload_optimizer</code>, <code>offload_param</code>).</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-where-training-memory-goes.html">← 01 Where training memory goes</a>
+  <a href="../reference/fsdp-zero-cheatsheet.html">↗ FSDP &amp; ZeRO cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/zero-calc.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+ZeroCalc.stepper(document.getElementById("stepper"), { layers: 4 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "fsdp-lesson-0002",
+  questions: [
+    {
+      q: "Per training step, how does ZeRO-3’s communication volume compare with plain data parallelism?",
+      options: ["Equal to plain DP", "1.5 times plain DP", "2 times plain DP", "3 times plain DP"],
+      answer: 1,
+      explain: "DP moves 2Ψ (an all-reduce). ZeRO-3 moves 3Ψ: all-gather in forward, all-gather in backward, reduce-scatter of gradients. 3Ψ / 2Ψ = 1.5."
+    },
+    {
+      q: "In ZeRO-3 / FSDP, when does a worker free a layer’s gathered full parameters?",
+      options: ["Only after optimizer step", "Never during the iteration", "Once per epoch ends", "Right after each use"],
+      answer: 3,
+      explain: "Gathered parameters are freed right after the layer’s forward (and again after its backward), so only about one or two layers are materialised at a time. That is why peak memory stays low."
+    },
+    {
+      q: "Which collective leaves each worker holding only its own shard of the summed gradient?",
+      options: ["Reduce-scatter over ranks", "All-gather over ranks", "All-reduce over ranks", "Broadcast over ranks"],
+      answer: 0,
+      explain: "Reduce-scatter sums (or averages) across ranks and scatters the result, so rank i receives slice i. An all-reduce would give everyone the whole gradient, which is what plain DP does."
+    },
+    {
+      q: "How does ZeRO-2’s communication volume compare with plain data parallelism?",
+      options: ["About twice the volume", "About half the volume", "Exactly the same volume", "Roughly triple the volume"],
+      answer: 2,
+      explain: "Stages 1 and 2 replace the gradient all-reduce with reduce-scatter plus an all-gather of updated parameters: still 2Ψ, “exactly the same as the baseline DP”."
+    },
+    {
+      q: "Lesson 1 recall: per-GPU model-state memory under ZeRO-3 with N GPUs and K = 12 is what?",
+      options: ["16Ψ bytes", "4Ψ+12Ψ/N bytes", "2Ψ+14Ψ/N bytes", "16Ψ/N bytes"],
+      answer: 3,
+      explain: "ZeRO-3 shards all three pieces, so (2Ψ + 2Ψ + 12Ψ)/N = 16Ψ/N. 4Ψ+12Ψ/N is ZeRO-1 and 2Ψ+14Ψ/N is ZeRO-2."
+    },
+    {
+      q: "Lesson 1 recall: which PyTorch FSDP sharding strategy is the ZeRO-3 pattern?",
+      options: ["FULL_SHARD", "SHARD_GRAD_OP", "NO_SHARD", "HYBRID_SHARD"],
+      answer: 0,
+      explain: "FULL_SHARD shards parameters, gradients and optimizer states and all-gathers parameters before forward and backward. SHARD_GRAD_OP behaves like ZeRO-2, and NO_SHARD is plain DDP."
+    }
+  ]
+});
+</script>
+</body>
+</html>

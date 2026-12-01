@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwiGLU and the 2/3 Rule</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/ffn-params.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">RMSNorm &amp; SwiGLU · Lesson 02 · ~30 min · <a href="../reference/rmsnorm-swiglu-cheatsheet.html">cheat sheet</a></p>
+<h1>SwiGLU: a gated FFN with three matrices, shrunk to two thirds</h1>
+<p class="subtitle">Why Llama’s feed-forward block has a strange hidden size.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> write the SwiGLU formula, explain where the factor 2/3 comes from, and show with a parameter count that it keeps the block the same size as a standard 4<var>d</var> FFN.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A standard FFN has two weight matrices and hidden size 4<var>d</var>. If you add a third matrix of the same shape and keep hidden size 4<var>d</var>, how many times more parameters do you have? What hidden size would fix it?</span>
+  </summary>
+  <p>Hold your guess. Section 3 checks it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The baseline: a two-matrix FFN</h2>
+
+<p>After attention (and its <a href="0001-layernorm-vs-rmsnorm.html">RMSNorm</a>), each token passes through a feed-forward network that acts on that token alone: expand to a wider hidden layer, apply a non-linearity, project back. Shazeer writes the bias-free version as<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">FFN(<var>x</var>) = max(<var>x</var>W<sub>1</sub>, 0) W<sub>2</sub></p>
+
+<p>with <var>x</var> of width <var>d</var>, W<sub>1</sub> of shape <var>d</var> × <var>d</var><sub>ff</sub> and W<sub>2</sub> of shape <var>d</var><sub>ff</sub> × <var>d</var>. The paper says it uses “a version with no bias.”<sup class="cite"><a href="#ref-1">1</a></sup> Llama’s hidden size convention is 4<var>d</var>, “as in PaLM,” which gives the standard count of 2 · <var>d</var> · 4<var>d</var> = 8<var>d</var>² parameters.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The gated version</h2>
+
+<p>A Gated Linear Unit is “the component-wise product of two linear projections, one of which is first passed through a sigmoid function.”<sup class="cite"><a href="#ref-1">1</a></sup> Variants swap the sigmoid for another function. The Swish version is<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">Swish<sub>β</sub>(<var>z</var>) = <var>z</var> σ(β<var>z</var>) &nbsp;&nbsp;&nbsp; FFN<sub>SwiGLU</sub>(<var>x</var>) = ( Swish<sub>1</sub>(<var>x</var>W) ⊙ (<var>x</var>V) ) W<sub>2</sub></p>
+
+<p>Every term, with its shape. <var>n</var> is the number of tokens, <var>d</var> the model width, <var>h</var> the hidden width.</p>
+
+<table>
+  <thead>
+    <tr><th>Term</th><th>Shape</th><th>Meaning</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><var>x</var></td><td>(<var>n</var>, <var>d</var>)</td><td>The input: one row per token, the output of the RMSNorm before the FFN. Each row is processed on its own; rows never interact.</td></tr>
+    <tr><td><var>h</var></td><td>number</td><td>The hidden width of the block, called <var>d</var><sub>ff</sub> in section 1. Section 3 sets it to (2/3) · 4<var>d</var>.</td></tr>
+    <tr><td>W</td><td>(<var>d</var>, <var>h</var>)</td><td>The <b>gate</b> weights, learned. Column <var>j</var> is the direction that hidden unit <var>j</var> reads to decide how open its gate is. Hugging Face calls it <code>gate_proj</code>.</td></tr>
+    <tr><td>V</td><td>(<var>d</var>, <var>h</var>)</td><td>The <b>value</b> (“up”) weights, learned. Column <var>j</var> is the direction that hidden unit <var>j</var> reads to get the value it will send. Called <code>up_proj</code>.</td></tr>
+    <tr><td>W<sub>2</sub></td><td>(<var>h</var>, <var>d</var>)</td><td>The <b>down</b> projection, learned. Row <var>j</var> is the direction hidden unit <var>j</var> writes back into width <var>d</var>, so the output can be added to the residual stream. Called <code>down_proj</code>.</td></tr>
+    <tr><td><var>x</var>W</td><td>(<var>n</var>, <var>h</var>)</td><td>Gate pre-activations: entry (<var>i</var>, <var>j</var>) is the dot product of token <var>i</var> with column <var>j</var> of W.</td></tr>
+    <tr><td><var>x</var>V</td><td>(<var>n</var>, <var>h</var>)</td><td>Values: same idea with V. This branch gets no non-linearity.</td></tr>
+    <tr><td>σ(<var>z</var>)</td><td>element-wise</td><td>The logistic sigmoid 1 / (1 + e<sup>−<var>z</var></sup>). It maps any real number into (0, 1).</td></tr>
+    <tr><td>β</td><td>number</td><td>How sharp Swish is. The FFN uses β = 1, which is the function PyTorch calls SiLU. As β grows, Swish approaches ReLU.</td></tr>
+    <tr><td>Swish<sub>1</sub>(<var>z</var>)</td><td>element-wise</td><td><var>z</var> · σ(<var>z</var>). About <var>z</var> for large positive <var>z</var>, about 0 for large negative <var>z</var>, smooth in between, with a small dip to about −0.28 near <var>z</var> ≈ −1.28. So the “gate” is not a switch between 0 and 1: it can shut a unit off, pass it, scale it up, or slightly flip its sign.</td></tr>
+    <tr><td>⊙</td><td>(<var>n</var>, <var>h</var>) both sides</td><td>Element-wise (Hadamard) product: entry (<var>i</var>, <var>j</var>) of one matrix times entry (<var>i</var>, <var>j</var>) of the other. It mixes nothing across tokens or hidden units. Shazeer writes it ⊗.</td></tr>
+    <tr><td>output</td><td>(<var>n</var>, <var>d</var>)</td><td>Same shape as <var>x</var>, added to the residual stream.</td></tr>
+  </tbody>
+</table>
+
+<p>The same formula for one token <var>x</var><sub><var>i</var></sub>, written as a sum over hidden units. Let <var>w</var><sub><var>j</var></sub> and <var>v</var><sub><var>j</var></sub> be column <var>j</var> of W and V, and <var>u</var><sub><var>j</var></sub> row <var>j</var> of W<sub>2</sub>:</p>
+
+<p class="math"><var>y</var><sub><var>i</var></sub> = Σ<sub><var>j</var>=1..<var>h</var></sub> &nbsp;Swish<sub>1</sub>(<var>x</var><sub><var>i</var></sub>·<var>w</var><sub><var>j</var></sub>) · (<var>x</var><sub><var>i</var></sub>·<var>v</var><sub><var>j</var></sub>) · <var>u</var><sub><var>j</var></sub></p>
+
+<p>Each hidden unit <var>j</var> reads the token twice: once through <var>w</var><sub><var>j</var></sub> to set its gate, once through <var>v</var><sub><var>j</var></sub> to get a value. It multiplies the two numbers and writes the product along its own output direction <var>u</var><sub><var>j</var></sub>. The output is the sum of what all <var>h</var> units write. Compare the ReLU FFN, where one projection does both jobs: max(<var>x</var><sub><var>i</var></sub>·<var>w</var><sub><var>j</var></sub>, 0) is both the gate and the value. Llama uses the gated form in place of ReLU.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<pre>x:   (n, d)
+x@W: (n, h)  --Swish1-\
+                        ⊙  (n, h)  --@W2--> (n, d)
+x@V: (n, h) ----------/</pre>
+
+<div class="callout">
+  <span class="label">Why does it work?</span>
+  Honest answer: empirically. Shazeer reports that some variants “yield quality improvements over the typically-used ReLU or GELU activations,”<sup class="cite"><a href="#ref-1">1</a></sup> and closes with: “We offer no explanation as to why these architectures seem to work.”<sup class="cite"><a href="#ref-1">1</a></sup> In an interview, say that it is a multiplicative interaction between two projections, it measured better, and the paper does not claim a theory.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Three matrices, so shrink the hidden size</h2>
+
+<p>The gated block has three <var>d</var> × <var>h</var> matrices (W, V and W<sub>2</sub>) instead of two. Shazeer: to keep parameters and computation constant, the hidden size is reduced by a factor of 2/3.<sup class="cite"><a href="#ref-1">1</a></sup> Algebra:</p>
+
+<p class="math">2 · <var>d</var> · 4<var>d</var> = 8<var>d</var>² &nbsp;=&nbsp; 3 · <var>d</var> · <var>h</var> &nbsp;⟹&nbsp; <var>h</var> = (8/3)<var>d</var> = (2/3) · 4<var>d</var></p>
+
+<p>Both papers do exactly this. Shazeer’s baseline has <var>d</var><sub>ff</sub> = 3072 and the GLU variants use 2048,<sup class="cite"><a href="#ref-1">1</a></sup> and 2048 = (2/3) · 3072. Llama writes it as “a dimension of 2/3 4<var>d</var> instead of 4<var>d</var>.”<sup class="cite"><a href="#ref-2">2</a></sup> Move the slider and look at the third row against the second.</p>
+
+<figure>
+  <div id="params"></div>
+  <figcaption>Parameters in the FFN block only, no biases. Keeping hidden size 4<var>d</var> and adding a third matrix costs 1.5× the parameters. Using hidden size ⅔·4<var>d</var> (rounded down) lands within a fraction of a percent of the standard block.</figcaption>
+</figure>
+
+<span class="sidenote">Production code usually rounds the hidden size to a hardware-friendly multiple, so you will see numbers that are not exactly 2/3 · 4<var>d</var>. I did not verify specific rounded values in a source, so quote the rule, not a number from memory. Llama’s own model widths (4096, 5120, 6656, 8192) are in its Table 2.<sup class="cite"><a href="#ref-2">2</a></sup></span>
+
+<p><b>Link back to KV caching.</b> The FFN mixes features, never tokens, so it has nothing to cache: the <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">KV cache</a> only exists because attention reads other tokens. At decode time the gated FFN simply runs on the one new token.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Answer from memory. Two questions revisit lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is SwiGLU, and what is different about Llama’s FFN?”</span>
+  </summary>
+  <p><b>A strong answer:</b> The FFN output is (Swish(<var>x</var>W) ⊙ <var>x</var>V) W<sub>2</sub>. Two parallel up-projections, one passes through Swish and gates the other element-wise, then a down-projection. It replaces the ReLU FFN, has three weight matrices instead of two, and Llama sets the hidden size to 2/3 of 4<var>d</var>.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Why 2/3 · 4d?”</span>
+  </summary>
+  <p>Three <var>d</var> × <var>h</var> matrices must cost the same as two <var>d</var> × 4<var>d</var> matrices: 3<var>h</var> = 8<var>d</var>, so <var>h</var> = (2/3) · 4<var>d</var>. It keeps parameters and compute equal, so the comparison with a ReLU FFN is fair.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why does gating help?” Then: put the whole Llama block on the whiteboard.</span>
+  </summary>
+  <p>Be honest: it is empirical, the paper offers no explanation. Block: <code>h = x + Attn(RMSNorm(x))</code>, then <code>y = h + SwiGLU(RMSNorm(h))</code>, with rotary position embeddings inside attention.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_swiglu_ffn.py</code>. Implement <code>swish</code>, <code>swiglu_ffn(x, W, V, W2)</code> with shapes <code>(n, d)</code>, <code>(d, h)</code>, <code>(d, h)</code>, <code>(h, d)</code>, and <code>swiglu_hidden(d)</code>. The checker compares against a slow loop and prints a parameter table for <var>d</var> = 96, 512 and 4096.</p>
+
+<pre>uv run python learnzone/LLM101/06-rmsnorm-swiglu/exercises/l0002_swiglu_ffn.py</pre>
+
+<p>You are done when every line prints <code>OK</code>, including “counts match exactly” at <var>d</var> = 96 (where (2/3) · 4<var>d</var> = 256 is an integer).</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>*</code> on two arrays of shape <code>(n, h)</code> is the element-wise product you want for ⊙. <code>@</code> is the matrix product. Sigmoid is <code>1 / (1 + np.exp(-z))</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def swish(z):
+    return z / (1.0 + np.exp(-z))          # z * sigmoid(z)
+
+def swiglu_ffn(x, W, V, W2):
+    return (swish(x @ W) * (x @ V)) @ W2
+
+def swiglu_hidden(d):
+    return int(2 * 4 * d / 3)</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">At <var>d</var> = 4096 the SwiGLU count is slightly <em>below</em> the standard one. Why, and does it matter?</span>
+  </summary>
+  <p>(2/3) · 16384 = 10922.67, rounded down to 10922. You lose 0.67 of a hidden unit across three matrices, about 0.006% of the block. It does not matter; the rule is about matching to the first order.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2002.05202">Shazeer (2020): “GLU Variants Improve Transformer”</a>
+  <span class="why">Five pages. Read Sections 2 and 3 (the definitions and the d<sub>ff</sub> 3072 versus 2048 setup) and the results table, then the one-line conclusion. Afterwards skim Llama Section 2.2 for the three changes (RMSNorm, SwiGLU, RoPE) in one place.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through a full Llama block with shapes” or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Shazeer, N. (2020). <a href="https://arxiv.org/abs/2002.05202">“GLU Variants Improve Transformer.”</a> arXiv:2002.05202.</li>
+    <li id="ref-2">Touvron, H. et al. (2023). <a href="https://arxiv.org/abs/2302.13971">“LLaMA: Open and Efficient Foundation Language Models.”</a> arXiv:2302.13971, Section 2.2 and Table 2.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-layernorm-vs-rmsnorm.html">← 01 LayerNorm vs RMSNorm</a>
+  <a href="../reference/rmsnorm-swiglu-cheatsheet.html">↗ RMSNorm &amp; SwiGLU cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/ffn-params.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+FfnParams.mount(document.getElementById("params"), { d: 4096 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rmsnorm-lesson-0002",
+  questions: [
+    {
+      q: "How many weight matrices does a SwiGLU FFN have?",
+      options: [
+        "Three matrices",
+        "Two matrices",
+        "Four matrices",
+        "Five matrices"
+      ],
+      answer: 0,
+      explain: "W (gate), V (linear branch) and W<sub>2</sub> (down projection). A ReLU FFN has two."
+    },
+    {
+      q: "In (Swish(xW) ⊙ xV)W<sub>2</sub>, which part acts as the gate?",
+      options: [
+        "The linear branch",
+        "The output projection",
+        "The residual connection",
+        "The Swish branch"
+      ],
+      answer: 3,
+      explain: "Swish(xW) is multiplied element-wise into xV, deciding per feature how much of the linear branch passes through."
+    },
+    {
+      q: "Using the 2/3 rule, what hidden size results for d = 4096 (rounded down)?",
+      options: [
+        "6,144",
+        "8,192",
+        "10,922",
+        "16,384"
+      ],
+      answer: 2,
+      explain: "(2/3) · 4 · 4096 = 10,922.67, rounded down to 10,922. 16,384 is the plain 4d size."
+    },
+    {
+      q: "Why is the hidden size reduced to two thirds?",
+      options: [
+        "Halves the memory footprint exactly",
+        "Matches the attention head count",
+        "Removes the need for biases",
+        "Keeps parameter count about equal"
+      ],
+      answer: 3,
+      explain: "Three matrices replace two, so each must be 2/3 as wide to keep the parameters (and compute) of the 4d block."
+    },
+    {
+      q: "Keep hidden size 4d but use three matrices. Parameters versus the standard FFN?",
+      options: [
+        "1.0×",
+        "1.5×",
+        "2.0×",
+        "3.0×"
+      ],
+      answer: 1,
+      explain: "3 · d · 4d = 12d² against 2 · d · 4d = 8d², a ratio of 1.5."
+    },
+    {
+      q: "Lesson 1 recall: with gain 1, what is the RMS of an RMSNorm output row?",
+      options: [
+        "About zero",
+        "About half",
+        "About two",
+        "About one"
+      ],
+      answer: 3,
+      explain: "RMSNorm divides by the row’s RMS (plus a tiny ε), so the output’s RMS is about 1 before the gain is applied."
+    },
+    {
+      q: "Lesson 1 recall: for zero-mean input and no bias, RMSNorm equals what?",
+      options: [
+        "LayerNorm exactly",
+        "The identity function",
+        "A softmax output",
+        "A plain L2 norm"
+      ],
+      answer: 0,
+      explain: "With zero mean the variance equals the mean of squares, so RMSNorm and LayerNorm divide by the same number."
+    }
+  ]
+});
+</script>
+</body>
+</html>

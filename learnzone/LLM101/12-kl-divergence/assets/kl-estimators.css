@@ -1,0 +1,9 @@
+/* kl-estimators: Monte-Carlo KL estimator lab. Pairs with kl-estimators.js */
+.klest { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); font-size: 0.9rem; }
+.klest .row { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; font-family: var(--mono); font-size: 0.75rem; margin-bottom: 0.7rem; }
+.klest select, .klest input[type=range] { font-family: var(--mono); font-size: 0.75rem; accent-color: var(--accent); }
+.klest button { font-family: var(--mono); font-size: 0.75rem; padding: 0.35rem 0.7rem; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
+.klest button:hover { background: var(--accent-soft); }
+.klest table { margin: 0.6rem 0 0; font-family: var(--mono); font-size: 0.75rem; }
+.klest td.num { text-align: right; }
+.klest .dists { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); margin: 0 0 0.6rem; }

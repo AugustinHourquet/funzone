@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From RLHF to DPO</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/dpo-lab.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">DPO · Lesson 01 · ~30 min · <a href="../reference/dpo-cheatsheet.html">cheat sheet</a></p>
+<h1>From RLHF to DPO: the reward model you don’t need</h1>
+<p class="subtitle">One algebra trick turns a reinforcement-learning problem into a classification loss.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> derive the DPO loss on a whiteboard in five lines, say which term cancels and why that removes the reward model, then implement the loss in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">RLHF trains a reward model, then runs RL against it. If you could write the optimal policy as a formula in terms of the reward, what could you do with that formula?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it: run the formula backwards, so the reward becomes a function of the policy.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>What RLHF optimises, and what hurts</h2>
+
+<p>Standard RLHF has two learned stages after supervised fine-tuning. First fit a reward model <var>r</var>(<var>x</var>, <var>y</var>) on human preference pairs. Then fine-tune the language model with RL to maximise that reward without drifting far from a reference model. The DPO authors call this “a complex and often unstable procedure.”<sup class="cite"><a href="#ref-1">1</a></sup> The RL stage is the one with the moving parts: sampling from the model during training, a reward model in memory, and hyperparameter sensitivity.</p>
+
+<p>The objective of the second stage is the one thing to memorise:</p>
+
+<p class="math">max<sub>π</sub> &nbsp;E<sub>x, y∼π</sub>[ <var>r</var>(<var>x</var>, <var>y</var>) ] − β · KL( π(·|<var>x</var>) ‖ π<sub>ref</sub>(·|<var>x</var>) )</p>
+
+<p>Reward goes up, but every bit of drift from π<sub>ref</sub> is taxed at rate β. Here π is the policy being trained, π<sub>ref</sub> is a frozen copy of the starting model, and β sets how tight the leash is.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Solve it, then run it backwards</h2>
+
+<p>This objective has a closed-form solution. The best possible policy is the reference policy, reweighted by the exponentiated reward, and divided by a constant <var>Z</var>(<var>x</var>) so that probabilities sum to one.<sup class="cite"><a href="#ref-1">1</a></sup> <var>Z</var> sums over <em>every possible response</em>, which is why nobody can compute it. DPO’s trick is that it never has to.</p>
+
+<p>Step through the derivation. Each step is one line of algebra.</p>
+
+<div id="derive"></div>
+
+<span class="sidenote">Notation. <var>y</var><sub>w</sub> is the preferred (“winner”, <em>chosen</em>) response and <var>y</var><sub>l</sub> the dispreferred one (“loser”, <em>rejected</em>). σ is the sigmoid. Bradley–Terry is the model that says the chance of preferring A over B depends only on the difference of their rewards.<sup class="cite"><a href="#ref-1">1</a></sup></span>
+
+<div class="callout">
+  <span class="label">The one idea</span>
+  Reward and optimal policy are two views of the same thing: <var>r</var> = β log(π*/π<sub>ref</sub>) + β log <var>Z</var>(<var>x</var>). Preferences only ever see <em>differences</em> of rewards between two answers to the <em>same</em> prompt, and <var>Z</var>(<var>x</var>) depends only on the prompt. So it cancels.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>The loss, and the reward hiding inside it</h2>
+
+<p>Maximise the likelihood of the human labels under that model and take the negative log. This is the DPO loss:<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="math">L<sub>DPO</sub> = − log σ( β [ log (π<sub>θ</sub>(<var>y</var><sub>w</sub>|<var>x</var>) / π<sub>ref</sub>(<var>y</var><sub>w</sub>|<var>x</var>)) − log (π<sub>θ</sub>(<var>y</var><sub>l</sub>|<var>x</var>) / π<sub>ref</sub>(<var>y</var><sub>l</sub>|<var>x</var>)) ] )</p>
+
+<p>Read it as a binary classifier. The “logit” is the <b>margin</b> between two <em>implicit rewards</em>, <var>r̂</var>(<var>y</var>) = β log(π<sub>θ</sub>(<var>y</var>|<var>x</var>) / π<sub>ref</sub>(<var>y</var>|<var>x</var>)). TRL logs exactly these as <code>rewards/chosen</code>, <code>rewards/rejected</code>, <code>rewards/margins</code> and <code>rewards/accuracies</code>.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Each <code>log π(y|x)</code> is a <em>sequence</em> log-probability: the sum of token log-probs of the stored answer. Computing it is one teacher-forced forward pass over prompt plus answer, much like <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill</a>. No token is generated, which is what “no sampling” means. The paper’s abstract says the method eliminates “the need for sampling from the LM during fine-tuning.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Play with it. Δ is the log-ratio of policy to reference for each answer, so Δ = 0 means “unchanged from the reference.”</p>
+
+<div id="lab"></div>
+
+<p>Hand check, the one to remember: β = 0.1, chosen Δ = +2, rejected Δ = −2 gives margin 0.1 × 4 = 0.4, so loss = log(1 + e<sup>−0.4</sup>) ≈ 0.513. With the policy equal to the reference, margin 0 gives log 2 ≈ 0.693 on every pair. That is the number to expect at step 0 of a real run.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>What you gained and what you gave up</h2>
+
+<p>Gained: a stable supervised-style loop with two models (policy plus frozen reference), no reward model, no sampling and no RL machinery. The authors report DPO matching or beating PPO-based RLHF on sentiment control, summarisation and single-turn dialogue while being “substantially simpler to implement and train.”<sup class="cite"><a href="#ref-2">2</a></sup> Their own limitations list is short and honest: out-of-distribution generalisation compared with an explicit reward model, how reward over-optimisation shows up, and scaling beyond the models they tried.<sup class="cite"><a href="#ref-1">1</a></sup> Lesson 2 picks these up.</p>
+
+<p>Where β lives: it was the KL tax rate in the objective, and it survives as the scale of the implicit reward. TRL’s default is 0.1 and says higher β means less deviation from the reference.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">Out loud, in four sentences: “How does DPO get rid of the reward model?” Then open this to compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> The RLHF objective, reward minus β times KL to a reference, has a closed-form optimal policy: the reference reweighted by exp(reward/β), divided by a partition function. Invert that and the reward equals β log(π/π<sub>ref</sub>) plus a term depending only on the prompt. Plug it into the Bradley–Terry preference model, which only uses reward differences between two answers to the same prompt, and the prompt-only term cancels. What is left is a logistic loss on the difference of policy/reference log-ratios, trained directly on the preference pairs, so there is no reward model and no sampling.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What is the loss at initialisation, and what are the two forward passes per training step?”</span>
+  </summary>
+  <p>At init the policy equals the reference, so both log-ratios are 0, the margin is 0 and the loss is log 2 ≈ 0.693. Per pair you need log-probs of the chosen and rejected answers under the policy (with gradients) and under the frozen reference (without; they can even be precomputed once<sup class="cite"><a href="#ref-2">2</a></sup>).</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why does the partition function cancel?”</span>
+  </summary>
+  <p>Because it depends only on the prompt <var>x</var>, and the Bradley–Terry probability is a function of the <em>difference</em> of the two rewards for the same <var>x</var>. The β log <var>Z</var>(<var>x</var>) term appears in both and subtracts out.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/11-dpo/exercises/l0001_dpo_loss.py</code>. Implement <code>implicit_reward</code> and <code>dpo_loss</code> from sequence log-probs, shape <code>(B,)</code> each. The checker uses the hand-computed 0.513 / 0.913 / 0.693 values above, the log 2 property, and a numerical-stability test.</p>
+
+<pre>uv run python learnzone/LLM101/11-dpo/exercises/l0001_dpo_loss.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Margin = <code>implicit_reward(logp_w, ref_logp_w, beta) - implicit_reward(logp_l, ref_logp_l, beta)</code>. The reward itself is one line.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p><code>-log σ(m)</code> equals <code>np.logaddexp(0.0, -m)</code>. It does not overflow for very negative <code>m</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def implicit_reward(logp, ref_logp, beta):
+    return beta * (logp - ref_logp)
+
+def dpo_loss(logp_w, logp_l, ref_logp_w, ref_logp_l, beta):
+    m = implicit_reward(logp_w, ref_logp_w, beta) - implicit_reward(logp_l, ref_logp_l, beta)
+    return np.logaddexp(0.0, -m)</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2305.18290">Rafailov et al. (2023): “Direct Preference Optimization: Your Language Model is Secretly a Reward Model”</a>
+  <span class="why">Section 4 is the derivation you just stepped through (Equations 3 to 7). Read only that section plus the experiments summary, then compare Equation 7 to your <code>dpo_loss</code>.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the optimal policy have that exponential form?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Rafailov, R., Sharma, A., Mitchell, E., Ermon, S., Manning, C. D., Finn, C. (2023). <a href="https://arxiv.org/abs/2305.18290">“Direct Preference Optimization: Your Language Model is Secretly a Reward Model.”</a> arXiv:2305.18290.</li>
+    <li id="ref-2">Hugging Face. <a href="https://huggingface.co/docs/trl/main/en/dpo_trainer">“DPO Trainer.”</a> <i>TRL documentation.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/dpo-cheatsheet.html">↗ DPO cheat sheet</a>
+  <a href="0002-dpo-in-practice.html">02 DPO in practice →</a>
+</nav>
+
+</main>
+
+<script src="../assets/dpo-lab.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+DpoLab.derive(document.getElementById("derive"), [
+  { title: "The objective",
+    html: '<p>Reward, minus a KL tax for leaving the reference.</p><p class="math">max<sub>π</sub> E[ r(x,y) ] − β KL(π ‖ π<sub>ref</sub>)</p>' },
+  { title: "Its closed-form optimum",
+    html: '<p>Reweight the reference by exp(reward/β) and normalise. Z sums over all responses, so it is intractable.</p><p class="math">π*(y|x) = π<sub>ref</sub>(y|x) · exp( r(x,y)/β ) / Z(x)</p>' },
+  { title: "Invert it: reward from policy",
+    html: '<p>Take logs and rearrange. The reward is a log-ratio plus a prompt-only constant.</p><p class="math">r(x,y) = β log( π*(y|x) / π<sub>ref</sub>(y|x) ) + β log Z(x)</p>' },
+  { title: "Bradley–Terry on the preference",
+    html: '<p>Chance that humans prefer y<sub>w</sub> over y<sub>l</sub> depends on the reward difference.</p><p class="math">p(y<sub>w</sub> ≻ y<sub>l</sub> | x) = σ( r(x,y<sub>w</sub>) − r(x,y<sub>l</sub>) )</p>' },
+  { title: "Substitute: Z cancels",
+    html: '<p>Both rewards carry the same β log Z(x). Subtract and it disappears.</p><p class="math">σ( β log(π*(y<sub>w</sub>)/π<sub>ref</sub>(y<sub>w</sub>)) + <span class="cancel">β log Z(x)</span> − β log(π*(y<sub>l</sub>)/π<sub>ref</sub>(y<sub>l</sub>)) − <span class="cancel">β log Z(x)</span> )</p>' },
+  { title: "Fit π<sub>θ</sub> to the labels",
+    html: '<p>Replace π* by the trainable π<sub>θ</sub> and minimise the negative log-likelihood of the data. That is DPO.</p><p class="math">L = − log σ( β [ log(π<sub>θ</sub>(y<sub>w</sub>)/π<sub>ref</sub>(y<sub>w</sub>)) − log(π<sub>θ</sub>(y<sub>l</sub>)/π<sub>ref</sub>(y<sub>l</sub>)) ] )</p>' }
+]);
+DpoLab.margin(document.getElementById("lab"), { beta: 0.1, dw: 2, dl: -2 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dpo-lesson-0001",
+  questions: [
+    {
+      q: "In the Bradley–Terry difference of two rewards, which term cancels so DPO needs no reward model?",
+      options: [
+        "The reference log-probability term",
+        "The KL-penalty coefficient beta",
+        "The prompt-only partition function",
+        "The winner’s policy log-probability"
+      ],
+      answer: 2,
+      explain: "r = β log(π*/π<sub>ref</sub>) + β log Z(x). Z depends only on the prompt, and both answers share the prompt, so β log Z(x) subtracts out. The log-ratios do not cancel; they are the signal."
+    },
+    {
+      q: "At initialisation the policy equals the reference. What is the DPO loss on any pair?",
+      options: [
+        "Zero, since nothing differs at all",
+        "Infinity, since the ratios are undefined",
+        "One, since probabilities sum to one",
+        "log 2, since the margin vanishes"
+      ],
+      answer: 3,
+      explain: "Both log-ratios are 0, so the margin is 0, σ(0) = 0.5 and −log 0.5 = log 2 ≈ 0.693. A useful sanity check for a real training run: step-0 loss should be about 0.69."
+    },
+    {
+      q: "What is DPO’s implicit reward for a response y?",
+      options: [
+        "β times the log-ratio to reference",
+        "Scalar output of a separate head",
+        "Raw policy log-probability of the response",
+        "Human label attached to the response"
+      ],
+      answer: 0,
+      explain: "r̂(y) = β log(π<sub>θ</sub>(y|x)/π<sub>ref</sub>(y|x)). It is computed from the two language models; there is no separate reward network. TRL logs it as <code>rewards/chosen</code> and <code>rewards/rejected</code>."
+    },
+    {
+      q: "Why does DPO training need no sampling from the model during the loop?",
+      options: [
+        "It generates answers with the reference model",
+        "It replays the reward model’s past samples",
+        "It scores stored chosen and rejected answers",
+        "It resamples answers once per training epoch"
+      ],
+      answer: 2,
+      explain: "The loss needs only log-probs of fixed, already-written chosen and rejected answers, obtained with a teacher-forced forward pass. Nothing is generated, unlike PPO-based RLHF where the policy’s own samples are scored by the reward model."
+    },
+    {
+      q: "In the KL-constrained objective, what does a larger β do?",
+      options: [
+        "Lets the policy drift further",
+        "Keeps policy closer to reference",
+        "Removes the need for reference",
+        "Makes the reward model larger"
+      ],
+      answer: 1,
+      explain: "β is the price per unit of KL from the reference, so larger β means a tighter leash. TRL’s docs say the same: higher β means less deviation from the reference model."
+    },
+    {
+      q: "A DPO step needs log π(y|x) for a stored answer. How is it computed?",
+      options: [
+        "Average sampled rewards across many passes",
+        "Beam search scores from repeated decoding",
+        "Raw final-layer logits with no softmax",
+        "Summed token log-probs from one pass"
+      ],
+      answer: 3,
+      explain: "Sequence log-prob = sum over tokens of log π(y<sub>t</sub> | x, y<sub>&lt;t</sub>), obtained with one teacher-forced forward pass over prompt plus answer, a bit like prefill. No generation happens."
+    }
+  ]
+});
+</script>
+</body>
+</html>

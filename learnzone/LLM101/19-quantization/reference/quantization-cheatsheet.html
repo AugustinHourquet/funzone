@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantization Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Quantization · Reference</p>
+<h1>Quantization cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>Formats</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Format</th><th>S·E·M</th><th>Max</th><th>Note</th></tr>
+    <tr><td>FP32</td><td>1·8·23</td><td>≈ 3.4e38</td><td>reference</td></tr>
+    <tr><td>BF16</td><td>1·8·7</td><td>≈ 3.4e38</td><td>FP32 range, coarse</td></tr>
+    <tr><td>FP16</td><td>1·5·10</td><td>65,504</td><td>precise, overflows</td></tr>
+    <tr><td>FP8 E4M3</td><td>1·4·3</td><td>448</td><td>no infinities</td></tr>
+    <tr><td>FP8 E5M2</td><td>1·5·2</td><td>57,344</td><td>IEEE-like</td></tr>
+    <tr><td>INT8 / INT4</td><td>–</td><td>−128…127 / −8…7</td><td>need a scale</td></tr>
+  </table>
+  </div>
+  <p>Exponent bits = range, mantissa bits = precision. Floats: relative spacing. Ints: even spacing.</p>
+  <p class="from">Lesson <a href="../lessons/0001-number-formats-and-int8.html">01</a> · sources: Wikipedia (binary32, binary16, bfloat16), <a href="https://arxiv.org/abs/2209.05433">FP8 paper</a></p>
+</section>
+
+<section class="card">
+  <h2>The two int8 maps</h2>
+  <p class="math">absmax: s = max|x| / 127, q = round(x/s), x̂ = q·s</p>
+  <p class="math">zero-point: s = (max − min)/255, z = round(−128 − min/s), q = round(x/s) + z, x̂ = (q − z)·s</p>
+  <p>Absmax: zero exact, no extra parameter, wastes half the grid on skewed data. Zero-point: full grid for any range. Both: scale set by the extremes, so one outlier ruins the rest.</p>
+  <p class="from">Exercise: <code>exercises/l0001_int8_quantization.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Granularity</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Scale per</th><th>Pros</th><th>Cons</th></tr>
+    <tr><td>tensor</td><td>cheapest</td><td>one outlier hurts all</td></tr>
+    <tr><td>channel (column)</td><td>isolates outlier columns</td><td>hard for activations</td></tr>
+    <tr><td>group (64/128)</td><td>standard for 4-bit weights</td><td>~0.125 bit/weight overhead at g=128 with 16-bit scales (arithmetic)</td></tr>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Memory math</h2>
+  <p class="math">weight bytes = params × bytes per param</p>
+  <p>7B: FP32 28 GB · BF16/FP16 14 GB · FP8/INT8 7 GB · INT4 3.5 GB (+ scales). Excludes activations and KV cache.</p>
+  <p><b>Why faster decode:</b> decode streams every weight once per token and is memory-bandwidth bound, so ceiling ≈ bandwidth ÷ weight bytes. 4× smaller ≈ up to 4× higher ceiling. KV cache is a separate cost (<a href="../../01-kv-caching/reference/kv-cache-cheatsheet.html">KV cheat sheet</a>).</p>
+  <p class="from">sources: <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA (2023)</a></p>
+</section>
+
+<section class="card">
+  <h2>LLM activations</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Idea</th><th>Cost</th></tr>
+    <tr><td>Weight-only (W4A16)</td><td>dequantize weights on the fly</td><td>matmul stays 16-bit</td></tr>
+    <tr><td>W8A8</td><td>int matmul</td><td>activation outliers</td></tr>
+    <tr><td>LLM.int8()</td><td>outlier dims (≥ 6.0, ~0.1% of dims) in 16-bit, rest int8</td><td>mixed-precision kernel</td></tr>
+    <tr><td>SmoothQuant</td><td>X/s, s·W; s<sub>j</sub> = max|X<sub>j</sub>|<sup>α</sup> / max|W<sub>j</sub>|<sup>1−α</sup>, α = 0.5</td><td>harder weights</td></tr>
+  </table>
+  </div>
+  <p>Outliers: ~100× typical, in a few channels, in every token; LLM.int8() sees them emerge between 6B and 6.7B params.</p>
+  <p class="from">Lesson <a href="../lessons/0002-quantizing-llms.html">02</a> · sources: <a href="https://arxiv.org/abs/2208.07339">LLM.int8()</a>, <a href="https://arxiv.org/abs/2211.10438">SmoothQuant</a></p>
+</section>
+
+<section class="card">
+  <h2>PTQ methods and friends</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Method</th><th>One line</th></tr>
+    <tr><td>GPTQ</td><td>one-shot, layer-wise, inverse-Hessian error compensation; 3–4 bit; 175B in ~4 GPU h</td></tr>
+    <tr><td>AWQ</td><td>~1% salient channels by activation stats, scaled up; no backprop or reconstruction</td></tr>
+    <tr><td>QAT</td><td>fake-quant in training; usually more accurate than PTQ, costs a training run</td></tr>
+    <tr><td>FP8 KV cache</td><td>shrinks cache; per-tensor scales, calibrate (vLLM)</td></tr>
+    <tr><td>NVFP4</td><td>E2M1 + FP8 scale per 16 values, 4.5 bits/value, Blackwell</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2210.17323">GPTQ</a>, <a href="https://arxiv.org/abs/2306.00978">AWQ</a>, <a href="https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache.html">vLLM</a>, <a href="https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/">NVIDIA NVFP4</a> · Exercise: <code>exercises/l0002_group_int4_smoothquant.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Quantization stores weights in fewer bits with a scale. Because decode is memory-bandwidth bound, fewer bytes means faster tokens. Weights quantize easily, even at 4 bits with group scales (GPTQ, AWQ). Activations have outlier channels, handled by mixed precision (LLM.int8()) or by moving the outliers into the weights (SmoothQuant). The KV cache can be quantized separately.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

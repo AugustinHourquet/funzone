@@ -1,0 +1,12 @@
+/* Styles for io-calculator.js. Relies on tokens from course.css. */
+.ioc { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); }
+.ioc-controls { display: flex; flex-wrap: wrap; gap: 0.8rem 1.4rem; margin-bottom: 1rem; font-size: 0.85rem; }
+.ioc-controls label { display: flex; flex-direction: column; gap: 0.2rem; font-family: var(--mono); font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.ioc-controls select { font: inherit; font-family: var(--mono); font-size: 0.85rem; text-transform: none; padding: 0.25rem 0.4rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--ink); }
+.ioc-row { display: grid; grid-template-columns: 7.5rem 1fr 6.5rem; gap: 0.6rem; align-items: center; margin: 0.35rem 0; font-size: 0.85rem; }
+.ioc-bar { height: 0.9rem; border-radius: 2px; min-width: 2px; }
+.ioc-naive .ioc-bar { background: var(--accent); }
+.ioc-tiled .ioc-bar { background: var(--v); }
+.ioc-val { font-family: var(--mono); font-size: 0.78rem; text-align: right; }
+.ioc-note { font-size: 0.82rem; color: var(--muted); margin: 0.8rem 0 0; line-height: 1.45; }
+.ioc-note b { color: var(--ink); }

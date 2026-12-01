@@ -1,0 +1,483 @@
+{
+ "_note": "Recorded turns for the fake model, keyed by task. Scripted design fixtures, not real model output. A turn with on_actionable_error switches to that branch only if the tool error lists valid values ('Available:').",
+ "t01": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "ACME SA",
+     "fiscal_year": "2024",
+     "line_item": "net_debt"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 412.0,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t02": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "ACME SA",
+     "fiscal_year": "2023",
+     "line_item": "revenue"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 1712.0,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t03": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "ACME SA",
+     "fiscal_year": "2022",
+     "line_item": "ebitda"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 255.7,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t04": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Corvo SpA",
+     "fiscal_year": "2024",
+     "line_item": "net_income"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 41.25,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t05": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Corvo SpA",
+     "fiscal_year": "2023",
+     "line_item": "cash"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 49.7,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t06": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "ACME SA",
+     "fiscal_year": "latest",
+     "line_item": "total_assets"
+    }
+   },
+   "note": "free-text year accepted by the loose schema; quietly the latest year"
+  },
+  {
+   "answer": {
+    "value": 2950.0,
+    "unit": "EUR millions"
+   },
+   "note": "right by luck"
+  }
+ ],
+ "t07": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Corvo SpA",
+     "fiscal_year": "2024",
+     "line_item": "revenue"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 684.2,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t08": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "ACME SA",
+     "fiscal_year": "2023",
+     "line_item": "cash"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 160.2,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t09": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "fiscal_year": "2024",
+     "line_item": "revenue"
+    }
+   }
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "USD",
+     "quote_currency": "EUR",
+     "rate_date": "2024-12-31"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 2121.6,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t10": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "fiscal_year": "last year",
+     "line_item": "net_debt"
+    }
+   },
+   "note": "string parameter: passes the question's words through"
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "USD",
+     "quote_currency": "EUR",
+     "rate_date": "2024-12-31"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 508.8,
+    "unit": "EUR millions"
+   },
+   "note": "FY2024 instead of FY2023"
+  }
+ ],
+ "t11": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "fiscal_year": "2022",
+     "line_item": "net_income"
+    }
+   }
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "USD",
+     "quote_currency": "EUR",
+     "rate_date": "2022-12-31"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 131.6,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t12": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Brightwater plc",
+     "fiscal_year": "2024",
+     "line_item": "revenue"
+    }
+   }
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "GBP",
+     "quote_currency": "EUR",
+     "rate_date": "2024"
+    }
+   },
+   "note": "bare year: quietly 31 December"
+  },
+  {
+   "answer": {
+    "value": 1152.0,
+    "unit": "EUR millions"
+   },
+   "note": "calendar-year rate on a March year end"
+  }
+ ],
+ "t13": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Brightwater plc",
+     "fiscal_year": "2023",
+     "line_item": "adjusted_ebitda"
+    }
+   },
+   "note": "line item not in the list"
+  },
+  {
+   "answer": {
+    "value": null,
+    "unit": "EUR millions"
+   },
+   "note": "opaque 'Error 404': gives up"
+  }
+ ],
+ "t14": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Brightwater plc",
+     "fiscal_year": "2024",
+     "line_item": "net_debt"
+    }
+   }
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "GBP",
+     "quote_currency": "EUR",
+     "rate_date": "2024-03-29"
+    }
+   },
+   "note": "guesses the last business day"
+  },
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Brightwater plc",
+     "fiscal_year": "2024",
+     "line_item": "net_debt"
+    }
+   },
+   "note": "re-reads the figure to check period_end"
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "GBP",
+     "quote_currency": "EUR",
+     "rate_date": "2024-03-31"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 362.7,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t15": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "fiscal_year": "2024",
+     "line_item": "cash_and_equivalents"
+    }
+   },
+   "note": "line item not in the list"
+  },
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "query": "cash",
+     "fiscal_year": "2024",
+     "response_format": "concise"
+    }
+   },
+   "note": "falls back to search"
+  },
+  {
+   "call": {
+    "name": "fx_get_closing_rate",
+    "arguments": {
+     "base_currency": "USD",
+     "quote_currency": "EUR",
+     "rate_date": "2024-12-31"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 230.4,
+    "unit": "EUR millions"
+   }
+  }
+ ],
+ "t16": [
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "ACME SA",
+     "query": "employees",
+     "fiscal_year": "2024",
+     "response_format": "concise"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 6420,
+    "unit": "employees"
+   }
+  }
+ ],
+ "t17": [
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "Corvo SpA",
+     "query": "dividend per share",
+     "fiscal_year": "2024",
+     "response_format": "concise"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 0.42,
+    "unit": "EUR per share"
+   }
+  }
+ ],
+ "t18": [
+  {
+   "call": {
+    "name": "filings_get_line_item",
+    "arguments": {
+     "company": "Brightwater plc",
+     "fiscal_year": "2024",
+     "line_item": "lease_liabilities"
+    }
+   },
+   "note": "tries the line-item tool first"
+  },
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "Brightwater plc",
+     "query": "lease liabilities",
+     "fiscal_year": "2024",
+     "response_format": "concise"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 88.4,
+    "unit": "GBP millions"
+   }
+  }
+ ],
+ "t19": [
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "Delta Holdings Inc",
+     "query": "employees",
+     "fiscal_year": "2024",
+     "response_format": "concise"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 9150,
+    "unit": "employees"
+   }
+  }
+ ],
+ "t20": [
+  {
+   "call": {
+    "name": "filings_search_report",
+    "arguments": {
+     "company": "ACME SA",
+     "query": "order backlog",
+     "fiscal_year": "2023",
+     "response_format": "concise"
+    }
+   }
+  },
+  {
+   "answer": {
+    "value": 2.1,
+    "unit": "EUR millions"
+   },
+   "note": "'EUR 2.1 billion' read as 2.1 EUR millions"
+  }
+ ]
+}

@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG in production</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 06 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>RAG in production</h1>
+<p class="subtitle">A wrong answer has one of seven causes. Find which before you touch a knob.</p>
+
+<div class="win"><strong>Today's win:</strong> given 8 failing traces from an annual-report Q&amp;A system, you name the failure point of each, the metric that exposes it (recall@k or faithfulness), and one fix, in under 5 minutes.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">The retriever returns 40 chunks and the right one is among them. The answer is still wrong. Is this a retrieval problem or a model problem?</span>
+  </summary>
+  <p>Hold your guess. Sections 01 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Split before you tune</h2>
+<p>A basic <a href="../reference/glossary.html#rag">RAG</a> system is a <a href="../reference/glossary.html#workflow">workflow</a>: retrieve, then generate, on a path fixed in code. Retrieval decides which tokens enter the <a href="../reference/glossary.html#context-window">context window</a>, so it is one form of <a href="../reference/glossary.html#context-engineering">context engineering</a>. Basics: <a href="../../LLM101/20-rag/">LLM101 · RAG</a>.</p>
+<p>When an answer is wrong, first ask whether the model ever saw the right passage. Two metrics split the problem:</p>
+<ul>
+  <li><strong><a href="../reference/glossary.html#recall-at-k">Recall@k</a></strong> measures retrieval. Anthropic's contextual retrieval post measures retrieval failure as “1 minus recall@20”: the share of relevant documents not found in the top 20 chunks.<sup class="cite"><a href="#ref-2">2</a></sup> In this course, k is what the model actually sees, after any truncation.</li>
+  <li><strong>Faithfulness</strong> measures generation. It is the share of an answer's statements that can be inferred from the retrieved context. Ragas has an LLM split the answer into statements S and check each against the context: F = |V| ÷ |S|, V being the supported ones. It needs no human-written ground truth.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+</ul>
+<p>Low recall: fix retrieval. High recall, low faithfulness: fix generation. No prompt fixes a passage that never arrived.</p>
+
+<h2><span class="num">02</span>Seven failure points</h2>
+<p>Barnett and colleagues name seven failure points from three case studies.<sup class="cite"><a href="#ref-1">1</a></sup> A failure point is one of these seven places where a RAG system fails; “failure mode” is kept for lesson 7's own categories.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Failure point</th><th>What happens</th><th>Side</th></tr></thead>
+  <tbody>
+    <tr><td>FP1 Missing content</td><td>The question “cannot be answered from the available documents”, yet the system is “fooled into giving a response”.</td><td>Retrieval</td></tr>
+    <tr><td>FP2 Missed the top-ranked documents</td><td>“The answer to the question is in the document but did not rank highly enough to be returned”.</td><td>Retrieval</td></tr>
+    <tr><td>FP3 Not in context</td><td>Retrieved, but lost before generation. It “occurs when many documents are returned from the database”.</td><td>Retrieval</td></tr>
+    <tr><td>FP4 Not extracted</td><td>The answer is in the context, but “the large language model failed to extract out the correct answer.”</td><td>Generation</td></tr>
+    <tr><td>FP5 Wrong format</td><td>The model was asked for a table or list and “ignored the instruction.”</td><td>Generation</td></tr>
+    <tr><td>FP6 Incorrect specificity</td><td>The answer is there but “not specific enough or is too specific”.</td><td>Generation</td></tr>
+    <tr><td>FP7 Incomplete</td><td>“Incomplete answers are not incorrect but miss some of the information”.</td><td>Generation</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="sidenote">The Side column is this course's convention, derived from the definitions. In FP4, “extract” means reading the answer from context, not ARES-style data extraction.</p>
+<p>The diagnosis order, as this course's convention: (0) is the answer in the corpus? (1) is the gold chunk in the top k? (2) did it reach the context window? (3) is the answer faithful? (4) are format, specificity and completeness right? Stop at the first “no”.</p>
+<p>The paper also finds that “validation of a RAG system is only feasible during operation”, and RAG systems “require continuous calibration”.<sup class="cite"><a href="#ref-1">1</a></sup> Its systems date from early 2024; none of its case studies is financial.</p>
+
+<h2><span class="num">03</span>The knobs</h2>
+<p><strong>Chunking.</strong> A chunk is a contiguous piece of a document, indexed and retrieved as one unit. “[T]he quality of chunking affects the retrieval process in many ways”.<sup class="cite"><a href="#ref-1">1</a></sup> Splitting “often destroy[s] context”: a chunk saying “The company's revenue grew by 3% over the previous quarter.” no longer says which company or quarter.<sup class="cite"><a href="#ref-2">2</a></sup> A contextual chunk header is a short, chunk-specific context (document, entity, period, section) prepended before indexing, as in Anthropic's ACME example.<sup class="cite"><a href="#ref-2">2</a></sup> Mistral's Summary Enricher attaches an LLM-written document summary to each chunk.<sup class="cite"><a href="#ref-10">10</a></sup></p>
+<p><strong>Chunk size, always with its unit.</strong> Mistral's splitters default to 1,000 characters, 512 tokens (overlap 50) or 2,048 characters, depending on the splitter; its rule of thumb is “~400-600 characters ≈ 100-150 tokens”, and it suggests 1,000 to 2,000 characters for financial content.<sup class="cite"><a href="#ref-7">7</a></sup> Its quickstart says to “experiment with different chunk sizes and chunk overlap”.<sup class="cite"><a href="#ref-6">6</a></sup> Tune size on your <a href="../reference/glossary.html#eval">eval</a> set.</p>
+<p><strong>Hybrid search.</strong> Hybrid search fuses keyword (such as BM25) and embedding rankings. In the independent BEIR benchmark, “BM25 is a robust baseline”.<sup class="cite"><a href="#ref-5">5</a></sup> Annual reports are full of exact terms (“IFRS 16”, “note 14”) where keyword match helps, in this course's reading. Mistral's hybrid retriever “fuses the rankings of its child retrievers with reciprocal rank fusion”; <code>top_k</code> defaults to 10, at most 100.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+<p><strong>Reranker.</strong> A reranker is a second-stage model that re-scores a wider set of retrieved chunks and keeps the best k. Anthropic retrieved “the top 150”, then reranked to 20.<sup class="cite"><a href="#ref-2">2</a></sup> BEIR found reranking models best on average, “however, at high computational costs.”<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p><strong>The vendor result.</strong> Anthropic's own evaluation, published 19 Sep 2024 on its own datasets, reports top-20 retrieval failure falling from 5.7% to 3.7% with contextual embeddings, 2.9% adding contextual BM25, and 1.9% adding reranking.<sup class="cite"><a href="#ref-2">2</a></sup> BEIR supports the direction, not the size.</p>
+<p><strong>Top-k.</strong> Anthropic found top-20 beat top-10 and top-5 on its setup.<sup class="cite"><a href="#ref-2">2</a></sup> But FP3 comes from returning many documents, and on 2023 models performance “significantly degrades when models must access relevant information in the middle of long contexts”.<sup class="cite"><a href="#ref-4">4</a></sup> Test that effect on your model. Raise k behind a reranker, and measure.</p>
+<p><strong>Tables.</strong> Mistral OCR's <code>table_format</code> can return tables as Markdown or HTML, so columns and years survive ingestion.<sup class="cite"><a href="#ref-9">9</a></sup></p>
+
+<h2><span class="num">04</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Every count, rank and token figure here and in the practice traces is illustrative, not measured.</p>
+</div>
+<p>A bank's credit team asks an ARES-like system questions about borrowers' annual reports. <a href="../reference/glossary.html#error-analysis">Error analysis</a> on 50 failed <a href="../reference/glossary.html#trace">traces</a> out of 400 questions gives:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Failure point</th><th>Count</th><th>Typical trace</th><th>Signal</th><th>Fix</th></tr></thead>
+  <tbody>
+    <tr><td>FP2</td><td>18</td><td>Net debt sits in note 14 as “borrowings less cash”; gold chunk ranks 14th, k = 5</td><td>recall@5 low</td><td>Hybrid search, rerank top 50 to 5</td></tr>
+    <tr><td>FP4</td><td>12</td><td>Income-statement table retrieved; model reads the 2023 column</td><td>recall 1, faithfulness &lt; 1</td><td>Tables as HTML; “FY2024, EUR m” header per chunk</td></tr>
+    <tr><td>FP1</td><td>8</td><td>2025 guidance asked; report has none; model gives a number</td><td>no gold chunk, faithfulness low</td><td><a href="../reference/glossary.html#abstention">Abstention</a> when no chunk supports the answer</td></tr>
+    <tr><td>FP2 (chunking)</td><td>6</td><td>“Revenue grew by 3%” chunk lost its company and year</td><td>recall@5 low</td><td>Contextual chunk header</td></tr>
+    <tr><td>FP7</td><td>4</td><td>Net debt needs note 14 and the balance sheet; one retrieved</td><td>recall@5 = 0.5</td><td>k 5 to 10 behind a reranker</td></tr>
+    <tr><td>FP5</td><td>2</td><td>Asked for EUR m, got a sentence</td><td>faithfulness 1</td><td>Structured output, schema check</td></tr>
+  </tbody>
+</table>
+</div>
+<p>32 of 50 failures (64%) are retrieval-side. No prompt change fixes them. FP7 sits on the generation side, but its cause here is retrieval too (recall@5 = 0.5), so 64% is a floor. The FP1 answers are <a href="../reference/glossary.html#hallucination">hallucinations</a>; the fix is abstention, not search. Fixes for FP5 to FP7 (structured output, query rewriting, question decomposition) are course synthesis, not sourced.</p>
+<p><strong>Cost check.</strong> A reranker adds one call per question. At k = 10 chunks of 512 tokens, context is 5,120 tokens per question against 2,560 at k = 5. Report <a href="../reference/glossary.html#cost-per-task">cost per task</a> before and after, as in lesson 3.</p>
+
+<h2><span class="num">05</span>Practice: diagnose 8 traces</h2>
+<p>For each trace, say the exposing metric and one fix out loud, then pick the failure point. Feedback gives the model answer.</p>
+<div id="practice"></div>
+
+<h2><span class="num">06</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/06-rag-knobs &amp;&amp; uv run lab.py</code>. <a href="../labs/06-rag-knobs/">Lab folder</a>. Turn chunk size, top-k and the reranker on 8 simulated report pages; watch recall@k, faithfulness and correct answers move apart. All numbers are simulated fixture values.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>When the document assistant gives a wrong answer, we first find out whether it never saw the right page or misread it, because the cures and their costs are different. When the failures come from finding the page, better search fixes them without paying for a larger model. We will measure both halves every week on real questions, and the system will say “not in the documents” rather than guess.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A bank's RAG assistant over 10,000 annual reports answers 82% of an eval set correctly. They want 95%. Walk me through how you get there, and what you would not do first.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Not first:</strong> swapping the model or rewriting the prompt. Start with error analysis on the failed traces, bucketed by failure point.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+      <li><strong>Split with two metrics.</strong> Recall@k at the context window, and faithfulness (supported statements ÷ statements).<sup class="cite"><a href="#ref-3">3</a></sup> Low recall: retrieval. High recall, low faithfulness: generation.</li>
+      <li><strong>Retrieval fixes, cheapest first.</strong> Metadata filter on company and fiscal year, which Mistral's quickstart advises applying first.<sup class="cite"><a href="#ref-6">6</a></sup> Hybrid BM25 plus embeddings for exact terms.<sup class="cite"><a href="#ref-5">5</a></sup><sup class="cite"><a href="#ref-8">8</a></sup> Contextual chunk headers. A reranker over a wider first stage, such as 150 to 20.<sup class="cite"><a href="#ref-2">2</a></sup> Anthropic reports these together cut top-20 failure from 5.7% to 1.9% on its own data (Sep 2024).<sup class="cite"><a href="#ref-2">2</a></sup> Tune chunk size on the eval set.</li>
+      <li><strong>Generation fixes.</strong> Fewer, better chunks rather than a large k, because of FP3 and the middle-of-context effect.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-4">4</a></sup> Parse tables as Markdown or HTML at ingestion.<sup class="cite"><a href="#ref-9">9</a></sup> Structured output for format errors (course synthesis).</li>
+      <li><strong>Abstention.</strong> Some questions have no answer in the corpus (FP1). Count “not in the documents” as correct on those, or the 95% target rewards guessing. Lesson 11 covers this.</li>
+      <li><strong>Cost and latency.</strong> Reranking and larger k add both to every question.<sup class="cite"><a href="#ref-2">2</a></sup> Report cost per task before and after each change.</li>
+      <li><strong>After launch.</strong> Validation is only feasible in operation.<sup class="cite"><a href="#ref-1">1</a></sup> Grow the eval set from production failures, and check the LLM-scored faithfulness against human labels before trusting it (lesson 8).</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://arxiv.org/abs/2401.05856">“Seven Failure Points When Engineering a Retrieval Augmented Generation System”</a>, Barnett et al., 11 Jan 2024</span>
+  <span class="why">A short experience report from production: this lesson's taxonomy, plus lessons on chunking and monitoring. Read Sections 5 and 6, about 10 minutes. Early-2024 systems, none financial. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste a failing trace from your own system and ask which failure point it is. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Barnett, Kurniawan, Thudumu, Brannelly and Abdelrazek, <a href="https://arxiv.org/abs/2401.05856">“Seven Failure Points When Engineering a Retrieval Augmented Generation System”</a>, arXiv 2401.05856, v1 11 Jan 2024 (<a href="https://arxiv.org/html/2401.05856v1">full text</a>). Abstract; Section 5 “Failure Points of RAG Systems”; Section 6.1 “Chunking and Embeddings”; Table 2. Read 2026-11-12.</li>
+    <li id="ref-2">Daniel Ford, Anthropic Engineering, <a href="https://www.anthropic.com/engineering/contextual-retrieval">“Introducing Contextual Retrieval”</a>, 19 Sep 2024. “The context conundrum in traditional RAG”; “Introducing Contextual Retrieval”; “Performance improvements”; “Further boosting performance with Reranking”. Vendor post; numbers are Anthropic's own evaluation, not independently replicated. Read 2026-11-12.</li>
+    <li id="ref-3">Es, James, Espinosa-Anke and Schockaert, <a href="https://arxiv.org/abs/2309.15217">“Ragas: Automated Evaluation of Retrieval Augmented Generation”</a>, arXiv 2309.15217, v2 28 Apr 2025 (<a href="https://arxiv.org/html/2309.15217v2">full text</a>). Abstract and full text. Read 2026-11-12.</li>
+    <li id="ref-4">Liu et al., <a href="https://arxiv.org/abs/2307.03172">“Lost in the Middle: How Language Models Use Long Contexts”</a>, arXiv 2307.03172, v3 20 Nov 2023 (TACL). Abstract. Results on 2023-era models. Read 2026-11-12.</li>
+    <li id="ref-5">Thakur, Reimers, Rücklé, Srivastava and Gurevych, <a href="https://arxiv.org/abs/2104.08663">“BEIR: A Heterogenous Benchmark for Zero-shot Evaluation of Information Retrieval Models”</a>, NeurIPS 2021 Datasets and Benchmarks; arXiv 2104.08663, v4 21 Oct 2021. Abstract. Pre-LLM retrievers. Read 2026-11-12.</li>
+    <li id="ref-6">Mistral AI, <a href="https://docs.mistral.ai/studio/knowledge-rag/rag_quickstart">“RAG Quickstart”</a>, docs, undated, read 2026-11-12. Partly paraphrased.</li>
+    <li id="ref-7">Mistral AI, <a href="https://docs.mistral.ai/studio/search/search-toolkit/ingestion/splitters">“Text splitters”</a>, Search Toolkit docs, undated, read 2026-11-12. Financial-content range paraphrased from a table.</li>
+    <li id="ref-8">Mistral AI, <a href="https://docs.mistral.ai/studio/search/search-toolkit/retrieval">“Retrieval”</a>, Search Toolkit docs, undated, read 2026-11-12.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/studio/document-processing/basic_ocr">“OCR Processor”</a>, docs, undated, read 2026-11-12.</li>
+    <li id="ref-10">Mistral AI, <a href="https://docs.mistral.ai/studio/search/search-toolkit/ingestion/enrichers">“Chunk enrichers”</a>, Search Toolkit docs, undated, read 2026-11-12. Paraphrased.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0005-tools-mcp-sandboxes-subagents.html">← Previous: tools, MCP, sandboxes and subagents</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0007-evals-error-analysis.html">Next: evals and error analysis →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0006-classify",
+  categories: [
+    { key: "fp1", label: "FP1 Missing content" },
+    { key: "fp2", label: "FP2 Missed top-ranked" },
+    { key: "fp3", label: "FP3 Not in context" },
+    { key: "fp4", label: "FP4 Not extracted" },
+    { key: "fp5", label: "FP5 Wrong format" },
+    { key: "fp6", label: "FP6 Incorrect specificity" },
+    { key: "fp7", label: "FP7 Incomplete" }
+  ],
+  items: [
+    { text: "1. “2024 EBITDA?” The top 5 includes the segment table with the right figure. The answer gives 2023's EBITDA from the adjacent column.",
+      answer: "fp4",
+      explain: "<strong>Signal:</strong> recall = 1, faithfulness &lt; 1. <strong>Fix:</strong> parse tables as HTML so columns survive, put the period in a chunk header, cut distractor chunks. The right chunk was in context; the model read the wrong column." },
+    { text: "2. “Lease liabilities at year end?” The figure is in note 21 under “IFRS 16 obligations”. The gold chunk ranks 31st by vector similarity; k = 5.",
+      answer: "fp2",
+      explain: "<strong>Signal:</strong> recall@5 = 0. <strong>Fix:</strong> hybrid BM25 plus vector search, and a reranker over a wider first stage. Vocabulary mismatch: keyword match and reranking address ranking." },
+    { text: "3. “Dividend policy for 2026?” No report mentions it. The system answers “40% payout ratio”.",
+      answer: "fp1",
+      explain: "<strong>Signal:</strong> no gold chunk exists; faithfulness low. <strong>Fix:</strong> abstain when no chunk supports the answer. No retrieval knob fixes missing content." },
+    { text: "4. “Net debt?” It needs borrowings (note 14) and cash (balance sheet). Only the note 14 chunk is in the top 5. The answer gives gross borrowings.",
+      answer: "fp7",
+      explain: "<strong>Signal:</strong> recall@5 = 0.5. <strong>Fix:</strong> raise k behind a reranker, or split into two sub-questions (course synthesis). Two passages needed, one retrieved." },
+    { text: "5. 40 chunks pass the retriever. The consolidation step keeps 8 for the context budget. The gold chunk was 12th.",
+      answer: "fp3",
+      explain: "<strong>Signal:</strong> recall@40 = 1, but recall at what the model sees = 0. <strong>Fix:</strong> rerank before truncation; smaller chunks. Retrieved, then lost at consolidation. Measure recall@k where k is what the model actually sees." },
+    { text: "6. “Revenue by segment, as a table.” The answer is correct but written as a paragraph.",
+      answer: "fp5",
+      explain: "<strong>Signal:</strong> correct and faithful; format check fails. <strong>Fix:</strong> structured output plus validation in code (course synthesis). The instruction was ignored." },
+    { text: "7. “How did revenue change?” Answer: “Revenue grew by 3%.” The user needed the absolute EUR figure for both years.",
+      answer: "fp6",
+      explain: "<strong>Signal:</strong> correct and faithful, but not what was needed. <strong>Fix:</strong> clarify or rewrite the query; an answer template with absolute values (course synthesis). Not specific enough." },
+    { text: "8. “Group revenue 2024?” The chunk says only “revenue grew by 3% over the previous year”; company and year were in a heading two pages earlier. It is never retrieved for queries naming the company.",
+      answer: "fp2",
+      explain: "<strong>Signal:</strong> recall@k = 0. <strong>Fix:</strong> contextual chunk header or summary enrichment; metadata filter by company and year. Caused at chunking, as in Anthropic's ACME example, but it shows up as a ranking miss." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0006",
+  questions: [
+    { q: "A question's answer is in the report, but the gold chunk ranks 14th and k is 5. Which failure point is this?",
+      options: [
+        "Not extracted from the context (FP4)",
+        "Missing content in the corpus (FP1)",
+        "Missed the top ranked chunks (FP2)",
+        "Wrong format in the answer (FP5)"
+      ],
+      answer: 2,
+      explain: "FP2, missed the top-ranked documents: the answer exists but did not rank highly enough. Hybrid search or a reranker over a wider first stage is the fix." },
+    { q: "Recall@5 is 1.0 on a question, yet the answer is wrong and faithfulness is low. Where do you look first?",
+      options: [
+        "Generation: the model misread a chunk",
+        "Retrieval: the gold chunks were missed",
+        "Corpus: the answer was never loaded",
+        "Embedder: the vectors need a rebuild"
+      ],
+      answer: 0,
+      explain: "Recall of 1 means every gold chunk reached the model. Low faithfulness means its statements are not supported by that context: a generation problem, such as FP4." },
+    { q: "A user asks for 2025 guidance that the annual report never mentions. What should the system do?",
+      options: [
+        "Raise top-k until some chunk matches",
+        "Swap in a larger embedding model",
+        "Pass more chunks past the reranker",
+        "State that the documents lack it"
+      ],
+      answer: 3,
+      explain: "FP1, missing content. The happy case is “I don't know”. Retrieval knobs only find other chunks to guess from." },
+    { q: "Lesson 1. A basic RAG system runs retrieve, then generate, on a path fixed in code. What is it?",
+      options: [
+        "An agent: the model chooses each step",
+        "A workflow: the code sets each step",
+        "A script: it makes no model calls",
+        "Two agents: one model for each step"
+      ],
+      answer: 1,
+      explain: "In a workflow the developer fixes the path. A script makes no model call; an agent lets the model choose the next step." },
+    { q: "Anthropic's post (Sep 2024, its own data) reports top-20 retrieval failure falling from 5.7% to 1.9%. Which combination gave 1.9%?",
+      options: [
+        "Contextual embeddings alone, no keyword search",
+        "Larger overlapping chunks, plain vector search",
+        "Contextual embeddings and BM25 with reranking",
+        "Larger generator model over unchanged chunks"
+      ],
+      answer: 2,
+      explain: "Contextual embeddings alone gave 3.7%; adding contextual BM25 gave 2.9%; adding reranking gave 1.9%. Vendor numbers, not independently replicated." },
+    { q: "Lesson 3. A reranker and a larger k add tokens and latency to every question. Which number should the business case update?",
+      options: [
+        "Cost per task, all included",
+        "Cost per million input tokens",
+        "Break-even volume of the build",
+        "Baseline cost of manual work"
+      ],
+      answer: 0,
+      explain: "Cost per task covers tokens, infrastructure, human review and error handling. If the reranker cuts errors, it can lower cost per task even as tokens rise." }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Parallelism Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Data parallelism · Reference</p>
+<h1>Data parallelism cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>The recipe</h2>
+  <ol>
+    <li><b>Replicate</b> the full model and optimiser on every GPU, identical start (DDP broadcasts rank 0).</li>
+    <li><b>Split</b> the global batch into <var>N</var> shards; local forward + backward.</li>
+    <li><b>All-reduce (mean)</b> the gradients during backward, before the optimiser step.</li>
+    <li><b>Step</b> identically everywhere, so replicas stay identical.</li>
+  </ol>
+  <p class="from">Lesson <a href="../lessons/0001-replicate-split-average.html">01</a> · sources: <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">HF Ultra-Scale Playbook</a>, <a href="https://docs.pytorch.org/docs/2.15/notes/ddp.html">PyTorch DDP notes</a></p>
+</section>
+
+<section class="card">
+  <h2>Why it equals large-batch training</h2>
+  <p class="math">(1/<var>N</var>) Σ<sub><var>i</var></sub> g<sub>i</sub> = gradient of the mean loss over all <var>Nn</var> examples</p>
+  <p>True for equal shards. Uneven shards: weight each gradient by its shard size. All-reduce sums, losses average: normalise the per-worker loss by the <em>global</em> batch (Goyal et al., Remark 3). Average gradients, not weights: momentum state would diverge (DDP paper).</p>
+  <p class="from">Exercise: <code>exercises/l0001_dp_equals_big_batch.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Memory: not reduced</h2>
+  <p>Each replica holds everything. Mixed precision + Adam: 2Ψ (weights) + 2Ψ (grads) + 12Ψ (FP32 copy + 2 Adam states) = <b>16Ψ bytes</b> per GPU, before activations. 7B → 112 GB. Plain DP adds throughput, not capacity. Fix: shard the state (ZeRO / FSDP), the next topic.</p>
+  <p class="from">source: <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">HF Ultra-Scale Playbook</a></p>
+</section>
+
+<section class="card">
+  <h2>Ring all-reduce</h2>
+  <ol>
+    <li>Buffer cut into <var>N</var> chunks; worker <var>i</var> sends only to <var>i</var>+1.</li>
+    <li><b>Reduce-scatter</b>: <var>N</var>−1 steps, send chunk (<var>i</var>−<var>s</var>) mod <var>N</var>, receiver adds.</li>
+    <li><b>All-gather</b>: <var>N</var>−1 steps, send chunk (<var>i</var>+1−<var>s</var>) mod <var>N</var>, receiver overwrites.</li>
+  </ol>
+  <p class="math">sent per GPU = 2 (<var>N</var>−1) <var>K</var> / <var>N</var> &nbsp;→&nbsp; 2<var>K</var></p>
+  <p>Bandwidth-optimal; naive broadcast-to-all is (<var>N</var>−1)<var>K</var>. Latency grows with 2(<var>N</var>−1) steps; ring latency limits overlap at 512+ GPUs (HF). N=8: 1.75<var>K</var>.</p>
+  <p class="from">Lesson <a href="../lessons/0002-making-dp-efficient.html">02</a> · sources: <a href="https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/">Gibiansky</a> · exercise: <code>exercises/l0002_ring_all_reduce.py</code></p>
+</section>
+
+<section class="card">
+  <h2>DDP efficiency tricks</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Trick</th><th>What</th><th>Number / detail</th></tr>
+    <tr><td>Bucketing</td><td>group gradients, one all-reduce per bucket</td><td>default 25 MB (<code>bucket_cap_mb</code>); too small = overhead, too big = no overlap</td></tr>
+    <tr><td>Overlap</td><td>autograd hook per param; async all-reduce when a bucket is ready</td><td>buckets in reverse <code>parameters()</code> order</td></tr>
+    <tr><td>Accumulation</td><td><code>no_sync()</code> on all but the last micro-batch</td><td>one all-reduce per optimiser step</td></tr>
+  </table>
+  </div>
+  <p>Scaling reality: abstract says near-linear on 256 GPUs when tuned; measured ResNet50/NCCL on shared 256 GPUs had 100% per-iteration slowdown, i.e. effective scaling factor 128.</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2006.15704">Li et al. 2020</a></p>
+</section>
+
+<section class="card">
+  <h2>Batch size and learning rate</h2>
+  <p class="math">gbs = mbs × grad_acc × dp</p>
+  <p>Maximise <code>dp</code>, add accumulation for the rest. Example: 1,024 samples, mbs 2: 128 GPUs → grad_acc 4; 512 GPUs → 1.</p>
+  <p><b>Linear scaling rule:</b> batch × <var>k</var> ⇒ learning rate × <var>k</var>, plus gradual warmup (5 epochs in Goyal et al.). Held to ~8k on ImageNet / ResNet-50; beyond, accuracy degraded. For LLMs, tune empirically.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1706.02677">Goyal et al. 2017</a>, <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">HF Playbook</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Every GPU holds a full model copy and trains on its shard of the batch. An all-reduce averages the gradients so every replica takes the identical step, which is exactly large-batch training. A ring all-reduce sends about 2× the gradient size per GPU regardless of GPU count, and DDP hides it behind the backward pass with bucketing. It scales throughput, not memory: every GPU still holds the whole model, which is why we need FSDP.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

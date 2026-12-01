@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent evals and CI gates</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 09 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Agent evals and CI gates</h1>
+<p class="subtitle">Four eval layers for a tool-using agent. Only one blocks a merge.</p>
+
+<div class="win"><strong>Today's win:</strong> a one-page eval suite for a multi-turn, <a href="../reference/glossary.html#tool">tool</a>-using extraction <a href="../reference/glossary.html#agent">agent</a>: per layer, the tasks, evaluator, trial count and the gate or alert that acts.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">Each task passes 90% of trials. 40 tasks, 3 trials each; the gate needs 3 of 3 per task. How many tasks fail by chance alone?</span>
+  </summary>
+  <p>Hold your guess. Sections 03 and 06 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>What you are scoring</h2>
+<p>An agent <a href="../reference/glossary.html#eval">eval</a> has its own nouns. Anthropic's engineering team defines them:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<ul>
+  <li><strong>Task.</strong> “A task (a.k.a problem or test case) is a single test with defined inputs and success criteria.”</li>
+  <li><strong>Trial.</strong> “Each attempt at a task is a trial.”</li>
+  <li><strong>Outcome.</strong> “The outcome is the final state in the environment at the end of the trial.”</li>
+  <li><strong>Suite.</strong> “An evaluation suite is a collection of tasks designed to measure specific capabilities or behaviors.”</li>
+</ul>
+<p>The post's transcript is this course's <a href="../reference/glossary.html#trace">trace</a>. And: “When we evaluate ‘an agent,’ we're evaluating the harness and the model working together.”<sup class="cite"><a href="#ref-1">1</a></sup> So a <a href="../reference/glossary.html#harness">harness</a> change needs a new eval run (<a href="0001-agent-model-harness.html">lesson 1</a>).</p>
+<p>In this course, an evaluator is any logic that scores an output: a code check, a <a href="../reference/glossary.html#judge">judge</a> or a human. Anthropic's trade-offs: code is “Fast” but “Brittle”; a judge is “Flexible” but “Non-deterministic”; a human is the “Gold standard” but “Expensive,” “Slow.”<sup class="cite"><a href="#ref-1">1</a></sup> Judges here are validated on <a href="../reference/glossary.html#tpr-tnr">TPR / TNR</a> (<a href="0008-evals-binary-judges.html">lesson 8</a>).</p>
+
+<h2><span class="num">02</span>Two suites, two purposes</h2>
+<p>Capability evals “should start at a low pass rate, targeting tasks the agent struggles with”. Regression evals “should have a nearly 100% pass rate.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>Hamel Husain and Shreya Shankar's “If you're passing 100% of your evals, you're likely not challenging your system enough”<sup class="cite"><a href="#ref-2">2</a></sup> is about the capability suite. At 100% it is saturated: “Eval saturation occurs when an agent passes all of the solvable tasks, leaving no room for improvement.”<sup class="cite"><a href="#ref-1">1</a></sup> Promote those tasks to regression.</p>
+<p>Four rules for building tasks:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<ul>
+  <li><strong>Start small.</strong> “20-50 simple tasks drawn from real failures is a great start.” The failures come from lesson 7's <a href="../reference/glossary.html#error-analysis">error analysis</a>.</li>
+  <li><strong>Balance.</strong> “Test both the cases where a behavior should occur and where it shouldn't.”</li>
+  <li><strong>Isolate.</strong> “Each trial should be ‘isolated’ by starting from a clean environment.”</li>
+  <li><strong>Grade the outcome.</strong> “it's often better to grade what the agent produced, not the path it took.” Course rule: path checks only for hard policy.</li>
+</ul>
+
+<h2><span class="num">03</span>One pass proves little</h2>
+<p>Agents are non-deterministic, so each task runs several trials. pass@k “measures the likelihood that an agent gets at least one correct solution in k attempts”; pass^k “measures the probability that all k trials succeed.”<sup class="cite"><a href="#ref-1">1</a></sup> With per-trial success rate p and independent trials:</p>
+<p class="math">pass@k = 1 − (1 − p)^k  ·  pass^k = p^k</p>
+<p>Anthropic's example: “If your agent has a 75% per-trial success rate and you run 3 trials, the probability of passing all three is (0.75)³ ≈ 42%.”<sup class="cite"><a href="#ref-1">1</a></sup> τ-bench proposed pass^k “to evaluate the reliability of agent behavior over multiple trials”; in June 2024, gpt-4o's retail pass^8 was below 25%.<sup class="cite"><a href="#ref-3">3</a></sup> A gate needs pass^k: a fixed task passes every time.</p>
+<p><strong>Multi-turn.</strong> Conversational agent evals “often require a second LLM to simulate the user.”<sup class="cite"><a href="#ref-1">1</a></sup> τ-bench uses one with tool-using agents and “compares the database state at the end of a conversation with the annotated goal state.”<sup class="cite"><a href="#ref-3">3</a></sup> When a long session fails: “Check if the whole conversation met the user's goal with a pass/fail judgment.” Then: “When you find a failure, reproduce it with the simplest possible test case.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<h2><span class="num">04</span>Step-level diagnostics</h2>
+<p>Husain and Shankar evaluate agents in two phases. Phase 1: “Treat the agent as a black box and decide whether it met the user's goal.” Phase 2 scores steps, to find what to fix:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<ul>
+  <li><strong>Tool calls.</strong> “Test the tool name, arguments, result, and resulting state as separate checks.”</li>
+  <li><strong>Where failures start.</strong> “Create a matrix where rows represent the last successful state and columns represent where the first failure occurred.” This transition failure matrix shows which step to fix first.</li>
+  <li><strong>Retrieval.</strong> “debug retrieval first using IR metrics, then tackle generation quality using properly validated LLM judges.” <a href="../reference/glossary.html#recall-at-k">Recall@k</a> is one such metric (lesson 6).</li>
+</ul>
+
+<h2><span class="num">05</span>Offline, online, and the loop</h2>
+<p>An offline eval runs a fixed dataset before release; CI is offline. An online eval scores sampled live traces after release.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<ul>
+  <li><strong>CI.</strong> “Test datasets for CI are small (in many cases 100+ examples) and purpose-built.” “Favor assertions or other deterministic checks over LLM-as-judge evaluators.”</li>
+  <li><strong>Production.</strong> “you can sample live traces and run evaluators against them asynchronously”, and lean more on expensive reference-free judges. “Additionally, track confidence intervals for production metrics.”</li>
+  <li><strong>The loop.</strong> Production failures go back: “add representative examples to your CI dataset.”</li>
+</ul>
+<p>Automated evals are “the first line of defense against quality problems”; monitoring is “Reactive; problems reach users before you know about them.” Layers stack: “no single evaluation layer catches every issue.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>An online judge does not protect users.</strong> “Guardrails are inline safety checks that sit directly in the request/response path.” Evaluators' verdicts “do not block the original answer.”<sup class="cite"><a href="#ref-2">2</a></sup> Blocking is a <a href="../reference/glossary.html#guardrail">guardrail</a>'s job (lesson 15).</p>
+<p><strong>CI gate.</strong> This course's term for a CI rule that blocks a change unless named eval results meet a threshold: a <a href="../reference/glossary.html#success-criterion">success criterion</a> (<a href="0002-discovery-pov-scoping.html">lesson 2</a>) on every change. No source gives a gating rule; section 06's is course judgment.</p>
+<p><strong>Pin the environment.</strong> In Anthropic's own study (5 Feb 2026), “the gap between the most- and least-resourced setups on Terminal-Bench 2.0 was 6 percentage points (p &lt; 0.01)”.<sup class="cite"><a href="#ref-4">4</a></sup> Course reasoning: change the CI machines and the gate may fire on infrastructure.</p>
+<p><strong>In Mistral AI Studio.</strong> Observability (public preview, Enterprise tier) runs offline and online evaluations, stores each score with its <a href="../reference/glossary.html#span">span</a>, and “traces are kept for 30 days”, so copy failures into CI within 30 days.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<h2><span class="num">06</span>Worked example: Covenant desk</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>All counts, rates, tokens and thresholds below are illustrative. Only the Mistral prices are sourced: USD list prices, read 2026-11-12. Prices change.</p>
+</div>
+<p>A multi-turn agent at a regulated lender. Tools: <code>search_filings</code>, <code>get_page</code>, <code>extract_table</code>, <code>ask_user</code>, <code>write_record</code>. An analyst asks for FY2025 net debt and EBITDA, then says “use adjusted EBITDA”. The agent revises and writes one cited record.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Layer</th><th>Tasks</th><th>Evaluator</th><th>Trials</th><th>Acts how</th></tr></thead>
+  <tbody>
+    <tr><td>CI regression</td><td>40 confirmed failures, incl. “should not” cases; simulated analyst; fresh test database</td><td>Code on the outcome: row within 0.5% of golden; cited pages exist</td><td>3</td><td>Blocks the merge unless every task passes 3 of 3</td></tr>
+    <tr><td>Capability</td><td>30 hard: scanned PDFs, multi-currency notes</td><td>Code plus judge</td><td>3</td><td>Tracked; promote at saturation</td></tr>
+    <tr><td>Step-level</td><td>Failing traces</td><td>Code per tool call; transition matrix</td><td>—</td><td>Picks the next fix</td></tr>
+    <tr><td>Online</td><td>5% of live sessions</td><td>Judge: is every figure supported by the cited page?</td><td>—</td><td>Alerts outside its confidence interval; failures go to CI</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>Cost per CI run.</strong> 120 trials × (30,000 in × $0.7 + 2,000 out × $2.1 per million, Mistral Large 4) = $3.02. A Mistral Small 4 judge ($0.15 / $0.6) at 4,000 in, 200 out: $0.09. Total ≈ <strong>$3.11</strong>,<sup class="cite"><a href="#ref-7">7</a></sup> priced like <a href="0003-roi-value-realization.html">lesson 3</a>'s <a href="../reference/glossary.html#cost-per-task">cost per task</a>.</li>
+  <li><strong>Why 3 of 3 bites.</strong> At p = 0.9, pass^3 = 0.729: about 11 of 40 tasks fail by chance. A truly fixed task passes nearly always.</li>
+  <li><strong>Error bar.</strong> A pass rate needs one.<sup class="cite"><a href="#ref-5">5</a></sup> Binomial arithmetic, not from the sources: 1.96 × √(0.9 × 0.1 ÷ 120) ≈ ±5.4 points. Optimistic, since trials of one task are correlated.</li>
+</ul>
+<p>Try k = 1, then 5. Set judge tokens to 0 for code-only grading.</p>
+<div id="calc"></div>
+
+<h2><span class="num">07</span>Practice: place each check</h2>
+<p><strong>CI gate</strong>: offline, blocks the merge. <strong>Capability</strong>: offline, tracked. <strong>Online</strong>: sampled production, alerts. <strong>Guardrail</strong>: inline, blocks the answer.</p>
+<div id="practice"></div>
+
+<h2><span class="num">08</span>Your eval suite (5 minutes)</h2>
+<p>For your own agent, or ARES as an agent. Copy it to your teacher.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. Covenant desk; all numbers illustrative.</span></summary>
+  <ul>
+    <li><strong>Agent and tools.</strong> Covenant extraction: search_filings, get_page, extract_table, ask_user, write_record.</li>
+    <li><strong>User in offline tests.</strong> Multi-turn. A second LLM plays an analyst with a fixed goal.</li>
+    <li><strong>CI regression.</strong> 40 tasks from lesson-7 failures. Code: database row vs golden, ±0.5%. 3 trials. Block the merge unless every task passes 3 of 3.</li>
+    <li><strong>Capability.</strong> 30 hard cases. Code plus validated judge. 3 trials. Track the trend; promote at saturation.</li>
+    <li><strong>Step-level.</strong> Failing traces only. Code checks on tool name, arguments, result. The transition matrix picks the next fix.</li>
+    <li><strong>Online.</strong> 5% of live sessions. Validated reference-free judge. Alert on a drop outside the confidence interval; copy failures to CI.</li>
+    <li><strong>“Should not” task.</strong> FY2025 not filed: ask_user, no record written.</li>
+    <li><strong>Policy path check.</strong> write_record never before the analyst confirms. Regulated write; audit relevance.</li>
+    <li><strong>Production to CI.</strong> Weekly triage, within 30 days (Studio trace retention).</li>
+    <li><strong>CI run cost.</strong> 40 × 3 × ≈$0.026 ≈ $3.11.</li>
+  </ul>
+</details>
+
+<h2><span class="num">09</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Before any change to the extraction agent ships, it must pass the cases that went wrong before, several times each, for about three US dollars a run. After launch we score a sample of live sessions daily, so a quality drop shows up in days, not at the next audit. Every production problem becomes a new test, so the same mistake cannot reach your analysts twice.</p>
+</div>
+<p class="sidenote">Three dollars is section 06's illustrative figure. Use measured numbers.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">After a prompt change, your regression suite drops from 120/120 to 114/120 trials. Your PM wants to ship: 95% is “still high”. What do you do?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>It is a signal.</strong> A regression suite should sit near 100%.<sup class="cite"><a href="#ref-1">1</a></sup> Look at the distribution first: 2 tasks failing 0/3 is a different problem from 6 tasks failing 1/3 each.</li>
+      <li><strong>Read the failing traces</strong> before arguing about numbers (lessons 7 and 8).</li>
+      <li><strong>Rule out the environment.</strong> Did every trial start from a clean state?<sup class="cite"><a href="#ref-1">1</a></sup> Was the eval infrastructure identical? In Anthropic's own study (5 Feb 2026), infrastructure alone moved Terminal-Bench 2.0 scores by 6 points.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+      <li><strong>Put an error bar on it.</strong> Binomial arithmetic, not from the sources: at p = 0.95 over 120 trials the half-width is about ±3.9 points, so 91.1%–98.9%, which excludes 100%. Under independence the drop is real. Trials of one task are correlated, which widens the interval, so check how the 6 failures cluster by task. Either way, a suite meant to sit near 100% does not ship on “95% is still high”.</li>
+      <li><strong>If real: block, fix, add the case.</strong> If the failures show a new failure mode, add tasks for it.<sup class="cite"><a href="#ref-2">2</a></sup> A failing policy task, such as a write before confirmation, blocks regardless of the aggregate.</li>
+      <li><strong>Gate design, course judgment.</strong> Gate per task on pass^k, not on the aggregate rate.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, Anthropic Engineering, 9 Jan 2026</span>
+  <span class="why">Vendor engineering post; the one source covering this whole lesson. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your eval suite and ask which layer is weakest.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mikaela Grace, Jeremy Hadfield, Rodrigo Olivares and Jiri De Jonghe, Anthropic, <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, 9 Jan 2026. “The structure of an evaluation”; “Types of graders for agents”; “Capability vs. regression evals”; “How to think about non-determinism”; “Evaluating conversational agents”; “How evals fit with other methods”; Steps 0, 3, 4, 5 and 7. Vendor engineering post.</li>
+    <li id="ref-2">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, dated 18 Sep 2026, modified 21 Sep 2026, read 2026-11-12. Questions on development budget, debugging multi-turn traces, evaluating agentic workflows, evaluating RAG, CI/CD vs monitoring production, number of examples, guardrails vs evaluators, and ready-to-use metrics. Living document.</li>
+    <li id="ref-3">Shunyu Yao, Noah Shinn, Pedram Razavi and Karthik Narasimhan, <a href="https://arxiv.org/abs/2406.12045">“τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains”</a>, arXiv 2406.12045, v1 17 Jun 2024. Abstract. The gpt-4o figures are paraphrased.</li>
+    <li id="ref-4">Gian Segato, Anthropic, <a href="https://www.anthropic.com/engineering/infrastructure-noise">“Quantifying infrastructure noise in agentic coding evals”</a>, 5 Feb 2026. Opening summary. Vendor's own data.</li>
+    <li id="ref-5">Evan Miller, <a href="https://arxiv.org/abs/2411.00640">“Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations”</a>, arXiv 2411.00640, v1 1 Nov 2024. Abstract only, paraphrased.</li>
+    <li id="ref-6">Mistral AI, <a href="https://docs.mistral.ai/studio/observability">“Observability”</a>, docs, read 2026-11-12. Traces, offline and online evaluations. Paraphrased except quoted phrases.</li>
+    <li id="ref-7">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, read 2026-11-12. Generalist models table, USD; EUR figures not read. Prices change.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0008-evals-binary-judges.html">← Previous: binary evaluators and judges</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0010-benchmarks-critical-reading.html">Next: reading benchmarks critically →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+/* CI run cost and pass^k. Judge price fixed at Mistral Small 4, 0.15 / 0.6 USD per million tokens (read 2026-11-12). */
+function ciRun(v) {
+  var k = Math.max(Math.round(v.trials), 1);
+  var trialsTotal = v.tasks * k;
+  var agentCost = trialsTotal * (v.agentIn * v.priceIn + v.agentOut * v.priceOut) / 1e6;
+  var judgeCost = trialsTotal * (v.judgeIn * 0.15 + v.judgeOut * 0.6) / 1e6;
+  var p = Math.min(Math.max(v.p, 0), 1);
+  var passHatK = Math.pow(p, k);
+  return {
+    trialsTotal: trialsTotal,
+    costRun: agentCost + judgeCost,
+    costMonth: (agentCost + judgeCost) * v.runsPerDay * 30,
+    passAtK: 1 - Math.pow(1 - p, k),
+    passHatK: passHatK,
+    flaky: v.tasks * (1 - passHatK),
+    halfWidth: trialsTotal > 0 ? 1.96 * Math.sqrt(p * (1 - p) / trialsTotal) : NaN
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "tasks", label: "Tasks in the CI suite", value: 40, min: 0, step: 5, unit: "illustrative" },
+    { key: "trials", label: "Trials per task (k)", value: 3, min: 1, step: 1, unit: "illustrative" },
+    { key: "p", label: "Per-trial success rate", value: 0.9, min: 0, max: 1, step: 0.01, unit: "illustrative" },
+    { key: "agentIn", label: "Agent input tokens per trial", value: 30000, min: 0, step: 1000, unit: "illustrative" },
+    { key: "agentOut", label: "Agent output tokens per trial", value: 2000, min: 0, step: 100, unit: "illustrative" },
+    { key: "priceIn", label: "Agent input price", value: 0.7, min: 0, step: 0.05, unit: "USD/M tokens · Mistral Large 4, read 2026-11-12" },
+    { key: "priceOut", label: "Agent output price", value: 2.1, min: 0, step: 0.1, unit: "USD/M tokens · Mistral Large 4, read 2026-11-12" },
+    { key: "judgeIn", label: "Judge input tokens per trial", value: 4000, min: 0, step: 500, unit: "illustrative · 0 for code-only" },
+    { key: "judgeOut", label: "Judge output tokens per trial", value: 200, min: 0, step: 50, unit: "illustrative" },
+    { key: "runsPerDay", label: "CI runs per day", value: 10, min: 0, step: 1, unit: "illustrative" }
+  ],
+  outputs: [
+    { label: "Trials per run",
+      compute: function (v) { return ciRun(v).trialsTotal; },
+      format: Calc.fmt.number(0) },
+    { label: "Cost per CI run",
+      compute: function (v) { return ciRun(v).costRun; },
+      format: Calc.fmt.money("USD") },
+    { label: "Cost per month",
+      compute: function (v) { return ciRun(v).costMonth; },
+      format: Calc.fmt.money("USD", 0) },
+    { label: "pass@k (at least one trial passes)",
+      compute: function (v) { return ciRun(v).passAtK; },
+      format: Calc.fmt.percent(1) },
+    { label: "pass^k (all k trials pass)",
+      compute: function (v) { return ciRun(v).passHatK; },
+      format: Calc.fmt.percent(1) },
+    { label: "Tasks failing the gate by chance",
+      compute: function (v) { return ciRun(v).flaky; },
+      format: Calc.fmt.number(1),
+      state: function (x) { return x < 1 ? "good" : "bad"; } },
+    { label: "95% half-width of the pass rate (optimistic, assumes independent trials)",
+      compute: function (v) { return ciRun(v).halfWidth; },
+      format: function (x) { return isFinite(x) ? "± " + (x * 100).toFixed(1) + " points" : "n/a"; } }
+  ]
+});
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0009-classify",
+  categories: [
+    { key: "ci", label: "CI gate" },
+    { key: "cap", label: "Capability" },
+    { key: "online", label: "Online" },
+    { key: "guard", label: "Guardrail" }
+  ],
+  items: [
+    { text: "Written record equals golden net debt within tolerance, on 40 known-failure tasks, 3 trials each.",
+      answer: "ci",
+      explain: "A deterministic check on the outcome, on a small curated set. CI favours assertions over judges." },
+    { text: "The agent handles scanned, multi-currency notes it fails on today.",
+      answer: "cap",
+      explain: "Hard tasks the agent struggles with. A capability suite is expected to start at a low pass rate." },
+    { text: "A judge asks “is every figure supported by the cited page?” on 5% of live sessions.",
+      answer: "online",
+      explain: "Sampled live traces, scored asynchronously by a reference-free judge. It does not block the answer." },
+    { text: "Block any record whose cited page does not exist before it reaches the database.",
+      answer: "guard",
+      explain: "Inline in the request path, and it blocks. That makes it a guardrail, not an evaluator (lesson 15)." },
+    { text: "The agent asks the analyst instead of writing a record when FY2025 is not filed.",
+      answer: "ci",
+      explain: "A “should not” case drawn from a known failure. It belongs in the regression suite." },
+    { text: "<code>search_filings</code> received the fiscal year the analyst asked for.",
+      answer: "ci",
+      explain: "A step-level check on tool arguments, scored separately from the outcome. Run it in CI next to the outcome checks; it also diagnoses failures." },
+    { text: "Weekly pass rate of the online judge, with a confidence interval.",
+      answer: "online",
+      explain: "A production metric with an error bar, as Husain and Shankar recommend." },
+    { text: "Capability-suite tasks the agent has passed 100% of the time for 5 releases.",
+      answer: "cap",
+      explain: "A saturated capability suite. It no longer measures progress: promote these tasks to the CI regression suite and write harder ones." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0009-eval-suite",
+  title: "Eval suite",
+  fields: [
+    { key: "agent", label: "1. Agent and its tools", hint: "Name the agent and list its tools.", rows: 2 },
+    { key: "user", label: "2. Multi-turn? Who plays the user in offline tests?", hint: "Simulated user: persona and goal.", rows: 2 },
+    { key: "ci", label: "3. CI regression", hint: "Tasks (how many, from where) · evaluator (code / judge / human) · trials · how the gate acts.", rows: 2 },
+    { key: "cap", label: "4. Capability", hint: "Tasks · evaluator · trials · what you do with the trend.", rows: 2 },
+    { key: "step", label: "5. Step-level", hint: "Which traces · which checks · what the result decides.", rows: 2 },
+    { key: "online", label: "6. Online", hint: "Sample rate · evaluator · alert rule.", rows: 2 },
+    { key: "shouldnot", label: "7. One “should not” task", hint: "A case where the agent must not act.", rows: 1 },
+    { key: "policy", label: "8. One policy path check, if any", hint: "And why it is not just style.", rows: 1 },
+    { key: "loop", label: "9. Production failure to CI set", hint: "How, and within how many days.", rows: 1 },
+    { key: "cost", label: "10. Cost of one CI run", hint: "Tasks × trials × cost per trial.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0009",
+  questions: [
+    { q: "An agent passes a task on 80% of trials. You run 3 trials and require all 3 to pass. What is the chance a correct-but-flaky task clears the gate?",
+      options: ["About 80 percent", "About 99 percent", "About 51 percent", "About 24 percent"],
+      answer: 2,
+      explain: "pass^3 = 0.8&sup3; = 0.512. Same arithmetic as Anthropic's 75% &rarr; 42% example." },
+    { q: "Which pass rate should a regression suite show on a healthy release?",
+      options: [
+        "Nearly 100 percent of tasks",
+        "About half of all tasks",
+        "Low at first, then rising",
+        "Same as the capability suite"
+      ],
+      answer: 0,
+      explain: "Regression evals should sit near 100%. A capability suite starts low and rises; at 100% it is saturated." },
+    { q: "Which evaluator should the CI suite favour?",
+      options: [
+        "Reference-free judges on sampled traces",
+        "Generic ready-to-use metrics for quality",
+        "Domain experts reading production traces",
+        "Deterministic assertions on the outcome"
+      ],
+      answer: 3,
+      explain: "CI favours assertions and other deterministic checks. Sampled, reference-free judges belong to online evals." },
+    { q: "A 9-turn session fails at turn 7. What is the next step?",
+      options: [
+        "Lower the pass threshold for it",
+        "Reproduce it in the simplest case",
+        "Rerun the session until it passes",
+        "Score every single turn with judges"
+      ],
+      answer: 1,
+      explain: "Judge the whole session pass/fail first, then reproduce the failure with the simplest possible test case." },
+    { q: "Lesson 1. When you evaluate “an agent”, what are you scoring?",
+      options: [
+        "The model's weights in isolation",
+        "The tool schemas in isolation",
+        "The model and harness together",
+        "The system prompt in isolation"
+      ],
+      answer: 2,
+      explain: "An agent is a model plus a harness. A change to either is a change to the thing under test." },
+    { q: "Lesson 7. What comes before writing any automated eval?",
+      options: [
+        "Error analysis of real traces",
+        "A comparison of benchmark scores",
+        "A judge validated on TPR/TNR",
+        "A dashboard of production latency"
+      ],
+      answer: 0,
+      explain: "Error analysis: read traces by hand, note what went wrong, group the notes into failure categories. The CI tasks come from those failures." }
+  ]
+});
+</script>
+</body>
+</html>

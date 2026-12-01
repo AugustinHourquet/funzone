@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-head Latent Attention</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/attn-cache.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Attention variants · Lesson 02 · ~30 min · <a href="../reference/attention-variants-cheatsheet.html">cheat sheet</a></p>
+<h1>MLA: cache a small latent, not the <span class="k">K</span> and <span class="v">V</span></h1>
+<p class="subtitle">DeepSeek-V2’s way to shrink the cache further than GQA without cutting heads.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain what multi-head latent attention caches, why “weight absorption” makes that work, why RoPE needs a decoupled side channel, and compare the per-token cache of MHA, GQA and MLA with real numbers.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Lesson 1 cut the cache by using fewer K/V heads. Name a <em>different</em> way to store less per token while still giving every query head its own distinct key and value.</span>
+  </summary>
+  <p>Hold your guess. Section 1 gives the answer MLA chose.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Compress instead of share</h2>
+
+<p>MHA caches <code>2 × n_h × d_h</code> numbers per token per layer. <a href="0001-mha-mqa-gqa.html">GQA and MQA</a> cut that by making heads <em>share</em> K/V, so they have fewer distinct keys and values. That costs quality: in the DeepSeek team’s own comparison of three 7B models trained on 1.33T tokens, MMLU was 45.2 for MHA, 41.2 for GQA (8 groups) and 37.9 for MQA.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>MLA keeps a distinct key and value for every head, but stores them <em>compressed</em>. The keys and values of one token, across all heads, live in a space much bigger than they need. MLA stores one short vector per token and rebuilds the heads from it when needed.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Low-rank joint compression</h2>
+
+<p>Let <var>h</var><sub>t</sub> be the token’s hidden state. DeepSeek-V2 first projects it <em>down</em> to a latent, then <em>up</em> to keys and values:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">
+  c<sub>t</sub><sup>KV</sup> = W<sup>DKV</sup> h<sub>t</sub> &nbsp;&nbsp;&nbsp;
+  <span class="k">k</span><sub>t</sub><sup>C</sup> = W<sup>UK</sup> c<sub>t</sub><sup>KV</sup> &nbsp;&nbsp;&nbsp;
+  <span class="v">v</span><sub>t</sub><sup>C</sup> = W<sup>UV</sup> c<sub>t</sub><sup>KV</sup>
+</p>
+
+<p>Here <var>d</var><sub>c</sub> ≪ <var>d</var><sub>h</sub><var>n</var><sub>h</sub> is the latent size; the paper’s Eqs. 9–11. “Joint” means <span class="k">k</span> and <span class="v">v</span> come from the <em>same</em> latent. At inference you cache only <var>c</var><sub>t</sub><sup>KV</sup>. In DeepSeek-V2, <var>n</var><sub>h</sub> = <var>d</var><sub>h</sub> = 128 and <var>d</var><sub>c</sub> = 512 (= 4<var>d</var><sub>h</sub>), where plain MHA would store 2 × 128 × 128 = 32,768 numbers per layer.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">The paper also compresses the <em>queries</em> (dimension <var>d</var><sub>c</sub>′ = 1536), but only “to reduce the activation memory during training.” It does not touch the KV cache, so ignore it for inference questions.<sup class="cite"><a href="#ref-1">1</a></sup></span>
+
+<p>Naively that looks like a step backward: every decode step you would up-project <em>all</em> cached latents into full keys and values, adding compute. The next trick removes that cost.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Weight absorption: never build K and V</h2>
+
+<p>Look at one head’s attention score between the new query and cached token <var>j</var>. Matrix multiplication is associative, so regroup the product:</p>
+
+<p class="math">
+  <span class="q">q</span><sup>⊤</sup><span class="k">k</span><sub>j</sub>
+  = (W<sup>Q</sup> h<sub>t</sub>)<sup>⊤</sup> (W<sup>UK</sup> c<sub>j</sub>)
+  = h<sub>t</sub><sup>⊤</sup> <b>(W<sup>Q⊤</sup> W<sup>UK</sup>)</b> c<sub>j</sub>
+</p>
+
+<p>The bracket involves only weights, so it is computed <em>once</em>, offline. Scores are then computed directly against the cached latent <var>c</var><sub>j</sub>. The same move works on the value side: it folds <span class="v">W<sup>UV</sup></span> into the output projection. For one head (here <var>W</var><sup>O</sup> is the slice of the output projection that acts on this head&rsquo;s output), with <var>p</var><sub>j</sub> the softmax attention weight on cached token <var>j</var>:</p>
+
+<p class="math">
+  <var>o</var><sub>t</sub> = W<sup>O</sup> &Sigma;<sub>j</sub> <var>p</var><sub>j</sub> <span class="v">v</span><sub>j</sub>
+  = W<sup>O</sup> &Sigma;<sub>j</sub> <var>p</var><sub>j</sub> (<span class="v">W<sup>UV</sup></span> c<sub>j</sub>)
+  = <b>(W<sup>O</sup> <span class="v">W<sup>UV</sup></span>)</b> &Sigma;<sub>j</sub> <var>p</var><sub>j</sub> c<sub>j</sub>
+</p>
+
+<p>The bracket is again weights only, computed once offline, so values are never built: the softmax-weighted average is taken over the cached latents, a <var>d</var><sub>c</sub>-sized vector, then one fused matrix is applied (the exercise code uses row vectors, so its product order flips). The paper says it directly: because <var>W</var><sup>UK</sup> “can be absorbed into” <var>W</var><sup>Q</sup> and <var>W</var><sup>UV</sup> into <var>W</var><sup>O</sup>, keys and values never need to be computed explicitly during attention.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">This is the exercise</span>
+  <code>exercises/l0002_mla_absorption.py</code> asks you to build <code>W<sub>QK</sub> = W<sub>Q</sub> W<sub>UK</sub><sup>⊤</sup></code> and <code>W<sub>VO</sub> = W<sub>UV</sub> W<sub>O</sub></code>, then decode from the latent alone and match the naive up-project-everything route.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Decoupled RoPE: the catch</h2>
+
+<p>RoPE rotates queries and keys by an angle that depends on position. If you applied it to <span class="k">k</span><sup>C</sup>, a position-dependent matrix would sit between <var>W</var><sup>Q</sup> and <var>W</var><sup>UK</sup>, which blocks the absorption above. The paper puts it this way: the keys of the prefix would “have to be recomputed during inference.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The fix is a second, thin attention channel that carries position. Each head gets an extra query part <var>q</var><sup>R</sup> = RoPE(…), and all heads share <em>one</em> extra key <var>k</var><sup>R</sup><sub>t</sub> = RoPE(<var>W</var><sup>KR</sup> <var>h</var><sub>t</sub>) of size <var>d</var><sub>h</sub><sup>R</sup>. Each head’s final query and key are the concatenation of the content part and this positional part, so its score adds a content term and a position term (Eqs. 14–18).<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>So <em>two</em> things are cached per token: the latent <var>c</var><sup>KV</sup> and the shared RoPE key <var>k</var><sup>R</sup>. That gives MLA its cache size:</p>
+
+<p class="math">cache per token = ( d<sub>c</sub> + d<sub>h</sub><sup>R</sup> ) × l numbers</p>
+
+<p>with <var>d</var><sub>h</sub><sup>R</sup> = <var>d</var><sub>h</sub>/2 = 64 in DeepSeek-V2, so (512 + 64) × <var>l</var>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>The cache comparison</h2>
+
+<p>The paper’s Table 1 lists the per-token cache (in numbers, <var>l</var> layers) for each design:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Attention</th><th>Per-token cache</th><th>DeepSeek-V2 shapes, per layer</th></tr>
+  <tr><td>MHA</td><td>2 <var>n</var><sub>h</sub> <var>d</var><sub>h</sub> <var>l</var></td><td>32,768</td></tr>
+  <tr><td>GQA</td><td>2 <var>n</var><sub>g</sub> <var>d</var><sub>h</sub> <var>l</var></td><td>2,048 (8 groups)</td></tr>
+  <tr><td>MQA</td><td>2 <var>d</var><sub>h</sub> <var>l</var></td><td>256</td></tr>
+  <tr><td>MLA</td><td>(<var>d</var><sub>c</sub> + <var>d</var><sub>h</sub><sup>R</sup>) <var>l</var></td><td>576</td></tr>
+</table>
+</div>
+
+<p>The last column plugs DeepSeek-V2’s published shapes into those formulas. DeepSeek-V2 itself is MLA, so the MHA, GQA and MQA rows are hypothetical (our arithmetic). The paper notes MLA’s 576 is the cache of GQA with only <b>2.25</b> groups (2 × 2.25 × 128 = 576), yet it reports MLA <em>beating</em> MHA: on its ~16B and ~250B MoE comparisons MLA needed 14% and 4% of MHA’s cache and scored higher on most benchmarks, though not all (C-Eval on the small model was slightly lower).<sup class="cite"><a href="#ref-1">1</a></sup> At DeepSeek-V2’s full size, the abstract claims a 93.3% KV-cache reduction versus DeepSeek 67B (a different, dense model).<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Play with it. Defaults are DeepSeek-V2: 60 layers, 128 heads, head dim 128, latent 512, RoPE key 64.</p>
+
+<figure>
+  <div id="cmp"></div>
+  <figcaption>Per-token cache over all layers. Try <var>d</var><sub>c</sub> = 1024 to see the latent size trade off against GQA’s groups. Bytes assume 2 B per number (FP16); MHA/GQA/MQA are hypothetical at these shapes.</figcaption>
+</figure>
+
+<p>Cost to remember: MLA adds up/down projections and the decoupled-RoPE machinery, so it is more complex to implement than GQA and needs matching kernels. Its gain is cache size at similar or better quality, which matters most for long contexts and big batches.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_mla_absorption.py</code>. Implement <code>absorb</code> and <code>decode_absorbed</code>. The checker compares your latent-only decode with a reference that up-projects the whole cache, and prints how much smaller the latent cache is. Shapes are in the docstring.</p>
+
+<pre>uv run python learnzone/LLM101/02-attention-mqa-gqa-mla/exercises/l0002_mla_absorption.py</pre>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>For one head, <code>W_QK[h] = W_Q[h] @ W_UK[h].T</code> has shape <code>(D, Dh) @ (Dh, C) = (D, C)</code>. Loop over heads and stack with <code>np.stack(list, axis=0)</code>, or use <code>np.einsum</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Per head: <code>scores = cache @ (x @ W_QK[h])</code> has shape <code>(T,)</code>. After <code>softmax(scores / np.sqrt(D_HEAD))</code>, the weighted latent is <code>p @ cache</code>, shape <code>(C,)</code>. Then multiply by <code>W_VO[h]</code> and add into the output.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def absorb(W_Q, W_UK, W_UV, W_O):
+    W_QK = np.stack([W_Q[h] @ W_UK[h].T for h in range(N_HEADS)])  # (H, D, C)
+    W_VO = np.stack([W_UV[h] @ W_O[h] for h in range(N_HEADS)])    # (H, C, D)
+    return W_QK, W_VO
+
+def decode_absorbed(x, cache, W_QK, W_VO):
+    out = np.zeros(D_MODEL)
+    for h in range(N_HEADS):
+        p = softmax(cache @ (x @ W_QK[h]) / np.sqrt(D_HEAD))   # (T,)
+        out += (p @ cache) @ W_VO[h]                             # (C,) @ (C, D)
+    return out</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The absorbed matrix <code>W_QK[h]</code> has shape <code>(D, C)</code>. Does absorption save <em>compute</em> per token, or only avoid rebuilding keys?</span>
+  </summary>
+  <p>It avoids rebuilding <code>T × Dh</code> keys and values per head every step, so work per step scales with the small latent size <var>C</var> instead. The exercise leaves RoPE out; with it you would add the thin decoupled score term on top.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is multi-head latent attention, and what does it cache?” Four sentences, then compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> MLA projects each token’s hidden state down to a small latent vector and rebuilds the per-head keys and values from it with up-projections, so only the latent is cached. A small decoupled RoPE key is cached next to it, so the per-token cache is <code>(d_c + d_h^R) × layers</code>. Unlike GQA, every head still gets its own distinct key and value. In DeepSeek-V2 this matches the cache of GQA with 2.25 groups while reporting better quality than MHA.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Doesn’t up-projecting the latent every step add compute? How do they avoid it?”</span>
+  </summary>
+  <p>Weight absorption. Since matmul is associative, <code>W_UK</code> folds into the query projection and <code>W_UV</code> into the output projection, offline. Scores and outputs are computed straight from the cached latent, so full keys and values are never materialised.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why does MLA need decoupled RoPE?”</span>
+  </summary>
+  <p>RoPE depends on position, so applied to the up-projected key it would sit between <code>W_Q</code> and <code>W_UK</code> and block absorption. MLA therefore carries position in a separate small query/key pair; the key is shared across heads and cached next to the latent.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Rank MHA, GQA and MLA by cache size, with a formula for each.”</span>
+  </summary>
+  <p>MHA <code>2 n_h d_h l</code> is largest; GQA <code>2 n_g d_h l</code> shrinks it by <code>n_g / n_h</code>; MLA <code>(d_c + d_h^R) l</code>. With DeepSeek-V2 shapes that is 32,768, 2,048 (8 groups) and 576 numbers per layer per token, so MLA is about 57× smaller than hypothetical MHA and 3.6× smaller than GQA-8. Then mention the trade-off: more complex projections and kernels.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2405.04434">DeepSeek-AI: “DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model” (2024)</a>
+  <span class="why">Read Section 2.1 (MLA, Eqs. 9–19 and Table 1) and Appendix D’s ablations. Skip the MoE and training sections for the interview.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through absorption with shapes” or “mock-interview me on attention variants.” For the memory formula behind these numbers, see the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV-cache memory lesson</a>.</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">DeepSeek-AI (2024). <a href="https://arxiv.org/abs/2405.04434">“DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model.”</a> <i>arXiv:2405.04434.</i> Section 2.1, Section 3.1.2, Appendix D, abstract.</li>
+    <li id="ref-2">Ainslie, J. et al. (2023). <a href="https://arxiv.org/abs/2305.13245">“GQA.”</a> <i>EMNLP 2023.</i> (Lesson 1.)</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-mha-mqa-gqa.html">← 01 MHA, MQA and GQA</a>
+  <a href="../reference/attention-variants-cheatsheet.html">↗ Attention variants cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/attn-cache.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+CacheCompare.mount(document.getElementById("cmp"), { nh: 128, dh: 128, layers: 60, groups: 8, dc: 512, dhr: 64, bytes: 2 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "attn-lesson-0002",
+  questions: [
+    {
+      q: "Review from lesson 1: grouped-query attention with <code>n_kv_heads = 1</code> is the same as…",
+      options: ["Multi-query attention", "Multi-head attention", "Latent attention", "Sliding-window attention"],
+      answer: 0,
+      explain: "One K/V head shared by every query head is MQA. <code>n_kv_heads == n_heads</code> is MHA."
+    },
+    {
+      q: "Review from lesson 1: per-token cache of GQA with <var>n</var><sub>g</sub> groups, head dim <var>d</var><sub>h</sub> and <var>l</var> layers?",
+      options: ["n_g · d_h · l", "2 · n_g · d_h · l", "2 · n_h · d_h · l", "2 · d_h · l"],
+      answer: 1,
+      explain: "The factor 2 is K and V; <var>n</var><sub>g</sub> is the number of K/V heads. With <var>n</var><sub>g</sub> = <var>n</var><sub>h</sub> you get MHA, with <var>n</var><sub>g</sub> = 1 you get MQA."
+    },
+    {
+      q: "What does MLA store in the cache for each token and layer?",
+      options: ["Every head’s keys and values", "One value vector per head", "Latent vector plus RoPE key", "Compressed query latent plus RoPE"],
+      answer: 2,
+      explain: "Only the joint K/V latent <var>c</var><sup>KV</sup> and the shared decoupled RoPE key <var>k</var><sup>R</sup>. Query compression exists for training activation memory, not the cache."
+    },
+    {
+      q: "Why does weight absorption help at decode time?",
+      options: ["Queries become much smaller", "Latents grow much larger", "Softmax becomes much cheaper", "Keys need no materialising"],
+      answer: 3,
+      explain: "<var>W</var><sup>UK</sup> folds into the query side and <var>W</var><sup>UV</sup> into <var>W</var><sup>O</sup>, so scores and outputs come straight from the cached latent without rebuilding full keys and values."
+    },
+    {
+      q: "Why does MLA use a separate, decoupled RoPE key?",
+      options: ["RoPE needs larger latents", "RoPE would block absorption", "RoPE breaks causal masking", "RoPE slows the softmax"],
+      answer: 1,
+      explain: "A position-dependent rotation between <var>W</var><sup>Q</sup> and <var>W</var><sup>UK</sup> prevents merging them, so prefix keys would have to be recomputed. A thin separate RoPE channel keeps the content path absorbable."
+    },
+    {
+      q: "With <var>d</var><sub>c</sub> = 512 and <var>d</var><sub>h</sub><sup>R</sup> = 64, <var>d</var><sub>h</sub> = 128, MLA’s per-token cache equals GQA with how many groups?",
+      options: ["Exactly eight groups", "Exactly one group", "About 2.25 groups", "About 64 groups"],
+      answer: 2,
+      explain: "MLA stores 576 numbers per layer; GQA stores 2 × <var>n</var><sub>g</sub> × 128. Setting them equal gives <var>n</var><sub>g</sub> = 2.25, the comparison the paper itself makes."
+    },
+    {
+      q: "In the DeepSeek-V2 paper’s MLA versus MHA comparison, what quality result is reported?",
+      options: ["MLA scored worse than MHA", "MLA scored better than MHA", "MLA scored similar to MQA", "MLA scored identical to GQA"],
+      answer: 1,
+      explain: "On its small and large MoE models MLA beat MHA on most benchmarks (not every one) while caching 14% and 4% as much. It did not report a direct MLA versus GQA run in that table."
+    }
+  ]
+});
+</script>
+</body>
+</html>

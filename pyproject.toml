@@ -1,0 +1,26 @@
+[project]
+name = "funzone"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { email = "80245863+AugustinHourquet@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "bcrypt>=5.0.0",
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.1.1",
+    "pyjwt>=2.15.1",
+    "statsmodels>=0.15.0",
+    "torch>=2.15.0",
+]
+
+[project.scripts]
+funzone = "funzone:main"
+
+[build-system]
+requires = ["uv_build>=0.12.15,<0.13.0"]
+build-backend = "uv_build"

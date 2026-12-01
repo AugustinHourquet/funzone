@@ -1,0 +1,30 @@
+/* Styles for assets/rope-viz.js. Relies on tokens from ../../assets/course.css. */
+.rv { margin: 1.5rem 0; font-size: 0.85rem; }
+.rv-controls { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; align-items: center; margin-bottom: 1rem; }
+.rv-slider { display: flex; align-items: center; gap: 0.5rem; font-family: var(--mono); font-size: 0.72rem; }
+.rv-slider input[type=range] { width: 8rem; accent-color: var(--accent); }
+.rv-slider output { min-width: 2ch; color: var(--muted); }
+.rv select, .rv button {
+  font: inherit; font-family: var(--mono); font-size: 0.72rem; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.25rem 0.6rem; cursor: pointer;
+}
+.rv button.on { border-color: var(--accent); color: var(--accent); }
+.rv-btns { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.rv-dials { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: space-between; }
+.rv-dial { text-align: center; flex: 1 1 6rem; }
+.rv-dial svg { max-width: 100%; height: auto; }
+.rv-ring { fill: var(--surface); stroke: var(--rule); stroke-width: 1; }
+.rv-q, .rv-k { stroke-width: 3; stroke-linecap: round; }
+.rv-q { stroke: var(--q); }
+.rv-k { stroke: var(--k); }
+.rv-cap { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); line-height: 1.4; }
+.rv-readout { margin-top: 0.8rem; font-size: 0.85rem; }
+.rv-table { font-size: 0.78rem; }
+.rv-table td.rv-ok { color: var(--good); }
+.rv-table td.rv-wrap { color: var(--muted); }
+.rv-table td.rv-bad { color: var(--bad); font-weight: 600; }
+.rv-bars { display: grid; gap: 0.2rem; }
+.rv-bar-row { display: grid; grid-template-columns: 4.5rem 1fr 3rem; align-items: center; gap: 0.6rem; font-family: var(--mono); font-size: 0.7rem; }
+.rv-bar-track { background: var(--surface); border-radius: 3px; height: 0.8rem; overflow: hidden; }
+.rv-bar-fill { display: block; height: 100%; background: var(--accent); }
+.rv-bar-val { color: var(--muted); text-align: right; }

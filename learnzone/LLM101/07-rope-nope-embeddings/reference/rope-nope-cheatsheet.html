@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoPE and NoPE Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Positional Encoding · Reference</p>
+<h1>RoPE and NoPE cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>Why position is needed</h2>
+  <p>Attention scores <span class="q">q</span><sub>i</sub>·<span class="k">k</span><sub>j</sub> depend only on token contents, so shuffling inputs shuffles outputs (permutation equivariant, a “bag of tokens”). Position must be injected.</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Family</th><th>How</th><th>Examples</th></tr>
+    <tr><td>Absolute</td><td>add a position vector to the embedding, once</td><td>sinusoidal, learned</td></tr>
+    <tr><td>Relative bias</td><td>add f(m − n) to the score</td><td>T5 bias, ALiBi</td></tr>
+    <tr><td>Rotary</td><td>rotate q and k in every layer (multiplicative)</td><td>RoPE</td></tr>
+  </table>
+  </div>
+  <p class="from">Lesson <a href="../lessons/0001-rope-rotate-q-and-k.html">01</a> · sources: <a href="https://arxiv.org/abs/2305.19466">Kazemnejad et al.</a>, <a href="https://arxiv.org/abs/2104.09864">RoFormer</a></p>
+</section>
+
+<section class="card">
+  <h2>RoPE in one screen</h2>
+  <p class="math">θ<sub>i</sub> = base<sup>−2i/d</sup> (base = 10000), &nbsp; <var>i</var> = 0 … d/2 − 1</p>
+  <p>Pair (x<sub>2i</sub>, x<sub>2i+1</sub>) of a vector at position <var>m</var> is rotated by <var>m</var>·θ<sub>i</sub>:</p>
+<pre>a' = a*cos(m*theta_i) - b*sin(m*theta_i)
+b' = a*sin(m*theta_i) + b*cos(m*theta_i)
+shapes: x (T, D), positions (T,), angles (T, D/2), out (T, D)</pre>
+  <p class="math">(<var>R</var><sub>m</sub><span class="q">q</span>)<sup>⊤</sup>(<var>R</var><sub>n</sub><span class="k">k</span>) = <span class="q">q</span><sup>⊤</sup><var>R</var><sub>n−m</sub><span class="k">k</span> &nbsp; because &nbsp; <var>R</var><sub>m</sub><sup>⊤</sup><var>R</var><sub>n</sub> = <var>R</var><sub>n−m</sub></p>
+  <ul>
+    <li>Applied to <span class="q">Q</span> and <span class="k">K</span> only; <span class="v">V</span> untouched. Every layer. No learned parameters.</li>
+    <li>Rotation is orthogonal: norms preserved. Never build the matrix: elementwise cos/sin form.</li>
+    <li>Pair 0 is fastest (1 rad/token); last pair is slowest. Wavelength λ<sub>i</sub> = 2π/θ<sub>i</sub>.</li>
+    <li>Paper also shows the score decays with relative distance.</li>
+  </ul>
+  <p class="from">Exercise: <code>exercises/l0001_rope_relative.py</code> · source: <a href="https://arxiv.org/abs/2104.09864">RoFormer §3</a></p>
+</section>
+
+<section class="card">
+  <h2>RoPE and the KV cache</h2>
+  <p>A key’s rotation depends only on its own fixed position, so rotate it <b>once when appended</b> and cache the rotated key. Rotate the new query at its position; score against the cache directly.</p>
+  <p><b>Exception:</b> if the scale factor <var>s</var> changes per step (dynamic scaling), every token’s RoPE changes, so cache keys <em>before</em> RoPE (YaRN §3.4).</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2309.00071">YaRN</a> · <a href="../../01-kv-caching/reference/kv-cache-cheatsheet.html">KV cache cheat sheet</a></p>
+</section>
+
+<section class="card">
+  <h2>NoPE and hybrids</h2>
+  <ul>
+    <li><b>NoPE:</b> no positional encoding. A causal decoder is not permutation invariant: token <var>t</var> sees <var>t</var> tokens, which leaks position (first layer can recover absolute positions, with a <code>&lt;bos&gt;</code> anchor).</li>
+    <li>Kazemnejad et al.: small from-scratch decoders on algorithmic tasks; NoPE generalised to longer inputs better than Rotary, ALiBi, APE. Not shown at large scale.</li>
+    <li>Cohere 8B ablation: all-NoPE lags on standard benchmarks, decent on needle retrieval. Hence hybrids.</li>
+  </ul>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Model</th><th>Verified layout</th></tr>
+    <tr><td>Llama 4</td><td>iRoPE: interleaved attention layers without positional embeddings; RoPE in most layers (ratio not verified)</td></tr>
+    <tr><td>Command A</td><td>sliding-window : full = 3:1; sliding layers RoPE, full layers NoPE</td></tr>
+    <tr><td>SmolLM3</td><td>RoPE removed from every 4th layer</td></tr>
+  </table>
+  </div>
+  <p class="from">Lesson <a href="../lessons/0002-nope-and-stretching-rope.html">02</a> · sources: <a href="https://arxiv.org/abs/2305.19466">NoPE</a>, <a href="https://arxiv.org/abs/2501.18795">Yang et al.</a>, <a href="https://ai.meta.com/blog/llama-4-multimodal-intelligence/">Meta</a>, <a href="https://arxiv.org/abs/2504.00698">Command A</a>, <a href="https://huggingface.co/blog/smollm3">SmolLM3</a></p>
+</section>
+
+<section class="card">
+  <h2>Extending context: trained <var>L</var> → target <var>L</var>′, <var>s</var> = <var>L</var>′/<var>L</var></h2>
+  <p>Extrapolation fails: slow pairs (λ ≥ <var>L</var>) see angles never trained. PI paper: perplexity &gt; 10<sup>3</sup> past the window.</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Method</th><th>Change</th><th>Trade-off</th></tr>
+    <tr><td>Position Interpolation</td><td><var>m</var> → <var>m</var>·<var>L</var>/<var>L</var>′ = <var>m</var>/<var>s</var></td><td>needs fine-tune (paper: ≤1000 steps, 2k → 32k); blurs neighbours</td></tr>
+    <tr><td>NTK-aware</td><td><var>b</var>′ = <var>b</var>·<var>s</var><sup>d/(d−2)</sup></td><td>fast pair unchanged, slowest ÷ <var>s</var>; ok without fine-tune; some pairs slightly extrapolated</td></tr>
+    <tr><td>YaRN</td><td>NTK-by-parts (ramp on <var>r</var> = <var>L</var>/λ; Llama α=1, β=32) + temperature √(1/<var>t</var>) = 0.1 ln <var>s</var> + 1</td><td>&lt;0.1% pretraining data; Llama 2 to 128k</td></tr>
+    <tr><td>Dynamic scaling</td><td><var>s</var> = max(1, <var>l</var>′/<var>L</var>) per forward pass</td><td>graceful degradation; cache pre-RoPE keys</td></tr>
+  </table>
+  </div>
+  <p class="from">Exercise: <code>exercises/l0002_position_interpolation.py</code> · sources: <a href="https://arxiv.org/abs/2306.15595">PI</a>, <a href="https://arxiv.org/abs/2309.00071">YaRN</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“Attention is permutation equivariant, so we inject position. RoPE rotates each pair of q and k dimensions by m·θ<sub>i</sub>; rotations compose, so the score depends only on m − n. It touches Q and K, not V, and the cache stores already-rotated keys.”</em></p>
+  <p><em>“To extend context: Position Interpolation squeezes positions by s (needs a short fine-tune); NTK-aware changes the base to keep fast frequencies; YaRN blends per frequency and adds a temperature. A causal decoder can even work with no positional encoding (NoPE) because the mask leaks position, and some models mix NoPE and RoPE layers.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

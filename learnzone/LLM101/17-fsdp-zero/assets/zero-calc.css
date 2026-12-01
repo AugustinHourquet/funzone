@@ -1,0 +1,32 @@
+/* Styles for assets/zero-calc.js. Relies on course.css tokens. */
+.zc { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem; background: var(--surface); font-size: 0.85rem; }
+.zc-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.6rem 0.8rem; }
+.zc-form label { display: flex; flex-direction: column; gap: 0.2rem; }
+.zc-form label span { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.zc-form input { font: inherit; font-family: var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.5rem; width: 100%; min-width: 0; }
+.zc-tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.9rem 0 0.4rem; }
+.zc-btn { font: inherit; font-family: var(--mono); font-size: 0.75rem; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.7rem; cursor: pointer; }
+.zc-btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.zc-btn:disabled { opacity: 0.35; cursor: default; }
+.zc-btn:focus-visible, .zc-form input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.zc-step { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+.zc-total { font-family: var(--mono); font-size: 1.6rem; margin: 0.4rem 0 0.2rem; font-variant-numeric: tabular-nums; }
+.zc-total small { font-size: 0.75rem; color: var(--muted); }
+.zc-legend { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin: 0 0 0.8rem; }
+.zc-legend i { display: inline-block; width: 0.7rem; height: 0.7rem; margin: 0 0.3rem 0 0.8rem; vertical-align: -1px; }
+.zc-legend i:first-child { margin-left: 0; }
+.zc-p { background: var(--k); } .zc-g { background: var(--v); } .zc-o { background: var(--q); }
+.zc-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.zc-table th, .zc-table td { text-align: left; padding: 0.3rem 0.4rem; border-bottom: 1px solid var(--rule); }
+.zc-table tr.on td { background: var(--accent-soft); }
+.zc-barcell { width: 30%; }
+.zc-bar { display: flex; height: 0.7rem; width: 100%; }
+.zc-bar i { display: block; height: 100%; }
+.zc-note { font-size: 0.78rem; color: var(--muted); margin: 0.6rem 0 0; }
+.zc-note b { color: var(--accent); }
+.zs-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: 0.4rem; margin: 0.6rem 0; }
+.zs-layer { border: 1px solid var(--rule); border-radius: 4px; padding: 0.5rem; background: var(--bg); font-family: var(--mono); font-size: 0.7rem; display: flex; flex-direction: column; gap: 0.2rem; }
+.zs-layer span { color: var(--muted); }
+.zs-layer.live { background: var(--k-soft); border-color: var(--k); }
+.zs-layer.live span { color: var(--ink); }
+@media print { .zc-tabs, .zc-form { display: none; } }

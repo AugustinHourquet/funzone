@@ -1,0 +1,27 @@
+/* attn-cache.css — styles for attn-cache.js (KVHeads and CacheCompare). Needs course.css tokens. */
+.ac { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; background: var(--bg); font-size: 0.9rem; }
+.ac-bar { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.9rem; }
+.ac-btn { font: inherit; font-family: var(--mono); font-size: 0.75rem; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.7rem; cursor: pointer; }
+.ac-btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.ac-groups { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; }
+.ac-group { border: 1px dashed var(--muted); border-radius: 5px; padding: 0.4rem; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; }
+.ac-row { display: flex; gap: 0.2rem; }
+.ac-chip { font-family: var(--mono); font-size: 0.68rem; font-weight: 600; border-radius: 3px; padding: 0.1rem 0.35rem; min-width: 1.9rem; text-align: center; }
+.ac-chip.q { color: var(--q); background: var(--q-soft); }
+.ac-chip.k { color: var(--k); background: var(--k-soft); }
+.ac-chip.v { color: var(--v); background: var(--v-soft); }
+.ac-read { font-family: var(--mono); font-size: 0.78rem; line-height: 1.6; color: var(--muted); margin: 0; }
+.ac-read b { color: var(--ink); }
+.ac-form { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; margin-bottom: 1rem; }
+.ac-form label { display: flex; flex-direction: column; font-family: var(--mono); font-size: 0.68rem; color: var(--muted); gap: 0.15rem; }
+.ac-form input { width: 5.2rem; font: inherit; font-family: var(--mono); font-size: 0.8rem; padding: 0.25rem 0.4rem;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; }
+.ac-cmp { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.5rem 0.8rem; align-items: center; }
+.ac-name { font-family: var(--mono); font-size: 0.75rem; }
+.ac-track { height: 1.1rem; background: var(--surface); border-radius: 3px; position: relative; }
+.ac-fill { height: 100%; min-width: 2px; border-radius: 3px; background: var(--k); }
+.ac-fill.mla { background: var(--accent); }
+.ac-val { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); margin-left: 0.4rem; white-space: nowrap; }
+.ac-cmp .ac-track { display: flex; align-items: center; background: none; }
+.ac-cmp .ac-fill { flex: none; }

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LayerNorm vs RMSNorm</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/norm-lab.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">RMSNorm &amp; SwiGLU · Lesson 01 · ~30 min · <a href="../reference/rmsnorm-swiglu-cheatsheet.html">cheat sheet</a></p>
+<h1>LayerNorm re-centres and re-scales. RMSNorm only re-scales.</h1>
+<p class="subtitle">The small change that sits in front of every attention and FFN block in Llama.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> write both formulas from memory, say in two sentences why RMSNorm is the cheaper one, and prove in NumPy that the two agree whenever the mean is zero.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Take the vector [3, 4]. Normalise it so its root-mean-square is 1. What do you get? And what would LayerNorm give?</span>
+  </summary>
+  <p>Hold your guess. Sections 1 and 2 give you the two recipes, and the quiz asks again.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>LayerNorm: two steps, two learned vectors</h2>
+
+<p>A normalisation layer takes one token’s feature vector <var>a</var> of length <var>n</var> (in a transformer, the hidden state of width <var>d</var>) and rescales it so activations stay in a sane range from layer to layer. LayerNorm does it in two steps, then applies a learned gain <var>g</var> and bias <var>b</var>:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">μ = (1/<var>n</var>) Σ <var>a</var><sub>i</sub> &nbsp;&nbsp; σ = √( (1/<var>n</var>) Σ (<var>a</var><sub>i</sub> − μ)² ) &nbsp;&nbsp; <var>ā</var><sub>i</sub> = (<var>a</var><sub>i</sub> − μ) / σ · <var>g</var><sub>i</sub> + <var>b</var><sub>i</sub></p>
+
+<ol>
+  <li><b>Re-centre:</b> subtract the mean, so the vector has mean 0.</li>
+  <li><b>Re-scale:</b> divide by the standard deviation, so it has variance 1.</li>
+  <li><b>Learned affine:</b> the gain <var>g</var> starts at 1 and the bias <var>b</var> at 0; training adjusts both, one number per feature.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+</ol>
+
+<span class="sidenote">The statistics are computed over the <em>features of a single token</em>, not over the batch. That is why LayerNorm behaves identically in training and at decode time, one token at a time.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>RMSNorm: drop the mean</h2>
+
+<p>Zhang and Sennrich hypothesise that the <em>re-scaling</em> invariance is what makes LayerNorm work, and the <em>re-centring</em> invariance is dispensable.<sup class="cite"><a href="#ref-1">1</a></sup> So RMSNorm keeps only the scale step, using the root mean square instead of the standard deviation:</p>
+
+<p class="math">RMS(<var>a</var>) = √( (1/<var>n</var>) Σ <var>a</var><sub>i</sub>² ) &nbsp;&nbsp; <var>ā</var><sub>i</sub> = <var>a</var><sub>i</sub> / RMS(<var>a</var>) · <var>g</var><sub>i</sub></p>
+
+<p>The paper’s equation for RMSNorm carries only the gain <var>g</var>.<sup class="cite"><a href="#ref-1">1</a></sup> And the relation you will verify in the exercise is stated there directly: when the mean of the summed inputs is zero, RMSNorm is exactly equal to LayerNorm.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Answer to the prediction: <var>x</var> = [3, 4] has RMS √12.5 ≈ 3.54, so RMSNorm gives about [0.85, 1.13]. LayerNorm subtracts the mean 3.5 first, divides by σ = 0.5, and gives [−1, 1]. Same family, different answers, because this input does not have zero mean.</p>
+
+<figure>
+  <div id="lab"></div>
+  <figcaption>Eight input features. Slide “add to every x” to move the mean: LayerNorm’s output is unchanged (it subtracts the mean), RMSNorm’s output tilts (it does not). Slide “multiply” and both outputs stay put, which is re-scaling invariance. RMSNorm’s output RMS stays at 1 throughout.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Why it is cheaper, and by how much</h2>
+
+<p>LayerNorm needs two statistics (mean, then variance around that mean) plus a subtraction. RMSNorm needs one statistic, the mean of squares, and no subtraction, and it has one learned vector instead of two (<var>d</var> parameters, not 2<var>d</var>). That is the whole saving.</p>
+
+<p>The paper reports running-time reductions of “7%∼64%” relative to LayerNorm across its models.<sup class="cite"><a href="#ref-1">1</a></sup> The extremes are not the number to quote: for a Transformer in TensorFlow the saving was about 7–9%, and the 64% belongs to the pRMSNorm variant on an image-caption model.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Interview honesty</span>
+  Do not claim RMSNorm makes an LLM “X% faster.” The paper’s saving is on a normalisation layer’s own running time. Per token a norm costs O(<var>d</var>) arithmetic while the matrix multiplies cost O(<var>d</var><sup>2</sup>), so the end-to-end gain is small. The defensible claim: <em>equal quality in the paper’s experiments, a bit less compute and fewer parameters, so there is no reason to keep the mean.</em>
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Epsilon, and where the norm sits</h2>
+
+<p><b>Epsilon.</b> Both layers divide by a statistic that is zero for a constant (LayerNorm) or all-zero (RMSNorm) vector. Implementations add a tiny ε inside the square root, <code>sqrt(mean(x²) + eps)</code>, so that division never blows up. The equations in the paper as I read them omit it: it is an implementation detail, typically around 1e-5 to 1e-6 (exact values vary by codebase; unverified here). The exercise’s last check is exactly this.</p>
+
+<p><b>Placement.</b> Llama uses <em>pre-normalisation</em>: “we normalize the input of each transformer sub-layer, instead of normalizing the output,” for training stability, and it uses RMSNorm as the function.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<pre>h = x + attention( RMSNorm(x) )     # norm first, then the sub-layer, then add to the residual
+y = h + ffn( RMSNorm(h) )</pre>
+
+<span class="sidenote">The old “post-norm” transformer normalised <em>after</em> the residual add, so the residual stream itself was re-normalised every block. Pre-norm leaves the residual path untouched. Connection to <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">KV caching</a>: the norm is per-token and stateless, so at decode time it just runs on the one new token.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is the difference between LayerNorm and RMSNorm, and why do modern LLMs use RMSNorm?” Two or three sentences, then compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> LayerNorm subtracts the mean and divides by the standard deviation, then applies a learned gain and bias. RMSNorm skips the mean subtraction and divides by the root mean square, with a gain only. The RMSNorm paper argues the re-scaling is what matters and re-centring is not needed, and it is a bit cheaper and has fewer parameters, so Llama and others use it.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“When are the two exactly equal?”</span>
+  </summary>
+  <p>When the input’s mean is zero (and the bias is zero and ε is the same): then the variance equals the mean of squares, so both divide by the same number.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What is pre-norm and why use it?”</span>
+  </summary>
+  <p>Normalise the input of each sub-layer (attention, FFN) and add the result to an un-normalised residual stream, rather than normalising after the add. Llama states it is for training stability.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_layernorm_vs_rmsnorm.py</code>. Implement <code>layer_norm(x, g, b)</code> and <code>rms_norm(x, g)</code> over the last axis of <code>x</code> with shape <code>(batch, d)</code>. The checker verifies mean 0 / variance 1 for LayerNorm, <b>output RMS ≈ 1</b> for RMSNorm, and <b>RMSNorm = LayerNorm on zero-mean inputs</b>.</p>
+
+<pre>uv run python learnzone/LLM101/06-rmsnorm-swiglu/exercises/l0001_layernorm_vs_rmsnorm.py</pre>
+
+<p>You are done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Use <code>keepdims=True</code>: <code>x.mean(axis=-1, keepdims=True)</code> has shape <code>(batch, 1)</code>, which broadcasts against <code>(batch, d)</code>. Without it you get shape <code>(batch,)</code> and the subtraction fails or silently broadcasts the wrong way.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def layer_norm(x, g, b, eps=EPS):
+    mu  = x.mean(axis=-1, keepdims=True)
+    var = x.var(axis=-1, keepdims=True)
+    return (x - mu) / np.sqrt(var + eps) * g + b
+
+def rms_norm(x, g, eps=EPS):
+    ms = (x**2).mean(axis=-1, keepdims=True)
+    return x / np.sqrt(ms + eps) * g</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Why does the non-zero-mean check say the two layers <em>differ</em>, even though both end with RMS-like scaling?</span>
+  </summary>
+  <p>LayerNorm’s denominator is the standard deviation of the <em>centred</em> data; RMSNorm’s is √(σ² + μ²), which is larger when the mean is not zero. LayerNorm also shifts the output to mean 0; RMSNorm leaves the mean in.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/1910.07467">Zhang &amp; Sennrich (2019): “Root Mean Square Layer Normalization”</a>
+  <span class="why">Short and readable. Read Section 3 (the two equations and the invariance argument) and the results table. Skip the pRMSNorm gradient discussion.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the variance equal to the mean of squares when the mean is zero?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Zhang, B., &amp; Sennrich, R. (2019). <a href="https://arxiv.org/abs/1910.07467">“Root Mean Square Layer Normalization.”</a> <i>NeurIPS 2019.</i> arXiv:1910.07467.</li>
+    <li id="ref-2">Touvron, H. et al. (2023). <a href="https://arxiv.org/abs/2302.13971">“LLaMA: Open and Efficient Foundation Language Models.”</a> arXiv:2302.13971, Section 2.2.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/rmsnorm-swiglu-cheatsheet.html">↗ RMSNorm &amp; SwiGLU cheat sheet</a>
+  <a href="0002-swiglu-and-the-two-thirds-rule.html">02 SwiGLU and the 2/3 rule →</a>
+</nav>
+
+</main>
+
+<script src="../assets/norm-lab.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+NormLab.mount(document.getElementById("lab"), { x: [1.2, -0.6, 2.0, 0.4, -1.5, 0.9, -0.3, 1.8], eps: 1e-5 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rmsnorm-lesson-0001",
+  questions: [
+    {
+      q: "Which invariance did Zhang and Sennrich argue LayerNorm does not actually need?",
+      options: [
+        "Re-scaling invariance",
+        "Re-centring invariance",
+        "Residual-stream invariance",
+        "Learning-rate invariance"
+      ],
+      answer: 1,
+      explain: "Their hypothesis: re-scaling invariance is what helps, re-centring is dispensable. RMSNorm therefore drops the mean subtraction and keeps the division by a magnitude."
+    },
+    {
+      q: "With ε = 0 and gain 1, what does RMSNorm output for the vector [3, 4]?",
+      options: [
+        "[0.6, 0.8]",
+        "[-1.0, 1.0]",
+        "[0.85, 1.13]",
+        "[0.43, 0.57]"
+      ],
+      answer: 2,
+      explain: "RMS = √((9 + 16)/2) = √12.5 ≈ 3.54, so [3, 4]/3.54 ≈ [0.85, 1.13]. [0.6, 0.8] divides by the L2 norm (5) instead, and [−1, 1] is what LayerNorm gives."
+    },
+    {
+      q: "Under which condition do RMSNorm and LayerNorm give identical outputs?",
+      options: [
+        "When inputs have unit variance",
+        "When the gain equals one",
+        "When epsilon is exactly zero",
+        "When inputs have zero mean"
+      ],
+      answer: 3,
+      explain: "With zero mean, the variance equals the mean of squares, so both layers divide by the same number and subtract nothing. The paper states this directly."
+    },
+    {
+      q: "In a pre-norm transformer block like Llama’s, where does RMSNorm sit?",
+      options: [
+        "After attention and FFN",
+        "Only inside attention heads",
+        "Before attention and FFN",
+        "Around the softmax only"
+      ],
+      answer: 2,
+      explain: "Pre-normalisation: the input of each sub-layer is normalised, and the sub-layer’s output is added to the un-normalised residual."
+    },
+    {
+      q: "What is the epsilon inside the square root for?",
+      options: [
+        "Makes the output stochastic",
+        "Avoids division by zero",
+        "Replaces the learned gain",
+        "Lowers parameter count slightly"
+      ],
+      answer: 1,
+      explain: "If a row is all zeros (RMS = 0) the division would give NaN. A tiny ε keeps it finite. It does not change the learned parameters."
+    },
+    {
+      q: "Learned parameters per layer for width d: RMSNorm with gain only versus LayerNorm with gain and bias?",
+      options: [
+        "d versus 2d",
+        "2d versus d",
+        "d versus d",
+        "2d versus 2d"
+      ],
+      answer: 0,
+      explain: "RMSNorm has the gain vector only (d numbers). LayerNorm has gain and bias (2d)."
+    }
+  ]
+});
+</script>
+</body>
+</html>

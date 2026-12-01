@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROI and value realization</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 03 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>ROI and value realization</h1>
+<p class="subtitle">Four numbers make the business case. The token bill is rarely the one that decides it.</p>
+
+<div class="win"><strong>Today's win:</strong> you fill a one-page business case for one use case: baseline cost per task, cost per task with the agent, monthly net saving, break-even month and 12-month ROI, with every input marked measured, sourced or assumed.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An extraction agent uses ten times more tokens per report than planned. Does the break-even month move? If not, which inputs do move it?</span>
+  </summary>
+  <p>Hold your guess. Sections 04 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>The job</h2>
+<p>The Mistral role description asks the strategist to build business cases and quantify <a href="../reference/glossary.html#roi">ROI</a> with account executives, and to monitor KPIs tied to business outcomes and report progress to executive sponsors.<sup class="cite"><a href="#ref-1">1</a></sup> This course reads the second duty as value realization: the business case is checked against KPIs after go-live, not only written before it.</p>
+
+<h2><span class="num">02</span>Four numbers</h2>
+<ul>
+  <li><strong><a href="../reference/glossary.html#baseline-cost">Baseline cost</a>.</strong> What the task costs today, per task: people, tools, rework and errors.</li>
+  <li><strong><a href="../reference/glossary.html#cost-per-task">Cost per task</a>.</strong> Everything spent to complete one task with the <a href="../reference/glossary.html#agent">agent</a>: tokens, infrastructure, human review and error handling.</li>
+  <li><strong><a href="../reference/glossary.html#break-even">Break-even</a>.</strong> The month or volume at which cumulative savings equal cumulative spend, build cost included.</li>
+  <li><strong>ROI.</strong> Over a stated period:</li>
+</ul>
+<p class="math">ROI = (baseline cost avoided − (build cost + all run cost)) ÷ (build cost + all run cost)</p>
+<p>Dividing net saving by build cost alone gives a much larger number for the same project (168% against 72.5% in the example below), so always state the formula and the period.</p>
+<p>The line items are this course's definitions, not an external standard. They exist because cost per token misleads. Anthropic: “The autonomous nature of agents means higher costs, and the potential for compounding errors.”<sup class="cite"><a href="#ref-3">3</a></sup> The same essay recommends “finding the simplest solution possible, and only increasing complexity when needed.”<sup class="cite"><a href="#ref-3">3</a></sup> If a <a href="../reference/glossary.html#workflow">workflow</a> reaches the thresholds, the same four numbers decide between it and the agent.</p>
+
+<h2><span class="num">03</span>Measure, do not ask</h2>
+<p><strong>Measure the baseline before roll-out.</strong> The UK government's evaluation guidance tells evaluators to “establish a baseline: this means collecting information about the situation before the intervention roll-out has started”, and to “document precisely what the business-as-usual consists of, before the AI intervention is implemented.”<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p><strong>Self-reports can have the wrong sign.</strong> In a randomized trial with 16 experienced open-source developers on 246 issues, “developers expected AI to speed them up by 24%”; afterwards “they still believed AI had sped them up by 20%”. Measured: “they take 19% longer to complete issues”.<sup class="cite"><a href="#ref-5">5</a></sup> The authors do not claim their sample represents most software work,<sup class="cite"><a href="#ref-5">5</a></sup> and their 2026 update says developers are likely more sped up now.<sup class="cite"><a href="#ref-6">6</a></sup> Use it as a measurement lesson, not as a productivity figure.</p>
+<p><strong>Averages hide who does the task.</strong> A study of “5,179 customer support agents” found productivity up “by 14% on average”, with “a 34% improvement” for novice and low-skilled workers and “minimal impact on experienced and highly skilled workers”.<sup class="cite"><a href="#ref-7">7</a></sup> Take the baseline on the people who do the task.</p>
+<p><strong><a href="../reference/glossary.html#pov">PoV</a> numbers do not transfer automatically.</strong> The UK guidance asks: “To what extent will the findings hold when the AI intervention is scaled up, for example, when moving from an initial pilot to roll-out at scale?” Its LLM case study notes that “these preliminary findings may not necessarily hold at scale”.<sup class="cite"><a href="#ref-4">4</a></sup> Re-measure review minutes and error rate after go-live. That is value realization.</p>
+
+<h2><span class="num">04</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Only the three prices are sourced: Mistral list prices in USD, read 2026-11-12. Prices change; re-read them. Every other input in this lesson (volume, minutes, rates, error rates, token counts, build and run cost) is an illustrative assumption, not a typical value. Replace each with a measured value from your own pipeline.</p>
+</div>
+<p>A fintech's analysts extract financial data from annual reports by hand. Proposal: an extraction agent, with an analyst reviewing flagged items (<a href="../reference/glossary.html#hitl">HITL</a>).</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Input</th><th>Value</th><th>Label</th></tr></thead>
+  <tbody>
+    <tr><td>Volume</td><td>400 reports a month</td><td>assumed</td></tr>
+    <tr><td>Manual time; loaded analyst rate</td><td>90 min; $60 per hour</td><td>assumed</td></tr>
+    <tr><td>Manual error rate; cost of one downstream error</td><td>2%; $500</td><td>assumed</td></tr>
+    <tr><td>Tokens per report, all model calls</td><td>500,000 in; 10,000 out</td><td>assumed</td></tr>
+    <tr><td>Mistral Large 4 price per million tokens</td><td>$0.7 in; $2.1 out<sup class="cite"><a href="#ref-2">2</a></sup></td><td>sourced</td></tr>
+    <tr><td>OCR 4.1, 150 pages per report</td><td>$4 per 1,000 pages<sup class="cite"><a href="#ref-2">2</a></sup></td><td>sourced price, assumed pages</td></tr>
+    <tr><td>Review time; agent error rate after review</td><td>12 min; 3%</td><td>assumed</td></tr>
+    <tr><td>Fixed run cost; build cost</td><td>$2,000 a month; $120,000</td><td>assumed</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="sidenote">Mistral's marketing pricing page gives, as an example with no version named, $0.5 in and $1.5 out for Mistral Large.<sup class="cite"><a href="#ref-10">10</a></sup> The discrepancy with the docs page is unresolved. This lesson uses the per-model docs figure.</p>
+<ol>
+  <li><strong>Baseline cost.</strong> Labour 90 ÷ 60 × $60 = $90.00. Errors 2% × $500 = $10.00. Total <strong>$100.00 per report</strong>, $40,000 a month. Tool cost is set to zero for simplicity.</li>
+  <li><strong>Cost per task.</strong> Tokens $0.350 + $0.021 = $0.371. OCR $0.600. Review 12 ÷ 60 × $60 = $12.00. Errors 3% × $500 = $15.00. Total <strong>$27.97</strong>. Shares: errors 53.6%, review 42.9%, model and OCR 3.5%. Tokens alone: 1.3%.</li>
+  <li><strong>Net saving.</strong> 400 × ($100.00 − $27.971) − $2,000 = <strong>$26,811.60 a month</strong>.</li>
+  <li><strong>Break-even.</strong> $120,000 ÷ $26,811.60 = 4.48. Cumulative saving is $107,246.40 after month 4 and $134,058.00 after month 5: <strong>break-even falls in month 5</strong>. As a volume: 167 reports a month break even within 12 months.</li>
+  <li><strong>ROI over 12 months.</strong> Benefit 12 × $40,000 = $480,000. Cost $120,000 + 12 × $13,188.40 = $278,260.80. ROI = $201,739.20 ÷ $278,260.80 = <strong>72.5%</strong>.</li>
+</ol>
+<p>The agent's error cost ($15) is higher than the manual one ($10), and the case still holds. Show that line; do not hide it.</p>
+
+<h2><span class="num">05</span>Practice</h2>
+<p><strong>Turn the inputs.</strong> The defaults reproduce section 04. Held constant: manual error rate 2%, output tokens at 2% of input tokens and $2.1 per million, 150 pages at $4 per 1,000, fixed run cost $2,000 a month, a 12-month period. The realization rate is a modelling input of this course: the share of saved analyst hours that turns into cash (headcount avoided, more volume, other work).</p>
+<div id="calc"></div>
+<p>Predict the break-even month, then try each change alone: input tokens × 10; review minutes 12 → 30; agent error rate 3 → 8; realization rate 100 → 50.</p>
+<details class="recall">
+  <summary>Check your predictions <span class="prompt">Change the calculator first.</span></summary>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Change</th><th>Cost per task</th><th>Net saving a month</th><th>Break-even</th></tr></thead>
+    <tbody>
+      <tr><td>Base case</td><td>$27.97</td><td>$26,811.60</td><td>month 5</td></tr>
+      <tr><td>Tokens × 10</td><td>$31.31</td><td>$25,476.00</td><td>month 5</td></tr>
+      <tr><td>Review 12 → 30 min</td><td>$45.97</td><td>$19,611.60</td><td>month 7</td></tr>
+      <tr><td>Agent error rate 3% → 8%</td><td>$52.97</td><td>$16,811.60</td><td>month 8</td></tr>
+      <tr><td>Realization rate 50%</td><td>$27.97</td><td>$11,211.60</td><td>month 11</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>A tenfold token increase does not move the break-even month. Review minutes, error rate and whether saved hours are redeployed do. Those three are what the PoV must measure.</p>
+</details>
+
+<p><strong>Second case, by hand.</strong> Covenant extraction from loan agreements for credit analysts. All inputs assumed except prices.<sup class="cite"><a href="#ref-2">2</a></sup> 1,000 agreements a month. Manual: 30 min at $50 per hour, 1% error rate, $200 per error. Agent on Mistral Small 4 ($0.15 in, $0.6 out per million tokens) with OCR 3 ($2 per 1,000 pages): 80,000 input tokens, 3,000 output tokens, 40 pages. Review 5 min. Agent error rate after review 2%. Fixed run cost $3,000 a month. Build cost $90,000.</p>
+<div id="practice"></div>
+
+<h2><span class="num">06</span>Your ROI sheet (5 minutes)</h2>
+<p>Pick a <a href="../reference/glossary.html#use-case">use case</a> you know. ARES is a good one. Mark each number M (measured), S (sourced, with date) or A (assumed). Copy it to your teacher for feedback.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. This is the section 04 example; its non-price numbers are illustrative.</span></summary>
+  <ol>
+    <li><strong>Use case and period.</strong> Extract financial data from annual reports for analysts. 12 months.</li>
+    <li><strong>Baseline.</strong> 90 min [A] × $60 per hour [A] = $90. 2% [A] × $500 [A] = $10. Baseline cost $100.</li>
+    <li><strong>Agent.</strong> Tokens $0.371 (500,000 in [A], 10,000 out [A]; $0.7 and $2.1 per million [S, 2026-11-12]). OCR $0.60. Review 12 min [A] = $12. Errors 3% [A] = $15. Cost per task $27.97.</li>
+    <li><strong>Volume and fixed costs.</strong> 400 a month [A]. Run $2,000 a month [A]. Build $120,000 [A].</li>
+    <li><strong>Results.</strong> Net saving $26,811.60 a month. Break-even in month 5. ROI 72.5% over 12 months.</li>
+    <li><strong>Saved hours.</strong> 78 analyst minutes per report go to covering more companies. Realization rate to be confirmed with the sponsor.</li>
+    <li><strong>Two assumptions that matter most.</strong> Review minutes and agent error rate. The PoV times review sessions and compares outputs with gold labels.</li>
+    <li><strong>Monthly KPI.</strong> Cost per task, from measured review minutes and error rate.</li>
+  </ol>
+  <p>Self-check. If every number is marked A, the sheet is a hypothesis. The PoV's <a href="../reference/glossary.html#success-criterion">success criteria</a> should be thresholds on the two inputs you named, and the <a href="../reference/glossary.html#kill-criterion">kill criterion</a> the values at which break-even is out of reach.</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Today each report costs you about $100 in analyst time and errors; with the agent and a human check on flagged items it costs about $28. At 400 reports a month that pays back a $120,000 build in the fifth month and returns 72% over the first year. Those figures rest on two things we will measure in the proof of value before you commit: how long the human check takes and how many errors get through.</p>
+</div>
+<p class="sidenote">All figures are the illustrative assumptions of section 04. Use the customer's measured values.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your cost model says model and OCR spend is 3.5% of cost per task. The customer's platform team wants to switch from Mistral Large 4 to Mistral Small 4 to cut the bill by about 80%. How do you decide, and what would you measure?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Price effect first.</strong> Input drops from $0.7 to $0.15 and output from $2.1 to $0.6 per million tokens.<sup class="cite"><a href="#ref-2">2</a></sup> In the example, tokens fall from $0.371 to $0.081 per task: $0.29 saved, $116 a month at 400 tasks.</li>
+      <li><strong>A small quality loss cancels it.</strong> One extra review minute costs $1.00. One extra point of error rate costs $5.00. The switch loses money if review rises by more than 0.29 min per task or the error rate by more than 0.058 points. These thresholds come from the example's assumed inputs, not from a source.</li>
+      <li><strong>So it is an <a href="../reference/glossary.html#eval">eval</a> question, not a pricing one.</strong> Run both models on the same labelled reports. Measure field accuracy, the share of fields flagged for review, the share of wrong fields not flagged, and tokens per task, since a weaker <a href="../reference/glossary.html#model">model</a> may need more steps or retries.</li>
+      <li><strong>Compare cost per task, not cost per token.</strong> Same formula, both models.</li>
+      <li><strong>Then the mixed design.</strong> Route easy sections to the small model and hard ones to the large one. Batch processing runs “at a 50% discount” if reports are not time-critical.<sup class="cite"><a href="#ref-8">8</a></sup> Cached input for shared instructions is billed at 10% of the input price, when the cache hits.<sup class="cite"><a href="#ref-9">9</a></sup> These cut the 3.5% line without touching the 96.5%. Lesson 18 does that maths.</li>
+      <li><strong>State the limit.</strong> Review and error figures are assumptions until the PoV measures them.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.gov.uk/government/publications/the-magenta-book/guidance-on-the-impact-evaluation-of-ai-interventions-html">“Guidance on the Impact Evaluation of AI Interventions”</a>, UK Evaluation Task Force, annex to HM Treasury's Magenta Book</span>
+  <span class="why">A non-vendor method for the baseline and for whether early results hold at scale. Read section 2.3 and Annex A.2, about 10 minutes. It gives no cost model; this lesson supplies that. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your ROI sheet and ask which assumption to attack first. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://jobs.ashbyhq.com/mistral.ai/22fee4f2-f6c9-4516-a0cd-92d6aeb21a52">job posting “AI Deployment Strategist”</a>, published 10 Jul 2026, read 2026-11-12. “What you will do”. Paraphrased; the text was read from a job-board feed.</li>
+    <li id="ref-2">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, read 2026-11-12. Generalist models and OCR models tables. Prices change.</li>
+    <li id="ref-3">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “When (and when not) to use agents”; “Agents”. Vendor engineering post, cited for the cost principle.</li>
+    <li id="ref-4">UK Evaluation Task Force, <a href="https://www.gov.uk/government/publications/the-magenta-book/guidance-on-the-impact-evaluation-of-ai-interventions-html">“Guidance on the Impact Evaluation of AI Interventions”</a>, annex to HM Treasury's Magenta Book, page updated 15 May 2026. Summary; sections 2.3 and 2.4; Annex A.2.</li>
+    <li id="ref-5">Becker, Rush, Barnes and Rein, METR, <a href="https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/">“Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity”</a>, 10 Jul 2025. Software developers, not document extraction.</li>
+    <li id="ref-6">Becker, Rush, Cunningham, Rein and Mahamud, METR, <a href="https://metr.org/blog/2026-02-24-uplift-update/">“We are Changing our Developer Productivity Experiment Design”</a>, 24 Feb 2026. Paraphrased.</li>
+    <li id="ref-7">Brynjolfsson, Li and Raymond, <a href="https://www.nber.org/papers/w31161">“Generative AI at Work”</a>, NBER Working Paper 31161, April 2023, revised November 2023. Abstract only was read.</li>
+    <li id="ref-8">Mistral AI, <a href="https://docs.mistral.ai/studio/batch-processing">“Batch processing”</a>, docs, read 2026-11-12. Not applied to OCR here.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/studio/conversations/advanced/prompt-caching">“Prompt caching”</a>, docs, read 2026-11-12. Billing rule, paraphrased.</li>
+    <li id="ref-10">Mistral AI, <a href="https://mistral.ai/pricing">pricing page</a>, read 2026-11-12. Paraphrased.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0002-discovery-pov-scoping.html">← Previous: discovery and PoV scoping</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0004-harness-context-engineering.html">Next: harness and context engineering →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+/* Formulas of section 04. Constants held fixed are listed in section 05. breakEven is in unrounded months. */
+function roiCase(v) {
+  var baseLabour = v.manual_min / 60 * v.rate;
+  var baseError = 0.02 * v.err_cost;
+  var baseline = baseLabour + baseError;
+  var tokens = v.in_tok / 1e6 * v.p_in + 0.02 * v.in_tok / 1e6 * 2.1;
+  var model = tokens + 150 / 1000 * 4;
+  var review = v.review_min / 60 * v.rate;
+  var agentError = v.agent_err * v.err_cost / 100;
+  var costPerTask = model + review + agentError;
+  var realized = v.realization / 100;
+  var savingPerTask = (baseLabour - review) * realized + (baseError - agentError) - model;
+  var netMonth = v.volume * savingPerTask - 2000;
+  var benefit = 12 * v.volume * (baseline - (baseLabour - review) * (1 - realized));
+  var cost = v.build + 12 * (v.volume * costPerTask + 2000);
+  return {
+    baseline: baseline,
+    costPerTask: costPerTask,
+    tokenShare: tokens / costPerTask,
+    netMonth: netMonth,
+    breakEven: netMonth > 0 ? v.build / netMonth : NaN,
+    roi: (benefit - cost) / cost
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "volume", label: "Tasks per month", value: 400, min: 0, step: 10, unit: "assumed" },
+    { key: "manual_min", label: "Manual minutes per task", value: 90, min: 0, step: 1, unit: "assumed" },
+    { key: "rate", label: "Loaded hourly rate", value: 60, min: 0, step: 1, unit: "USD/h · assumed" },
+    { key: "in_tok", label: "Input tokens per task", value: 500000, min: 0, step: 10000, unit: "assumed" },
+    { key: "p_in", label: "Input price", value: 0.7, min: 0, step: 0.05, unit: "USD/M tokens · list price, read 2026-11-12" },
+    { key: "review_min", label: "Review minutes per task", value: 12, min: 0, step: 1, unit: "assumed" },
+    { key: "agent_err", label: "Agent error rate after review", value: 3, min: 0, max: 100, step: 0.5, unit: "% · assumed" },
+    { key: "err_cost", label: "Cost of one error", value: 500, min: 0, step: 10, unit: "USD · assumed" },
+    { key: "build", label: "Build cost", value: 120000, min: 0, step: 1000, unit: "USD · assumed" },
+    { key: "realization", label: "Realization rate", value: 100, min: 0, max: 100, step: 5, unit: "% · modelling input" }
+  ],
+  outputs: [
+    { label: "Baseline cost per task",
+      compute: function (v) { return roiCase(v).baseline; },
+      format: Calc.fmt.money("USD") },
+    { label: "Cost per task with the agent",
+      compute: function (v) { return roiCase(v).costPerTask; },
+      format: Calc.fmt.money("USD") },
+    { label: "Token share of cost per task",
+      compute: function (v) { return roiCase(v).tokenShare; },
+      format: Calc.fmt.percent(1) },
+    { label: "Net saving per month",
+      compute: function (v) { return roiCase(v).netMonth; },
+      format: Calc.fmt.money("USD"),
+      state: function (x) { return x > 0 ? "good" : "bad"; } },
+    { label: "Break-even",
+      compute: function (v) { return roiCase(v).breakEven; },
+      format: function (x) {
+        if (!isFinite(x)) return "never";
+        if (x > 12) return "not within 12 months";
+        return "month " + Math.max(1, Math.ceil(x)) + " (" + x.toFixed(1) + ")";
+      },
+      state: function (x) { return isFinite(x) && x <= 12 ? "good" : "bad"; } },
+    { label: "ROI over 12 months",
+      compute: function (v) { return roiCase(v).roi; },
+      format: Calc.fmt.percent(1),
+      state: function (x) { return x > 0 ? "good" : "bad"; } }
+  ]
+});
+
+Quiz.mount(document.getElementById("practice"), {
+  id: "lesson-0003-practice",
+  questions: [
+    { q: "Baseline cost per task?",
+      options: ["$25.00", "$26.00", "$27.00", "$52.00"],
+      answer: 2,
+      explain: "Labour 30 &divide; 60 &times; $50 = $25.00. Errors 1% &times; $200 = $2.00." },
+    { q: "Cost per task with the agent?",
+      options: ["$8.26", "$8.17", "$4.26", "$4.09"],
+      answer: 0,
+      explain: "Model and OCR $0.0120 + $0.0018 + $0.0800 = $0.0938. Review 5 &divide; 60 &times; $50 = $4.1667. Errors 2% &times; $200 = $4.00. Total $8.2605." },
+    { q: "Net saving per month, and break-even month?",
+      options: ["$18,739.53, month 5", "$15,739.53, month 6", "$15,739.53, month 5", "$18,739.53, month 6"],
+      answer: 1,
+      explain: "With the unrounded cost per task $8.260467: ($27.00 &minus; $8.260467) &times; 1,000 &minus; $3,000 = $15,739.53. $90,000 &divide; $15,739.53 = 5.72, so month 6." },
+    { q: "ROI over 12 months, with this course's formula?",
+      options: ["22.0%", "30.5%", "43.9%", "109.9%"],
+      answer: 2,
+      explain: "Benefit 12 &times; $27,000 = $324,000. Cost $90,000 + 12 &times; ($8,260.47 + $3,000) = $225,125.60. $98,874.40 &divide; $225,125.60 = 43.9%. Dividing by build cost alone gives 109.9%: a different formula." },
+    { q: "Which inputs should the PoV measure first?",
+      options: [
+        "Input tokens and output token price",
+        "Page count and OCR page price",
+        "Build cost and fixed run cost",
+        "Review minutes and agent error rate"
+      ],
+      answer: 3,
+      explain: "Review and errors are $8.1667 of $8.2605, about 99% of cost per task. Dropping review saves $4.17 a task only if the error rate rises by less than about 2.1 points, since each point costs $2.00." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0003-roi-sheet",
+  title: "ROI sheet",
+  fields: [
+    { key: "usecase", label: "1. Use case and ROI period", hint: "One task, one role, one output. Period in months.", rows: 2 },
+    { key: "baseline", label: "2. Baseline, per task", hint: "Manual minutes [M/A] ÷ 60 × loaded hourly rate [M/A]. Error rate [M/A] × cost of one error [M/A]. Baseline cost = labour + errors.", rows: 3 },
+    { key: "agent", label: "3. Agent, per task", hint: "Input and output tokens [M/A] × price per million [S, date]. Other model cost (OCR). Review minutes [M/A] ÷ 60 × rate. Error rate after review [M/A] × cost of one error. Cost per task = sum.", rows: 5 },
+    { key: "volume", label: "4. Volume and fixed costs", hint: "Tasks per month [M/A]. Fixed run cost per month [A]. Build cost [A].", rows: 2 },
+    { key: "results", label: "5. Results", hint: "Net saving per month = volume × (baseline − cost per task) − fixed run. Break-even month = build ÷ net saving, rounded up. ROI over the period = (benefit − cost) ÷ cost.", rows: 3 },
+    { key: "hours", label: "6. Where do the saved hours go?", hint: "Headcount avoided, more volume, other work. This sets the realization rate.", rows: 2 },
+    { key: "assumptions", label: "7. The two inputs marked A that move break-even most", hint: "Name them, and how the PoV will measure each.", rows: 2 },
+    { key: "kpi", label: "8. KPI reported to the sponsor each month after go-live", hint: "One line.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0003",
+  questions: [
+    { q: "Which list matches the glossary's cost per task?",
+      options: [
+        "Tokens, infrastructure, build cost and licence fees",
+        "Tokens, infrastructure, human review and error handling",
+        "Input tokens, output tokens, caching and discounts",
+        "Salaries, software tools, rework and downstream errors"
+      ],
+      answer: 1,
+      explain: "Cost per task is everything spent to complete one task with the agent. Build cost enters break-even and ROI, not cost per task. In the worked example tokens are $0.371 of $27.97." },
+    { q: "In the worked example, which change moves break-even from month 5 to month 8?",
+      options: [
+        "The token count per report rises by a factor of 10",
+        "The output token price rises from $2.1 to $4.2 a million",
+        "The OCR price per 1,000 pages rises from $4 to $8",
+        "The agent's error rate after review rises from 3% to 8%"
+      ],
+      answer: 3,
+      explain: "Errors go from $15 to $40 per task, net saving falls to $16,811.60 a month, and $120,000 &divide; $16,811.60 = 7.14. The other three leave break-even in month 5." },
+    { q: "Baseline $100 per task, cost per task $28, 400 tasks a month, fixed run cost $2,000 a month, build cost $120,000. Break-even falls in which month?",
+      options: ["Month 2", "Month 4", "Month 5", "Month 6"],
+      answer: 2,
+      explain: "Net saving = 400 &times; $72 &minus; $2,000 = $26,800. $120,000 &divide; $26,800 = 4.48, so it falls in month 5." },
+    { q: "A sponsor says the team reports saving two hours a day and wants that in the business case. Best reply?",
+      options: [
+        "Measure the task time before roll-out, then compare both",
+        "Accept it, since users understand their own work best",
+        "Halve it as a safety margin, then proceed anyway",
+        "Replace it with the vendor's published average time saving"
+      ],
+      answer: 0,
+      explain: "Self-reports can differ in sign from measurements. The baseline is collected before roll-out, on the people who do the task." },
+    { q: "Lesson 1. In the glossary, what separates an agent from a workflow?",
+      options: [
+        "In an agent the model can call tools and read the source documents",
+        "In an agent there are several models that all share one context window",
+        "In an agent the model decides the next step and when to stop",
+        "In an agent the steps are fixed in code by the developer first"
+      ],
+      answer: 2,
+      explain: "In a workflow the path is fixed in code. That freedom is why an agent tends to cost more per task." },
+    { q: "Lesson 2. What is a kill criterion?",
+      options: [
+        "A metric, a threshold and a method",
+        "A pre-agreed result that stops the PoV",
+        "A token budget cap during the PoV",
+        "A bug severe enough to block go-live"
+      ],
+      answer: 1,
+      explain: "It is agreed before the PoV starts. A metric, a threshold and a method make a success criterion." }
+  ]
+});
+</script>
+</body>
+</html>

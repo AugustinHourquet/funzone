@@ -1,0 +1,20 @@
+{
+  "_note": "Design values for the offline run, not measurements of a real model or a real tool. Durations are simulated seconds on a fake clock: nothing sleeps.",
+  "agent_name": "report-extractor",
+  "plan": ["search_filings", "get_page", "extract_table", "write_record"],
+  "chat": {
+    "request_model": "mistral-large-4-0",
+    "response_model": "mistral-large-4-0",
+    "duration_s": 1.2,
+    "input_tokens": 6000,
+    "output_tokens": 400,
+    "finish_reasons": ["tool_calls"]
+  },
+  "tool_duration_s": {
+    "search_filings": 0.3,
+    "get_page": 0.4,
+    "extract_table": {"text": 0.5, "scanned": 6.5},
+    "write_record": 0.1
+  },
+  "clock_start_utc": "2026-11-12T09:00:00+00:00"
+}

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RMSNorm and SwiGLU Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">RMSNorm &amp; SwiGLU · Reference</p>
+<h1>RMSNorm and SwiGLU cheat sheet</h1>
+<p class="subtitle">Two small changes that make a Llama block.</p>
+
+<section class="card">
+  <h2>LayerNorm vs RMSNorm</h2>
+  <p class="math">LN: <var>y</var> = (<var>x</var> − μ) / √(σ² + ε) · <var>g</var> + <var>b</var> &nbsp;&nbsp;&nbsp; RMS: <var>y</var> = <var>x</var> / √(mean(<var>x</var>²) + ε) · <var>g</var></p>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>LayerNorm</th><th>RMSNorm</th></tr>
+    <tr><td>Re-centre (subtract mean)</td><td>yes</td><td>no</td></tr>
+    <tr><td>Re-scale</td><td>by std dev</td><td>by RMS</td></tr>
+    <tr><td>Learned parameters (width <var>d</var>)</td><td>gain + bias = 2<var>d</var></td><td>gain = <var>d</var></td></tr>
+    <tr><td>Statistics per token</td><td>mean, variance</td><td>mean of squares</td></tr>
+  </table>
+  </div>
+  <p>Shapes: <code>x (batch, d)</code>, stats over the last axis with <code>keepdims=True</code> → <code>(batch, 1)</code>; <code>g, b (d,)</code>.</p>
+  <p>Equal when the input mean is 0. Output RMS ≈ 1 (before gain). Scale-invariant: <code>rms_norm(10x) = rms_norm(x)</code>. ε only prevents 0/0.</p>
+  <p class="from">Lesson <a href="../lessons/0001-layernorm-vs-rmsnorm.html">01</a> · source: <a href="https://arxiv.org/abs/1910.07467">Zhang &amp; Sennrich (2019)</a></p>
+</section>
+
+<section class="card">
+  <h2>How much cheaper?</h2>
+  <p>Paper: running time reduced by 7%–64% vs LayerNorm across models; Transformer in TensorFlow about 7–9%; 64% is the pRMSNorm variant on an image-caption model. Norm is O(<var>d</var>) per token against O(<var>d</var>²) for matmuls, so expect a small end-to-end gain.</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/1910.07467">Zhang &amp; Sennrich (2019)</a></p>
+</section>
+
+<section class="card">
+  <h2>Pre-norm block (Llama)</h2>
+<pre>h = x + Attention( RMSNorm(x) )
+y = h + SwiGLU_FFN( RMSNorm(h) )</pre>
+  <p>Llama: normalise the input of each sub-layer instead of the output, for training stability; RMSNorm as the function; SwiGLU in place of ReLU; hidden size 2/3 · 4<var>d</var>; rotary embeddings.</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2302.13971">Touvron et al. (2023), Section 2.2</a></p>
+</section>
+
+<section class="card">
+  <h2>FFN variants</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Name</th><th>Formula (no bias)</th><th>Matrices</th></tr>
+    <tr><td>ReLU FFN</td><td>max(<var>x</var>W<sub>1</sub>, 0) W<sub>2</sub></td><td>2</td></tr>
+    <tr><td>GLU</td><td>(σ(<var>x</var>W) ⊙ <var>x</var>V) W<sub>2</sub></td><td>3</td></tr>
+    <tr><td>GEGLU</td><td>(GELU(<var>x</var>W) ⊙ <var>x</var>V) W<sub>2</sub></td><td>3</td></tr>
+    <tr><td><b>SwiGLU</b></td><td>(Swish(<var>x</var>W) ⊙ <var>x</var>V) W<sub>2</sub></td><td>3</td></tr>
+  </table>
+  </div>
+  <p>Swish(<var>z</var>) = <var>z</var> σ(<var>z</var>) (β = 1) · ⊙ element-wise · shapes <code>x (n,d)</code>, <code>W,V (d,h)</code>, <code>W2 (h,d)</code> → <code>(n,d)</code>.</p>
+  <p>Why it works: empirical gains; the paper offers no explanation.</p>
+  <p class="from">Lesson <a href="../lessons/0002-swiglu-and-the-two-thirds-rule.html">02</a> · source: <a href="https://arxiv.org/abs/2002.05202">Shazeer (2020)</a></p>
+</section>
+
+<section class="card">
+  <h2>The 2/3 rule</h2>
+  <p class="math">2 · <var>d</var> · 4<var>d</var> = 3 · <var>d</var> · <var>h</var> &nbsp;⟹&nbsp; <var>h</var> = (2/3) · 4<var>d</var></p>
+  <div class="table-wrap">
+  <table>
+    <tr><th><var>d</var></th><th>Standard params (8<var>d</var>²)</th><th><var>h</var> (floor)</th><th>SwiGLU params</th></tr>
+    <tr><td>96</td><td>73,728</td><td>256</td><td>73,728</td></tr>
+    <tr><td>4096</td><td>134,217,728</td><td>10,922</td><td>134,209,536</td></tr>
+  </table>
+  </div>
+  <p>Hidden 4<var>d</var> with three matrices = 1.5× the parameters. Shazeer’s setup: <var>d</var><sub>ff</sub> 3072 → 2048. Real code often rounds <var>h</var> to a hardware-friendly multiple (not verified in a source).</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“RMSNorm is LayerNorm without the mean subtraction and bias: divide by the root mean square, apply a gain. Same quality in the paper, slightly cheaper, fewer parameters.”</em></p>
+  <p><em>“SwiGLU is (Swish(xW) ⊙ xV)W₂: one projection gates the other. Three matrices instead of two, so the hidden size drops to 2/3 of 4d to keep parameters equal.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGENTS101 Review Checklist</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Reference · <a href="glossary.html">glossary</a></p>
+<h1>Deployment design review checklist</h1>
+<p class="subtitle">The questions a reviewer asks of an agent design, in lifecycle order. Each links to the lesson that answers it. Print it and tick as you go.</p>
+
+<div class="callout">
+  <span class="label">How to use it</span>
+  <p>Ask each question of the design document, not of the team's memory. A question with no written answer is a finding. Numbers in brackets are sourced facts as read on 2026-11-12; check prices and product facts again before quoting them to a customer.</p>
+</div>
+
+<h2><span class="num">01</span>Discovery and value</h2>
+<ul>
+  <li>☐ Is the use case one task, done by one named role, with a measurable output? <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Does it pass Mistral's four tests for a first use case: strategic, urgent, impactful, feasible (prototype within weeks, production within about three months)?<sup class="cite"><a href="https://www.technologyreview.com/2026/02/02/1131822/the-crucial-first-step-for-designing-a-successful-enterprise-ai-system/">src</a></sup> <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Was a script (no model) baseline run on the same data, and does it miss the thresholds?<sup class="cite"><a href="https://developers.google.com/machine-learning/guides/rules-of-ml/">src</a></sup> <a href="../lessons/0001-agent-model-harness.html">L1</a> <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Who decides the next step? If the steps are known in advance, why is this not a workflow?<sup class="cite"><a href="https://www.anthropic.com/engineering/building-effective-agents">src</a></sup> <a href="../lessons/0001-agent-model-harness.html">L1</a></li>
+  <li>☐ If multi-agent: is the work broad, parallelizable, larger than one context window, and valuable enough for about 15× the tokens of chat?<sup class="cite"><a href="https://www.anthropic.com/engineering/multi-agent-research-system">src</a></sup> <a href="../lessons/0001-agent-model-harness.html">L1</a></li>
+  <li>☐ Are three to five success criteria (metric, threshold, measurement method, dataset, baseline) signed before the build?<sup class="cite"><a href="https://platform.claude.com/docs/en/test-and-evaluate/define-success">src</a></sup> <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Is there a kill criterion with a state and a date, agreed before results exist?<sup class="cite"><a href="https://knowledge.wharton.upenn.edu/article/its-not-you-its-your-goals-knowing-when-to-quit/">src</a></sup> <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Is there a held-out set, opened once, that mirrors the real mix and includes edge cases? <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Is one domain expert named as the single owner of quality?<sup class="cite"><a href="https://hamel.dev/blog/posts/evals-faq/">src</a></sup> <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></li>
+  <li>☐ Is the baseline cost per task measured on the people who do the task today, not estimated or self-reported?<sup class="cite"><a href="https://www.gov.uk/government/publications/the-magenta-book/guidance-on-the-impact-evaluation-of-ai-interventions-html">src</a></sup> <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+  <li>☐ Does the business case show cost per task (tokens, review, errors), monthly net saving, break-even and ROI over a stated period, each input marked measured, sourced or assumed? <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+  <li>☐ Will the PoV measure the inputs that move break-even: review minutes, agent error rate, and how much saved time is actually redeployed? <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+  <li>☐ After go-live, who tracks the KPIs tied to business outcomes and reports them to the sponsor?<sup class="cite"><a href="https://jobs.ashbyhq.com/mistral.ai/22fee4f2-f6c9-4516-a0cd-92d6aeb21a52">src</a></sup> <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+</ul>
+
+<h2><span class="num">02</span>Harness and tools</h2>
+<ul>
+  <li>☐ Can the team draw the harness: model, loop, session log, environment, notes file, compaction hook, stop condition? <a href="../lessons/0004-harness-context-engineering.html">L4</a></li>
+  <li>☐ Is there a context budget set below the model's maximum, with fixed slots, growth per step and an output reserve?<sup class="cite"><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">src</a></sup> <a href="../lessons/0004-harness-context-engineering.html">L4</a></li>
+  <li>☐ Does the design assume a bigger window is free? Performance degrades with input length on all 18 models Chroma tested.<sup class="cite"><a href="https://www.trychroma.com/research/context-rot">src</a></sup> <a href="../lessons/0004-harness-context-engineering.html">L4</a></li>
+  <li>☐ What is the long-task policy (tool result clearing, compaction, notes file, context reset), and which facts must survive in the notes file? <a href="../lessons/0004-harness-context-engineering.html">L4</a></li>
+  <li>☐ Is there a stop condition, such as a maximum number of iterations?<sup class="cite"><a href="https://www.anthropic.com/engineering/building-effective-agents">src</a></sup> <a href="../lessons/0001-agent-model-harness.html">L1</a></li>
+  <li>☐ Does the session log live outside the harness, so a run resumes after a crash?<sup class="cite"><a href="https://www.anthropic.com/engineering/managed-agents">src</a></sup> <a href="../lessons/0004-harness-context-engineering.html">L4</a></li>
+  <li>☐ Does each tool have one clear job, a namespaced name, a description written for a new hire, and typed, constrained parameters (poka-yoke)?<sup class="cite"><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">src</a></sup> <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Are tool responses readable and bounded by pagination, filtering or truncation? <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Are tool failures returned as actionable tool execution errors (MCP <code>isError: true</code>), not opaque codes?<sup class="cite"><a href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">src</a></sup> <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Is tool-call accuracy measured on realistic multi-step tasks, with tool errors, calls and tokens tracked? <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Does the sandbox isolate both the filesystem and the network, with credentials never inside it?<sup class="cite"><a href="https://www.anthropic.com/engineering/claude-code-sandboxing">src</a></sup> <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Does each subagent get an objective, an output format, tool guidance and clear task boundaries?<sup class="cite"><a href="https://www.anthropic.com/engineering/multi-agent-research-system">src</a></sup> <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+  <li>☐ Are MCP servers trusted, their tool annotations treated as untrusted otherwise, and can a human deny tool invocations?<sup class="cite"><a href="https://modelcontextprotocol.io/specification/2026-07-28">src</a></sup> <a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></li>
+</ul>
+
+<h2><span class="num">03</span>RAG</h2>
+<ul>
+  <li>☐ Is the corpus small enough to put in the prompt with caching instead of building RAG (under 200,000 tokens on Anthropic's 2024 setup)?<sup class="cite"><a href="https://www.anthropic.com/engineering/contextual-retrieval">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Is every failure split into retrieval (recall@k) or generation (faithfulness) before any knob is turned? <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Which of the seven failure points dominate the failing traces, by count?<sup class="cite"><a href="https://arxiv.org/abs/2401.05856">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Is chunk size stated with its unit, and are overlap, contextual chunk headers and metadata filters (company, year) decided?<sup class="cite"><a href="https://docs.mistral.ai/studio/search/search-toolkit/ingestion/splitters">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Is hybrid search (BM25 plus embeddings) or a reranker over a wider first stage used, with the added cost and latency per task stated?<sup class="cite"><a href="https://arxiv.org/abs/2104.08663">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Are tables extracted as Markdown or HTML, so columns survive?<sup class="cite"><a href="https://docs.mistral.ai/studio/document-processing/basic_ocr">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Does the system abstain when no chunk supports the answer? <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+  <li>☐ Are recall@k and faithfulness measured continuously in operation, not only at launch?<sup class="cite"><a href="https://arxiv.org/abs/2401.05856">src</a></sup> <a href="../lessons/0006-rag-in-production.html">L6</a></li>
+</ul>
+
+<h2><span class="num">04</span>Evals</h2>
+<ul>
+  <li>☐ Has someone read at least 100 traces, noted the first upstream failure of each, and grouped the notes into a counted failure taxonomy?<sup class="cite"><a href="https://hamel.dev/blog/posts/evals-faq/">src</a></sup> <a href="../lessons/0007-evals-error-analysis.html">L7</a></li>
+  <li>☐ Were obvious prompt and harness gaps fixed before evaluators were built for them? <a href="../lessons/0007-evals-error-analysis.html">L7</a></li>
+  <li>☐ Is a code-based check used wherever an objective rule identifies the failure, and a judge only where judgment is needed? <a href="../lessons/0008-evals-binary-judges.html">L8</a></li>
+  <li>☐ Is each judge binary and scoped to one failure mode? <a href="../lessons/0008-evals-binary-judges.html">L8</a></li>
+  <li>☐ Is each judge validated on expert labels split into train, dev and test, with TPR and TNR reported separately, not raw agreement?<sup class="cite"><a href="https://hamel.dev/blog/posts/llm-judge/">src</a></sup> <a href="../lessons/0008-evals-binary-judges.html">L8</a></li>
+  <li>☐ Are production pass rates corrected for judge error and shown with a confidence interval?<sup class="cite"><a href="https://github.com/ai-evals-course/judgy">src</a></sup> <a href="../lessons/0008-evals-binary-judges.html">L8</a></li>
+  <li>☐ Is there a regression suite (near 100% pass, blocks the merge) and a separate capability suite (starts low, tracked)?<sup class="cite"><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">src</a></sup> <a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></li>
+  <li>☐ How many trials per task, and is the gate on pass^k rather than one passing run? <a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></li>
+  <li>☐ Do graders score the outcome (the final state), with path checks only for policy, such as no write before confirmation? <a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></li>
+  <li>☐ Do multi-turn tasks use a simulated user, and does each trial start from a clean environment? <a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></li>
+  <li>☐ Are live traces sampled for online evals, and are confirmed failures copied into the CI set before trace retention ends (30 days in Mistral Studio)?<sup class="cite"><a href="https://docs.mistral.ai/studio/observability">src</a></sup> <a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></li>
+  <li>☐ Was the model chosen on results with disclosed harness, effort, runs and standard error, treating gaps under 3 points as unproven?<sup class="cite"><a href="https://www.anthropic.com/engineering/infrastructure-noise">src</a></sup> <a href="../lessons/0010-benchmarks-critical-reading.html">L10</a></li>
+  <li>☐ Is there a contamination caveat for each benchmark cited, and were the finalists tested on the customer's own documents?<sup class="cite"><a href="https://epoch.ai/benchmarks/swe-bench-verified/review">src</a></sup> <a href="../lessons/0010-benchmarks-critical-reading.html">L10</a></li>
+</ul>
+
+<h2><span class="num">05</span>Hallucination</h2>
+<ul>
+  <li>☐ Is each failure type mapped to a mitigation: missing content → abstain; misread figure → per-field citation and check; closed-book fact → ground or abstain; long list → verification or atomic-fact check; arithmetic → code? <a href="../lessons/0011-hallucination-management.html">L11</a></li>
+  <li>☐ Is the eval abstention-aware (correct +1, abstain 0, wrong −t/(1−t)), so guessing is not rewarded?<sup class="cite"><a href="https://arxiv.org/html/2509.04664">src</a></sup> <a href="../lessons/0011-hallucination-management.html">L11</a></li>
+  <li>☐ Is the confidence threshold set from the business cost of a wrong answer versus a review, and checked on labelled data? <a href="../lessons/0011-hallucination-management.html">L11</a></li>
+  <li>☐ Which confidence signal is thresholded? Models' stated confidence is overstated; consistency sampling tracks accuracy better.<sup class="cite"><a href="https://arxiv.org/abs/2411.04368">src</a></sup> <a href="../lessons/0011-hallucination-management.html">L11</a></li>
+  <li>☐ Are error rate and abstention rate both reported, and is the review cost of abstentions in the business case? <a href="../lessons/0011-hallucination-management.html">L11</a> <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+</ul>
+
+<h2><span class="num">06</span>Observability</h2>
+<ul>
+  <li>☐ Is every run a trace with <code>invoke_agent</code>, <code>chat</code> and <code>execute_tool</code> spans per the OpenTelemetry GenAI conventions, with the instrumentation version pinned (the spec is in Development)?<sup class="cite"><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/README.md">src</a></sup> <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Do spans carry model, token usage, finish reasons and <code>error.type</code>? <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Is content capture off by default, and turned on only where the customer's policy allows?<sup class="cite"><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md">src</a></sup> <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Is there an SLO and error budget, with burn-rate pages (14.4 over 1 hour and 5 minutes) and tickets for slower burns?<sup class="cite"><a href="https://sre.google/workbook/alerting-on-slos/">src</a></sup> <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Do symptoms page and causes ticket, and is every page actionable?<sup class="cite"><a href="https://sre.google/sre-book/monitoring-distributed-systems/">src</a></sup> <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Is latency alerted on a percentile of successful sessions, not the mean? <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+  <li>☐ Are cost per session and online quality (lower bound of the judge's pass rate) alerted? <a href="../lessons/0012-observability-monitoring.html">L12</a></li>
+</ul>
+
+<h2><span class="num">07</span>Governance</h2>
+<ul>
+  <li>☐ Is the system high-risk under the EU AI Act Annex III (for example, creditworthiness of natural persons, point 5(b)), and is any derogation assessment documented?<sup class="cite"><a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02024R1689-20260727">src</a></sup> <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Who is provider and who is deployer, and could a change of intended purpose turn the deployer into a provider (Art. 25)? <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Does each run record: run id and user, input hash, version bundle, trace, evidence per value, outputs and flags, human decision, eval link, incident link? <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Are logs kept at least six months (Art. 19, 26(6)) and provider documentation ten years (Art. 18)? <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Is the trail exported to the customer's store? Mistral Studio keeps traces 30 days, and ZDR does not cover Agents, Conversations or Observability traces.<sup class="cite"><a href="https://docs.mistral.ai/admin/monitor-comply/zero-data-retention">src</a></sup> <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Can the team name every affected run and report a serious incident within 15 days (Art. 73)? <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+  <li>☐ Which ISO/IEC 42001 controls does the trail serve (for example B.6.2.8 event logs, B.7.5 data provenance)?<sup class="cite"><a href="https://airc.nist.gov/docs/NIST_AI_RMF_to_ISO_IEC_42001_Crosswalk.pdf">src</a></sup> <a href="../lessons/0013-auditability-governance.html">L13</a></li>
+</ul>
+
+<h2><span class="num">08</span>Security and guardrails</h2>
+<ul>
+  <li>☐ Is each tool and data source mapped to a trifecta leg: untrusted content, private data, external communication?<sup class="cite"><a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/">src</a></sup> <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Does any session hold all three? If so, which leg is removed, and by which control?<sup class="cite"><a href="https://ai.meta.com/blog/practical-ai-agent-security/">src</a></sup> <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Are exfiltration channels closed: URL fetches, rendered images, links? <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Is there a threat model against the OWASP Agentic Top 10 (at least ASI01, ASI02, ASI03, ASI06, ASI09)?<sup class="cite"><a href="https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/">src</a></sup> <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Does the design rely on detecting injections? A filter that catches 95% is a failing grade. <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Is each tool and credential scoped to least privilege (one borrower, read-only)?<sup class="cite"><a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">src</a></sup> <a href="../lessons/0014-security-prompt-injection.html">L14</a></li>
+  <li>☐ Are guardrails inline, fast and deterministic, placed on input, output and tool calls, with every trigger logged?<sup class="cite"><a href="https://openai.github.io/openai-agents-python/guardrails/">src</a></sup> <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></li>
+  <li>☐ If Mistral moderation is used: it screens input only, returns <code>403</code> on trigger, and has a Jailbreaking category but no prompt-injection category.<sup class="cite"><a href="https://docs.mistral.ai/studio-api/safety-moderation">src</a></sup> <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></li>
+  <li>☐ Are approval gates only on actions that change records or leave the organisation, and is reviewer load computed against approval fatigue?<sup class="cite"><a href="https://www.anthropic.com/engineering/claude-code-sandboxing">src</a></sup> <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></li>
+  <li>☐ Does each approval show the evidence, allow edit and reject, get logged, and carry an idempotency key?<sup class="cite"><a href="https://openai.github.io/openai-agents-python/human_in_the_loop/">src</a></sup> <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></li>
+  <li>☐ Can the overseer override the output and stop the system (AI Act Art. 14(4))? <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></li>
+</ul>
+
+<h2><span class="num">09</span>Hosting and capacity</h2>
+<ul>
+  <li>☐ Were the five hosting questions asked in order: data location, third-party operation, network access, model availability, required features? <a href="../lessons/0016-hosting-topologies.html">L16</a></li>
+  <li>☐ If a regional endpoint: is the 1.1× price, the loss of Agents, Batch and Files, and a control plane that may sit elsewhere accepted?<sup class="cite"><a href="https://docs.mistral.ai/studio/regional-inference">src</a></sup> <a href="../lessons/0016-hosting-topologies.html">L16</a></li>
+  <li>☐ If self-hosting open weights: does the licence allow the use (Large 4 as Model-as-a-Service needs a separate commercial licence)?<sup class="cite"><a href="https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/LICENSE">src</a></sup> <a href="../lessons/0016-hosting-topologies.html">L16</a></li>
+  <li>☐ For an EU financial entity: does the contract name processing and storage locations, and is there a tested exit plan (DORA Art. 30(2)(b), 28(8))?<sup class="cite"><a href="https://eur-lex.europa.eu/eli/reg/2022/2554/oj">src</a></sup> <a href="../lessons/0016-hosting-topologies.html">L16</a></li>
+  <li>☐ Which inference engine, and why? vLLM is the model card's recommendation; TGI is in maintenance mode.<sup class="cite"><a href="https://huggingface.co/docs/text-generation-inference/index">src</a></sup> <a href="../lessons/0016-hosting-topologies.html">L16</a></li>
+  <li>☐ Is there a latency SLO (p90 TTFT and TPOT) and a request shape (tokens in, tokens out, peak requests per second)? <a href="../lessons/0017-capacity-planning-scaling.html">L17</a></li>
+  <li>☐ Is the KV-cache ceiling computed: maximum concurrent sequences per GPU after weights and overhead? <a href="../lessons/0017-capacity-planning-scaling.html">L17</a></li>
+  <li>☐ Is the GPU count sized from benchmarked goodput with headroom, and checked with Little's Law? <a href="../lessons/0017-capacity-planning-scaling.html">L17</a></li>
+  <li>☐ Were the levers weighed: prefix caching, chunked-prefill budget, disaggregation (which does not improve throughput and is experimental in vLLM)?<sup class="cite"><a href="https://docs.vllm.ai/en/stable/features/disagg_prefill.html">src</a></sup> <a href="../lessons/0017-capacity-planning-scaling.html">L17</a></li>
+  <li>☐ Are preemptions, KV-cache usage and waiting requests monitored?<sup class="cite"><a href="https://docs.vllm.ai/en/stable/usage/metrics.html">src</a></sup> <a href="../lessons/0017-capacity-planning-scaling.html">L17</a></li>
+</ul>
+
+<h2><span class="num">10</span>Cost</h2>
+<ul>
+  <li>☐ What share of cost per task is tokens? If review and errors dominate, token savings barely matter. <a href="../lessons/0018-cost-latency-engineering.html">L18</a> <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+  <li>☐ Is static content at the start of the prompt, and is the cache hit share read from <code>usage.prompt_tokens_details.cached_tokens</code>?<sup class="cite"><a href="https://docs.mistral.ai/studio/conversations/advanced/prompt-caching">src</a></sup> <a href="../lessons/0018-cost-latency-engineering.html">L18</a></li>
+  <li>☐ Is output capped with <code>max_tokens</code> and a terse output format? Output drives latency.<sup class="cite"><a href="https://developers.openai.com/api/docs/guides/latency-optimization">src</a></sup> <a href="../lessons/0018-cost-latency-engineering.html">L18</a></li>
+  <li>☐ If calls are routed to a smaller model: are savings stated net of failed calls and escalations, next to a pass rate? <a href="../lessons/0018-cost-latency-engineering.html">L18</a></li>
+  <li>☐ Is latency-insensitive work sent to batch (50% discount), and is priority tier (1.75×) justified where used?<sup class="cite"><a href="https://docs.mistral.ai/inference/priority-tier">src</a></sup> <a href="../lessons/0018-cost-latency-engineering.html">L18</a></li>
+</ul>
+
+<h2><span class="num">11</span>Customization</h2>
+<ul>
+  <li>☐ Before any customization: is there a success criterion, an eval, and a read of the failures? <a href="../lessons/0019-customization-decision-tree.html">L19</a></li>
+  <li>☐ Is the failure type named: missing knowledge (tool, long prompt, RAG), inconsistent behaviour (prompt, then fine-tune), or cost and latency (smaller model, then distill)?<sup class="cite"><a href="https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy">src</a></sup> <a href="../lessons/0019-customization-decision-tree.html">L19</a></li>
+  <li>☐ Is anyone proposing fine-tuning to add facts? RAG outperforms it, and new facts learned by fine-tuning increase hallucination.<sup class="cite"><a href="https://arxiv.org/abs/2405.05904">src</a></sup> <a href="../lessons/0019-customization-decision-tree.html">L19</a></li>
+  <li>☐ Was the same prompt tried on a smaller model first, and does any distillation break even against its build cost? <a href="../lessons/0019-customization-decision-tree.html">L19</a> <a href="../lessons/0003-roi-value-realization.html">L3</a></li>
+  <li>☐ If fine-tuning: with self-serve APIs deprecated or closing at Mistral and OpenAI, who hosts, evaluates and retrains the model?<sup class="cite"><a href="https://docs.mistral.ai/resources/deprecated/finetuning">src</a></sup> <a href="../lessons/0019-customization-decision-tree.html">L19</a></li>
+</ul>
+
+<h2><span class="num">12</span>LLMOps</h2>
+<ul>
+  <li>☐ Is the model pinned to a <code>major.minor</code> identifier, not an alias that can update silently?<sup class="cite"><a href="https://docs.mistral.ai/models/model-lifecycle">src</a></sup> <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+  <li>☐ Is the version bundle (model, prompts, tool schemas, index snapshot, harness config, judge) versioned together and recorded on every trace and record? <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+  <li>☐ Are deprecation and retirement dates tracked (6 months' notice for GA models; retired identifiers return <code>404</code>)? <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+  <li>☐ Does each release go to a canary compared with a simultaneous control, sized and timed to detect the regression, one canary at a time, on a handful of metrics including cost per task?<sup class="cite"><a href="https://sre.google/workbook/canarying-releases/">src</a></sup> <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+  <li>☐ Is rollback a configuration change that has been tested? <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+  <li>☐ Are postmortem triggers set in advance, and does each postmortem end with owned, prioritised actions, including a new regression task?<sup class="cite"><a href="https://sre.google/workbook/postmortem-culture/">src</a></sup> <a href="../lessons/0020-llmops-lifecycle.html">L20</a></li>
+</ul>
+
+<p class="ask">A question missing, or one you cannot answer from the lesson? Ask your teacher.</p>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness and context engineering</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 04 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Harness anatomy and context engineering</h1>
+<p class="subtitle">A 1M-token window is a ceiling, not a plan. The harness decides what the model sees at each step.</p>
+
+<div class="win"><strong>Today's win:</strong> you sort the parts of a long-running extraction <a href="../reference/glossary.html#agent">agent</a> into the boxes of its harness, then budget its context window for a 30-step task: fixed slots, growth per step, the step where it overflows, and the step count a clearing policy allows.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An agent reads a 250-page report in 30 steps on a model with a 1M-token window. Its history peaks near 200,000 tokens, so it fits. Why cut it anyway, and what can cutting it break?</span>
+  </summary>
+  <p>Hold your guess. Sections 02 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Five boxes, not one</h2>
+<p>The broad sense first. A <a href="../reference/glossary.html#harness">harness</a> is “every piece of code, configuration, and execution logic that isn't the model itself.”<sup class="cite"><a href="#ref-1">1</a></sup> That is the glossary sense, used in lesson 1.</p>
+<p>For design, a narrower split is more useful. Mistral's Managed Agents docs separate four components:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Component</th><th>Mistral's definition</th></tr></thead>
+  <tbody>
+    <tr><td><a href="../reference/glossary.html#model">Model</a></td><td>“Decides the next step: answer, or call a tool”</td></tr>
+    <tr><td>Harness</td><td>“Runs the agent loop: calls the model, runs the tools the model picks, and records each step”</td></tr>
+    <tr><td>Session</td><td>“The record of what happened: one entry per message, tool call and result.”</td></tr>
+    <tr><td>Environment</td><td>“The computer the agent works on: a sandbox where it runs shell commands and edits files.”</td></tr>
+  </tbody>
+</table>
+</div>
+<p>A <strong>session</strong> is the append-only log of a run's messages, <a href="../reference/glossary.html#tool">tool</a> calls and results, stored outside the context window and the harness. Anthropic's Managed Agents post agrees: the session is “a context object that lives outside Claude's context window”.<sup class="cite"><a href="#ref-3">3</a></sup> Three consequences:</p>
+<ul>
+  <li><strong>The transcript is not the <a href="../reference/glossary.html#context-window">context window</a>.</strong> The session keeps everything. The harness picks what the model sees.</li>
+  <li><strong>The harness can be stateless.</strong> “Because the session log sits outside the harness, nothing in the harness needs to survive a crash.”<sup class="cite"><a href="#ref-3">3</a></sup></li>
+  <li><strong>Credentials stay out of the <a href="../reference/glossary.html#sandbox">sandbox</a>.</strong> Tokens are “never reachable from the sandbox where Claude's generated code runs.”<sup class="cite"><a href="#ref-3">3</a></sup></li>
+</ul>
+<p>Long tasks need a fifth box: durable notes. “The filesystem is arguably the most foundational harness primitive”.<sup class="cite"><a href="#ref-1">1</a></sup> On Mistral, “Managed Agents and the Agents SDK are in public preview.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<h2><span class="num">02</span>Context is a budget</h2>
+<p>Anthropic's context engineering post: “Context, therefore, must be treated as a finite resource with diminishing marginal returns.” Models have an “attention budget”. As context grows, “the model's ability to accurately recall information from that context decreases”, since attention creates “n² pairwise relationships for n tokens.”<sup class="cite"><a href="#ref-4">4</a></sup> That drop is <strong>context rot</strong>: recall falls as input grows.</p>
+<p>Chroma tested 18 models, including GPT-4.1, Claude 4, Gemini 2.5 and Qwen3 (14 Jul 2025): “Across all experiments, model performance consistently degrades with increasing input length.” “Even a single distractor reduces performance relative to the baseline (needle only)”.<sup class="cite"><a href="#ref-5">5</a></sup> Chroma sells a retrieval database; its method is published. No Mistral model was tested.</p>
+<p><a href="../reference/glossary.html#context-engineering">Context engineering</a> follows one principle: “find the smallest set of high-signal tokens that maximize the likelihood of your desired outcome.”<sup class="cite"><a href="#ref-4">4</a></sup> This course's convention: the <strong>context budget</strong> is the number of tokens the harness allows in one call, set below the model's maximum window and split into fixed slots, history and an output reserve.</p>
+
+<h2><span class="num">03</span>What fills the budget</h2>
+<p>Context holds instructions, retrieved documents, “Any past state, tool calls, results, or other history”, and memory from related histories.<sup class="cite"><a href="#ref-6">6</a></sup> Slot by slot:</p>
+<ul>
+  <li><strong>System prompt.</strong> At “the right altitude”: “specific enough to guide behavior effectively, yet flexible enough”.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><strong>Tool definitions.</strong> Every tool definition is re-sent on every call. “Tool descriptions occupy more context window space, increasing response time and costs.” In Anthropic's own example (4 Nov 2025), presenting tools as code cut usage “from 150,000 tokens to 2,000 tokens—a time and cost saving of 98.7%.”<sup class="cite"><a href="#ref-7">7</a></sup> One vendor example, not a benchmark.</li>
+  <li><strong>Tool results.</strong> They pass through the model. Large outputs can go to the filesystem instead.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><strong>Documents.</strong> <strong>Just-in-time retrieval</strong> keeps identifiers (file paths, section ids, queries) in context and loads the data only when a step needs it.<sup class="cite"><a href="#ref-4">4</a></sup> It builds on <a href="../reference/glossary.html#rag">RAG</a>. A hybrid “might be better suited for contexts with less dynamic content, such as legal or finance work.”<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><strong>History.</strong> “Consider hiding errors and failed calls from context window once they are resolved.”<sup class="cite"><a href="#ref-6">6</a></sup></li>
+</ul>
+<p>Fixed slots form a stable prefix that a <a href="../reference/glossary.html#prefix-cache">prefix cache</a> can reuse (prerequisite: <a href="../../LLM101/01-kv-caching/">LLM101 · KV caching</a>).</p>
+
+<h2><span class="num">04</span>Long tasks</h2>
+<ul>
+  <li><strong>Tool result clearing</strong> replaces old raw tool results with short stubs; the raw data stays retrievable outside the window. “One of the safest lightest touch forms of <a href="../reference/glossary.html#compaction">compaction</a> is tool result clearing”.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><strong>Compaction</strong> summarises a history near the limit. It keeps “architectural decisions, unresolved bugs, and implementation details” while “discarding redundant tool outputs or messages”.<sup class="cite"><a href="#ref-4">4</a></sup> It is lossy: it keeps what the summariser judged important.</li>
+  <li>A <strong>notes file</strong> is a structured file the agent writes outside the window and the harness re-injects each call.<sup class="cite"><a href="#ref-4">4</a></sup> Prefer JSON: “the model is less likely to inappropriately change or overwrite JSON files compared to Markdown files.”<sup class="cite"><a href="#ref-9">9</a></sup></li>
+  <li>A <strong>context reset</strong> means “clearing the context window entirely and starting a fresh agent”. It works only if “the handoff artifact” carries “enough state”.<sup class="cite"><a href="#ref-8">8</a></sup></li>
+  <li>A <a href="../reference/glossary.html#subagent">subagent</a> “returns only a condensed, distilled summary of its work (often 1,000-2,000 tokens).”<sup class="cite"><a href="#ref-4">4</a></sup></li>
+</ul>
+<p>Across sessions, “compaction isn't sufficient” alone,<sup class="cite"><a href="#ref-9">9</a></sup> and each harness component encodes an assumption about the model, so re-test the harness on every new model.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+
+<h2><span class="num">05</span>Worked example: budget a 30-step task</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Only two numbers are sourced: Mistral Large 4's “1M” context length and its $0.7 per million input tokens, list price read 2026-11-12; prices change.<sup class="cite"><a href="#ref-10">10</a></sup> Every other number, including the 64,000-token budget, is illustrative. The budget is a design choice, not a model limit.</p>
+</div>
+<p>An agent extracts 12 KPIs from a 250-page annual report. Each step reads one section with <code>read_section</code> (6,000 tokens) and writes a tool call and reasoning (300 tokens). 30 tool calls, then one final call.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Slot</th><th>Tokens</th><th>Changes per step?</th></tr></thead>
+  <tbody>
+    <tr><td>System prompt</td><td>2,000</td><td>no</td></tr>
+    <tr><td>Tool definitions (6 tools)</td><td>3,000</td><td>no</td></tr>
+    <tr><td>Task and output schema</td><td>1,000</td><td>no</td></tr>
+    <tr><td>Notes file (<code>notes.json</code>, capped)</td><td>1,500</td><td>rewritten, capped</td></tr>
+    <tr><td>Output reserve</td><td>4,000</td><td>no</td></tr>
+    <tr><td><strong>Fixed total</strong></td><td><strong>11,500</strong></td><td></td></tr>
+    <tr><td>History per step, raw</td><td>6,300</td><td>grows</td></tr>
+    <tr><td>History per step, cleared (150-token stub + 300)</td><td>450</td><td>grows slowly</td></tr>
+    <tr><td><strong>Working budget</strong></td><td><strong>64,000</strong></td><td></td></tr>
+  </tbody>
+</table>
+</div>
+<ol>
+  <li><strong>Raw history.</strong> Peak 11,500 + 30 × 6,300 = 200,500 tokens. floor(52,500 ÷ 6,300) = 8 steps fit, so <strong>step 9 overflows</strong>. The 1M window still holds it (20%), but recall degrades with length and every token is re-sent. Cumulative input over 31 calls: 31 × 7,500 + 6,300 × (0 + 1 + … + 30) = <strong>3,162,000 tokens, $2.21</strong>.</li>
+  <li><strong>Clearing, keep the last 3 raw results.</strong> Older results become stubs: section id plus extracted figures. Peak 11,500 + 3 × 6,300 + 27 × 450 = <strong>42,550 tokens</strong>, 66% of budget. Steps allowed: 3 + floor(33,600 ÷ 450) = <strong>77</strong>. Cumulative input <strong>950,700 tokens, $0.67</strong>: 3.3x less.</li>
+  <li><strong>What clearing cannot fix.</strong> Step 2 says amounts are in EUR thousands; step 31 needs it. If the stub drops it, the monetary KPIs are off by 1,000x. Write it to <code>notes.json</code>.</li>
+</ol>
+
+<h2><span class="num">06</span>Practice</h2>
+<p><strong>A. Diagram the harness.</strong> Put each part of the extraction agent in its box.</p>
+<div id="practice"></div>
+<p><strong>B. Budget a window.</strong> Illustrative inputs: system 1,500; tools 2,500; task 1,000; notes 1,000; reserve 4,000; budget 48,000; 20 steps; result 5,000; output 200; stub 100; keep 2. By hand: fixed total, overflow step, peak with clearing, maximum steps with clearing. Then check with the calculator (defaults reproduce section 05; enter 5,000 in “System prompt + tools + task”).</p>
+<div id="calc"></div>
+<details class="recall">
+  <summary>Answer key <span class="prompt">Work it by hand first.</span></summary>
+  <ul>
+    <li><strong>Fixed total.</strong> 1,500 + 2,500 + 1,000 + 1,000 + 4,000 = 10,000.</li>
+    <li><strong>Overflow.</strong> Raw step 5,000 + 200 = 5,200. floor(38,000 ÷ 5,200) = 7 steps fit, so step 8 overflows.</li>
+    <li><strong>Peak with clearing.</strong> 10,000 + 2 × 5,200 + 18 × 300 = 25,800, 54% of budget.</li>
+    <li><strong>Maximum steps.</strong> 2 + floor((48,000 − 10,000 − 10,400) ÷ 300) = 2 + 92 = 94.</li>
+  </ul>
+  <p>Clearing turns an overflow at step 8 into room for 94 steps. It does not protect a fact that only one old result held. That is the notes file's job.</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/04-context-budget &amp;&amp; uv run lab.py</code>. <a href="../labs/04-context-budget/">Lab folder</a>. Shrink <code>--budget</code>, then add <code>--compaction on</code> and <code>--notes on</code>; watch which facts leave the window and how many of the 12 KPIs stay correct. All token counts are simulated fixture values.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>The model is only one part of the system: the software around it decides what the model sees at each step and what is saved outside it. A bigger memory does not make the system more accurate on long documents, so we budget what goes in, which also cut the input token cost by about three times in our illustrative example. Every run is logged outside the model, so it can resume after a failure and be audited afterwards.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Mistral Large 4 has a 1M-token context window. A bank wants an agent to review a 400-page credit agreement plus five amendments. Why not put everything in the window? Walk me through your context design.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>It fits; fitting is not the criterion.</strong> Context is a finite resource with diminishing returns.<sup class="cite"><a href="#ref-4">4</a></sup> Recall degrades as input grows, measured across 18 models, and one distractor already hurts.<sup class="cite"><a href="#ref-5">5</a></sup> Amendments are near-duplicate text: distractors by construction.</li>
+      <li><strong>Cost.</strong> An agent re-sends its context each call. In the worked example raw history costs 3.3x the input tokens of a cleared one (illustrative numbers). At $0.7 per million input tokens on Large 4 (read 2026-11-12)<sup class="cite"><a href="#ref-10">10</a></sup> that compounds over thousands of agreements.</li>
+      <li><strong>Slot by slot.</strong> A short system prompt at the right altitude. A small, non-overlapping tool set.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-7">7</a></sup> Just-in-time retrieval by section id instead of preloading the document; for legal and finance, a hybrid of upfront and on-demand context.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+      <li><strong>History.</strong> Clear old raw tool results to stubs. Compact near the budget.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+      <li><strong>Facts that must survive.</strong> Defined terms, amendment overrides, units. They go to a structured notes file outside the window, in JSON so the model is less likely to overwrite it.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-9">9</a></sup> Compaction alone is lossy.<sup class="cite"><a href="#ref-8">8</a>, <a href="#ref-9">9</a></sup></li>
+      <li><strong>Parallel reading.</strong> One subagent per amendment, each returning a 1,000 to 2,000-token summary,<sup class="cite"><a href="#ref-4">4</a></sup> if the amendments can be read independently.</li>
+      <li><strong>Durability and audit.</strong> The session is an append-only log outside the window and the harness, so the run resumes after a crash and the bank can replay what the model saw. Credentials stay out of the sandbox.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+      <li><strong>Revisit.</strong> Each component encodes an assumption about the model. Re-test on each new model version and remove what is no longer needed.<sup class="cite"><a href="#ref-8">8</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">“Effective context engineering for AI agents”</a>, Rajasekaran, Dixon, Ryan and Hadfield, Anthropic, 29 Sep 2025</span>
+  <span class="why">One read covers every slot of the budget and every long-task technique above. It does not draw the session, harness and sandbox split; pair it with Mistral's Managed Agents introduction. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Try: which ARES facts belong in a notes file? That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Vivek Trivedy, LangChain, <a href="https://www.langchain.com/blog/the-anatomy-of-an-agent-harness">“The Anatomy of an Agent Harness”</a>, 10 Mar 2026. Sections on the harness definition, filesystems, memory and context rot (tool output offloading, paraphrased).</li>
+    <li id="ref-2">Mistral AI, <a href="https://docs.mistral.ai/studio/agents/introduction">“Managed Agents” introduction</a>, Mistral Docs, undated, read 2026-11-12. “Core concepts” table; preview notice.</li>
+    <li id="ref-3">Lance Martin, Gabe Cemaj and Michael Cohen, Anthropic, <a href="https://www.anthropic.com/engineering/managed-agents">“Scaling Managed Agents: Decoupling the brain from the hands”</a>, 8 Apr 2026. Session, harness recovery and credentials passages (recovery step paraphrased).</li>
+    <li id="ref-4">Prithvi Rajasekaran, Ethan Dixon, Carly Ryan and Jeremy Hadfield, Anthropic, <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">“Effective context engineering for AI agents”</a>, 29 Sep 2025. Section on why context engineering is important;“The anatomy of effective context”; “Context retrieval and agentic search”; “Compaction”; “Structured note-taking”; “Sub-agent architectures”; Conclusion.</li>
+    <li id="ref-5">Kelly Hong, Anton Troynikov and Jeff Huber, Chroma, <a href="https://www.trychroma.com/research/context-rot">“Context Rot: How Increasing Input Tokens Impacts LLM Performance”</a>, 14 Jul 2025. Introduction; “Impact of Distractors”. Chroma sells a retrieval database.</li>
+    <li id="ref-6">Dex, HumanLayer, <a href="https://github.com/humanlayer/12-factor-agents/blob/main/content/factor-03-own-your-context-window.md">“12-Factor Agents”, factor 3 “Own your context window”</a>, GitHub, no date on the page (repository last commit 21 Sep 2025). “Information Density” and error-handling parts.</li>
+    <li id="ref-7">Adam Jones and Conor Kelly, Anthropic, <a href="https://www.anthropic.com/engineering/code-execution-with-mcp">“Code execution with MCP: Building more efficient agents”</a>, 4 Nov 2025. “Tool definitions overload the context window”; section on intermediate tool results. Vendor example.</li>
+    <li id="ref-8">Prithvi Rajasekaran, Anthropic Labs, <a href="https://www.anthropic.com/engineering/harness-design-long-running-apps">“Harness design for long-running application development”</a>, 24 Mar 2026.</li>
+    <li id="ref-9">Justin Young, Anthropic, <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">“Effective harnesses for long-running agents”</a>, 26 Nov 2025. Problem statement; initializer and feature-list passages.</li>
+    <li id="ref-10">Mistral AI, <a href="https://docs.mistral.ai/models/mistral-large-4-0">“Mistral Large 4” model page</a>, Mistral Docs, release date shown 5 Nov 2026, status GA, read 2026-11-12. Context length and pricing block. Prices shown with “$”; the page has a USD/EUR toggle, so confirm the currency by eye. Prices change.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0003-roi-value-realization.html">← Previous: ROI and value realization</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0005-tools-mcp-sandboxes-subagents.html">Next: tools, MCP, sandboxes, subagents →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+/* Context budget formulas of section 05. All inputs illustrative except the input price. */
+function budgetCase(v) {
+  var stat = v.fixed_in + v.notes + v.reserve;
+  var baseIn = v.fixed_in + v.notes;
+  var perRaw = v.result + v.out;
+  var perStub = v.stub + v.out;
+  var n = Math.max(0, Math.floor(v.steps));
+  var k = Math.min(Math.max(0, Math.floor(v.keep)), n);
+  var peakRaw = stat + n * perRaw;
+  var overflow = perRaw > 0 ? Math.floor((v.budget - stat) / perRaw) + 1 : Infinity;
+  var peakClear = stat + k * perRaw + (n - k) * perStub;
+  var kMax = Math.max(0, Math.floor(v.keep));
+  var room = v.budget - stat - kMax * perRaw;
+  var maxSteps = room < 0 ? 0 : (perStub > 0 ? kMax + Math.floor(room / perStub) : Infinity);
+  var cumRaw = 0, cumClear = 0;
+  for (var j = 0; j <= n; j++) {
+    cumRaw += baseIn + j * perRaw;
+    cumClear += baseIn + Math.min(j, k) * perRaw + Math.max(j - k, 0) * perStub;
+  }
+  return {
+    stat: stat, peakRaw: peakRaw, overflow: overflow, n: n,
+    peakClear: peakClear, maxSteps: maxSteps,
+    cumRaw: cumRaw, cumClear: cumClear,
+    costRaw: cumRaw / 1e6 * v.p_in, costClear: cumClear / 1e6 * v.p_in
+  };
+}
+function same(x) { return x; }
+function pct(x) { return isFinite(x) ? Calc.fmt.percent(0)(x) : "n/a"; }
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0004-classify",
+  categories: [
+    { key: "model", label: "Model" },
+    { key: "harness", label: "Harness (loop and hooks)" },
+    { key: "window", label: "Context window (this call)" },
+    { key: "session", label: "Session (outside the window)" },
+    { key: "env", label: "Environment / sandbox" },
+    { key: "notes", label: "Durable notes (outside the window)" }
+  ],
+  items: [
+    { text: "Picks <code>read_section(\"note 14\")</code> as the next action.",
+      answer: "model",
+      explain: "The model decides the next step: answer, or call a tool. <a href=\"#ref-2\">[2]</a>" },
+    { text: "Replaces tool results older than the last 3 with 150-token stubs.",
+      answer: "harness",
+      explain: "Tool result clearing is a hook the harness applies before each call. <a href=\"#ref-1\">[1]</a> <a href=\"#ref-4\">[4]</a>" },
+    { text: "Append-only log of every message, tool call and result in the run.",
+      answer: "session",
+      explain: "The session is the append-only record, kept outside the context window. <a href=\"#ref-2\">[2]</a> <a href=\"#ref-3\">[3]</a>" },
+    { text: "<code>notes.json</code> holding units, restatements and the KPI table so far.",
+      answer: "notes",
+      explain: "Notes persist outside the window and the harness re-injects them each call. <a href=\"#ref-4\">[4]</a> <a href=\"#ref-1\">[1]</a>" },
+    { text: "Where the PDF is parsed and <code>calculator</code> code runs.",
+      answer: "env",
+      explain: "Code and file work run in the sandbox. <a href=\"#ref-2\">[2]</a> <a href=\"#ref-3\">[3]</a>" },
+    { text: "System prompt, tool definitions, task, notes and recent history for step 17.",
+      answer: "window",
+      explain: "What the model sees in one call, assembled by the harness. <a href=\"#ref-6\">[6]</a>" },
+    { text: "Stops the run at <code>max_steps</code> or on a final answer.",
+      answer: "harness",
+      explain: "Stop conditions are harness logic (lesson 1). The harness runs the loop. <a href=\"#ref-2\">[2]</a>" },
+    { text: "Restarts after a crash from the last logged event.",
+      answer: "harness",
+      explain: "A stateless harness resumes from the session, which sits outside it. <a href=\"#ref-3\">[3]</a>" }
+  ]
+});
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "budget", label: "Working context budget", value: 64000, min: 0, step: 1000, unit: "tokens · illustrative" },
+    { key: "fixed_in", label: "System prompt + tools + task", value: 6000, min: 0, step: 100, unit: "tokens · illustrative" },
+    { key: "notes", label: "Notes file (capped)", value: 1500, min: 0, step: 100, unit: "tokens · illustrative" },
+    { key: "reserve", label: "Output reserve", value: 4000, min: 0, step: 100, unit: "tokens · illustrative" },
+    { key: "steps", label: "Tool calls in the task", value: 30, min: 0, step: 1, unit: "steps · illustrative" },
+    { key: "result", label: "Tokens per tool result", value: 6000, min: 0, step: 100, unit: "tokens · illustrative" },
+    { key: "out", label: "Model output per step", value: 300, min: 0, step: 50, unit: "tokens · illustrative" },
+    { key: "keep", label: "Raw results kept (clearing)", value: 3, min: 0, step: 1, unit: "results · illustrative" },
+    { key: "stub", label: "Stub size of a cleared result", value: 150, min: 0, step: 10, unit: "tokens · illustrative" },
+    { key: "p_in", label: "Input price", value: 0.7, min: 0, step: 0.05, unit: "USD/M tokens · Mistral Large 4 list price, read 2026-11-12" }
+  ],
+  outputs: [
+    { label: "Fixed total",
+      compute: function (v) { return budgetCase(v).stat; },
+      format: Calc.fmt.unit("tokens") },
+    { label: "Raw history: peak context",
+      compute: function (v) { return budgetCase(v).peakRaw; },
+      format: Calc.fmt.unit("tokens"),
+      state: function (x, v) { return x > v.budget ? "bad" : "good"; } },
+    { label: "Raw history: peak as share of budget",
+      compute: function (v) { return v.budget > 0 ? budgetCase(v).peakRaw / v.budget : NaN; },
+      format: pct },
+    { label: "Raw history: first step over budget",
+      compute: function (v) { var c = budgetCase(v); return c.overflow > c.n ? "none" : "step " + Math.max(1, c.overflow); },
+      format: same,
+      state: function (x) { return x === "none" ? "good" : "bad"; } },
+    { label: "Raw peak as share of a 1M window (Mistral Large 4)",
+      compute: function (v) { return budgetCase(v).peakRaw / 1e6; },
+      format: Calc.fmt.percent(0) },
+    { label: "With clearing: peak context",
+      compute: function (v) { return budgetCase(v).peakClear; },
+      format: Calc.fmt.unit("tokens"),
+      state: function (x, v) { return x > v.budget ? "bad" : "good"; } },
+    { label: "With clearing: peak as share of budget",
+      compute: function (v) { return v.budget > 0 ? budgetCase(v).peakClear / v.budget : NaN; },
+      format: pct },
+    { label: "With clearing: verdict",
+      compute: function (v) {
+        if (v.stub > v.result) return "Stub is larger than the raw result: clearing adds tokens";
+        return budgetCase(v).peakClear > v.budget
+          ? "Over budget even with clearing: lower keep, shrink results, or split into subagents"
+          : "Fits the budget";
+      },
+      format: same,
+      state: function (x) { return x === "Fits the budget" ? "good" : "bad"; } },
+    { label: "With clearing: maximum steps in budget",
+      compute: function (v) { return budgetCase(v).maxSteps; },
+      format: Calc.fmt.number(0) },
+    { label: "Cumulative input tokens: raw",
+      compute: function (v) { return budgetCase(v).cumRaw; },
+      format: Calc.fmt.unit("tokens") },
+    { label: "Cumulative input tokens: with clearing",
+      compute: function (v) { return budgetCase(v).cumClear; },
+      format: Calc.fmt.unit("tokens") },
+    { label: "Input cost per task: raw",
+      compute: function (v) { return budgetCase(v).costRaw; },
+      format: Calc.fmt.money("USD") },
+    { label: "Input cost per task: with clearing",
+      compute: function (v) { return budgetCase(v).costClear; },
+      format: Calc.fmt.money("USD") }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0004",
+  questions: [
+    { q: "In Anthropic's Managed Agents design, where does the session live?",
+      options: [
+        "Inside the context window",
+        "Outside the context window",
+        "Inside the harness's memory",
+        "Inside the model weights"
+      ],
+      answer: 1,
+      explain: "The session is “a context object that lives outside Claude's context window”. The harness selects slices of it for each call, and it also sits outside the harness, so a crashed harness can be replaced. <a href=\"#ref-3\">[3]</a>" },
+    { q: "Fixed slots take 11,500 tokens. Raw history grows by 6,300 tokens per step. The budget is 64,000. At which step does raw history first overflow?",
+      options: ["Step 5", "Step 8", "Step 9", "Step 30"],
+      answer: 2,
+      explain: "64,000 &minus; 11,500 = 52,500. floor(52,500 &divide; 6,300) = 8 steps fit, so step 9 overflows. The 1M window would still hold it; the budget is a design choice." },
+    { q: "Which technique does Anthropic call one of the safest, lightest forms of compaction?",
+      options: [
+        "Clearing old raw tool results",
+        "Dropping the system prompt early",
+        "Hiding tool definitions after use",
+        "Resetting the window every step"
+      ],
+      answer: 0,
+      explain: "Once a tool result sits deep in the history, the agent rarely needs the raw text again. A stub keeps the extracted figures; the raw data stays retrievable. <a href=\"#ref-4\">[4]</a>" },
+    { q: "The fact “amounts in EUR thousands” is read at step 2 and needed at step 31. What protects it best?",
+      options: [
+        "Raise the budget so it stays",
+        "Let the summary carry it forward",
+        "Repeat it in every model output",
+        "Persist it in the notes file"
+      ],
+      answer: 3,
+      explain: "Compaction keeps what the summariser judged important, and clearing can drop it with the old result. A notes file sits outside the window and is re-injected each call. <a href=\"#ref-4\">[4]</a> <a href=\"#ref-9\">[9]</a>" },
+    { q: "Lesson 1. In an agent, who decides which tool to call next?",
+      options: ["The developer's code", "The tool server", "The model itself", "The human reviewer"],
+      answer: 2,
+      explain: "An agent is a model plus a harness in which the model decides the next step. In a workflow the code decides." },
+    { q: "Lesson 3. Which line items make up cost per task?",
+      options: [
+        "Prompts, outputs, caching, discounts",
+        "Licences, salaries, hosting, depreciation",
+        "Tokens, licences, salaries, overheads",
+        "Tokens, infrastructure, review, errors"
+      ],
+      answer: 3,
+      explain: "Cost per task is everything spent to complete one task with the agent: tokens, infrastructure, human review and error handling. Token savings from context engineering are one line of it." }
+  ]
+});
+</script>
+</body>
+</html>

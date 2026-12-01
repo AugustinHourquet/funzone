@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline Parallelism Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Pipeline Parallelism · Reference</p>
+<h1>Pipeline parallelism cheat sheet</h1>
+<p class="subtitle">Both lessons on one page.</p>
+
+<section class="card">
+  <h2>Definition</h2>
+  <p>Split the model <em>by layers</em> into <var>p</var> stages on <var>p</var> devices. Activations flow forward stage to stage, gradients flow back. Split each mini-batch into <var>m</var> micro-batches and stream them through.</p>
+  <p class="from">Lesson <a href="../lessons/0001-split-the-model-pipeline-it.html">01</a> · source: <a href="https://arxiv.org/abs/1811.06965">GPipe</a></p>
+</section>
+
+<section class="card">
+  <h2>Bubble formulas</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Case</th><th>Idle share of total time</th><th>Relative to ideal time</th></tr>
+    <tr><td>Naive (<var>m</var> = 1)</td><td>(<var>p</var>−1)/<var>p</var></td><td><var>p</var>−1</td></tr>
+    <tr><td>GPipe or 1F1B</td><td>(<var>p</var>−1)/(<var>m</var>+<var>p</var>−1)</td><td>(<var>p</var>−1)/<var>m</var></td></tr>
+    <tr><td>Interleaved, <var>v</var> chunks</td><td>—</td><td>(<var>p</var>−1)/(<var>v·m</var>)</td></tr>
+  </table>
+  </div>
+  <p>Schedule length (1 slot per F or B): 2(<var>m</var>+<var>p</var>−1). Busy per device: 2<var>m</var>. Rule of thumb: bubble negligible once <var>m</var> ≥ 4<var>p</var> (GPipe). Example: <var>p</var>=4, <var>m</var>=12 → 3/15 = 20%.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1811.06965">GPipe</a>, <a href="https://arxiv.org/abs/2104.04473">Megatron-LM</a></p>
+</section>
+
+<section class="card">
+  <h2>Schedules compared</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>GPipe (AFAB)</th><th>1F1B</th><th>Interleaved 1F1B</th></tr>
+    <tr><td>Bubble</td><td>(<var>p</var>−1)/(<var>m</var>+<var>p</var>−1)</td><td>same</td><td>÷ <var>v</var></td></tr>
+    <tr><td>Activations in flight</td><td><var>m</var></td><td>≤ <var>p</var> (stage <var>s</var>: min(<var>p</var>−<var>s</var>, <var>m</var>))</td><td>≈ 1F1B</td></tr>
+    <tr><td>Pipeline communication</td><td>1×</td><td>1×</td><td><var>v</var>×</td></tr>
+    <tr><td>Catch</td><td>memory ∝ <var>m</var></td><td>complex per-device schedule</td><td><var>m</var> multiple of <var>p</var></td></tr>
+  </table>
+  </div>
+  <p>Zero bubble: split backward into input-gradient (B) and weight-gradient (W); W fills gaps. Up to 23% over 1F1B at similar memory (Qi et al.). DualPipe (DeepSeek-V3) extends it.</p>
+  <p class="from">Lesson <a href="../lessons/0002-one-forward-one-backward.html">02</a> · sources: <a href="https://arxiv.org/abs/2104.04473">Megatron-LM</a>, <a href="https://arxiv.org/abs/2401.10241">Zero Bubble</a>, <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale Playbook</a></p>
+</section>
+
+<section class="card">
+  <h2>Communication: PP vs TP</h2>
+  <p>PP: <var>b·s·h</var> per micro-batch per stage boundary, point to point.<br>
+  TP (degree <var>t</var>): 8<var>bsh</var>(<var>t</var>−1)/<var>t</var> per layer per device, all-reduce.</p>
+  <p>Example: 10 layers per stage, <var>t</var>=8 → 70 <var>bsh</var> (TP) vs 1 <var>bsh</var> (PP).</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2104.04473">Megatron-LM</a> §3.2</p>
+</section>
+
+<section class="card">
+  <h2>3D parallelism layout</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Dim</th><th>Where</th><th>Why</th></tr>
+    <tr><td>TP</td><td>inside a node, degree ≤ GPUs per node</td><td>all-reduce each layer needs NVLink</td></tr>
+    <tr><td>PP</td><td>across nodes</td><td>light point-to-point traffic</td></tr>
+    <tr><td>DP</td><td>outermost</td><td>scales to more GPUs once <var>t·p</var> fits the model</td></tr>
+  </table>
+  </div>
+  <p>GPUs: <var>n</var> = <var>p·t·d</var>. Megatron-LM headline: 1T parameters, 3072 GPUs, 502 petaFLOP/s, 52% of peak per GPU.</p>
+</section>
+
+<section class="card">
+  <h2>Exercises</h2>
+<pre>uv run python learnzone/LLM101/16-pipeline-parallel/exercises/l0001_gpipe_schedule.py
+uv run python learnzone/LLM101/16-pipeline-parallel/exercises/l0002_one_f_one_b.py</pre>
+  <p>Grid encoding: 0 idle, +(i+1) forward of micro-batch <var>i</var>, −(i+1) backward.</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Pipeline parallelism cuts the model by layers across devices. A single batch leaves devices idle, a bubble of (p−1)/p, so we split into m micro-batches, making it (p−1)/(m+p−1). 1F1B keeps that bubble but caps in-flight activations at p instead of m. Interleaving divides the bubble by v at v times the communication. PP is cheap point-to-point traffic, so it goes across nodes, TP stays inside a node, and DP wraps around both.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

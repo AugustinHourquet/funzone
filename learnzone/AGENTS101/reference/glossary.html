@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGENTS101 Glossary</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Reference · <a href="deployment-design-review-checklist.html">review checklist</a> · <a href="interview-cheat-sheet.html">cheat sheet</a></p>
+<h1>Glossary</h1>
+<p class="subtitle">The fixed vocabulary of this course. Every lesson uses these words, and only these words, for these ideas.</p>
+
+<div class="callout">
+  <span class="label">Status</span>
+  <p>Seeded on 2026-11-12, then extended on 2026-11-13 with the terms lessons 4 to 20 introduce. Entries marked “Course term” are this course's convention, not a sourced definition. Definitions are tightened as you complete each lesson. If a lesson and this page disagree, tell your teacher.</p>
+</div>
+
+<h2><span class="num">01</span>Agents and harnesses</h2>
+<dl>
+  <dt id="model"><strong>Model</strong></dt>
+  <dd>The LLM itself: text in, text or a tool call out. It holds no state between calls. <em>Avoid:</em> the AI, the brain.</dd>
+
+  <dt id="harness"><strong>Harness</strong></dt>
+  <dd>Everything around the model that turns it into a working system: the loop, the context it is given, its tools, its persistence and its stop conditions. <em>Avoid:</em> scaffold, wrapper, framework.</dd>
+
+  <dt id="agent"><strong>Agent</strong></dt>
+  <dd>A model plus a harness in which the model decides the next step: which tool to call, and when to stop. <em>Avoid:</em> bot, assistant, agentic system.</dd>
+
+  <dt id="workflow"><strong>Workflow</strong></dt>
+  <dd>A system where model calls and tools follow a path fixed in code. The developer decides the steps, not the model. <em>Avoid:</em> chain, pipeline (keep “pipeline” for data pipelines such as ARES).</dd>
+
+  <dt id="script"><strong>Script</strong></dt>
+  <dd>Deterministic code with no model call. The baseline every use case must beat before a model is justified.</dd>
+
+  <dt id="multi-agent"><strong>Multi-agent system</strong></dt>
+  <dd>Several agents, each with its own context window, coordinated by an orchestrator or by handoffs. <em>Avoid:</em> swarm, crew.</dd>
+
+  <dt id="subagent"><strong>Subagent</strong></dt>
+  <dd>An agent started by another agent to do one bounded job in a fresh context window and return a short result.</dd>
+
+  <dt id="tool"><strong>Tool</strong></dt>
+  <dd>A function the model can ask the harness to run, described by a name, a description and a parameter schema. <em>Avoid:</em> function, plugin, skill.</dd>
+
+  <dt id="mcp"><strong>MCP (Model Context Protocol)</strong></dt>
+  <dd>An open protocol that lets a harness connect to external servers exposing tools and data in a standard way.</dd>
+
+  <dt id="sandbox"><strong>Sandbox</strong></dt>
+  <dd>An isolated environment where the agent's code and commands run, limiting what they can read, write and reach.</dd>
+
+  <dt id="context-window"><strong>Context window</strong></dt>
+  <dd>The tokens the model sees in one call: system prompt, tool definitions, history, tool results. Its maximum size is fixed per model.</dd>
+
+  <dt id="context-engineering"><strong>Context engineering</strong></dt>
+  <dd>Deciding which tokens enter the context window at each step, and which are left out, summarised or stored elsewhere. <em>Avoid:</em> prompt engineering (that is the narrower act of wording instructions).</dd>
+
+  <dt id="compaction"><strong>Compaction</strong></dt>
+  <dd>Replacing older history in the context window with a shorter summary so a long task can continue.</dd>
+
+  <dt id="hitl"><strong>Human-in-the-loop (HITL)</strong></dt>
+  <dd>A point where the harness pauses and a person must approve, edit or reject before the agent continues.</dd>
+
+  <dt id="guardrail"><strong>Guardrail</strong></dt>
+  <dd>A check that runs outside the model, on its input or output, and can block, rewrite or escalate.</dd>
+
+  <!-- added 2026-11-13 from lessons 4-20 -->
+  <dt id="context-budget"><strong>Context budget</strong></dt>
+  <dd>The number of tokens the harness allows in one call, set below the model's maximum window and split into fixed slots, history and an output reserve. Course term. <em>Avoid:</em> token limit (that is the model's maximum).</dd>
+
+  <dt id="context-rot"><strong>Context rot</strong></dt>
+  <dd>The drop in a model's ability to recall information from its context as the input grows. <em>Avoid:</em> lost in the middle (a narrower, position-specific effect).</dd>
+
+  <dt id="session"><strong>Session</strong></dt>
+  <dd>The append-only log of a run's messages, tool calls and results, stored outside the context window and the harness so a run can resume after a crash. <em>Avoid:</em> conversation, memory.</dd>
+
+  <dt id="tool-result-clearing"><strong>Tool result clearing</strong></dt>
+  <dd>Replacing old raw tool results in the history with short stubs, while the raw data stays retrievable outside the context window.</dd>
+
+  <dt id="notes-file"><strong>Notes file</strong></dt>
+  <dd>A structured file the agent writes outside the context window and the harness re-injects at each call, for facts that must survive compaction. <em>Avoid:</em> scratchpad, memory.</dd>
+
+  <dt id="context-reset"><strong>Context reset</strong></dt>
+  <dd>Clearing the context window entirely and starting a fresh agent from a handoff artifact that carries the state. <em>Avoid:</em> restart.</dd>
+
+  <dt id="just-in-time-retrieval"><strong>Just-in-time retrieval</strong></dt>
+  <dd>Keeping lightweight identifiers (file paths, section ids, stored queries) in context and loading the data only when a step needs it.</dd>
+
+  <dt id="tool-definition"><strong>Tool definition</strong></dt>
+  <dd>The name, description and input schema the harness sends to the model for one tool. <em>Avoid:</em> tool spec, function signature.</dd>
+
+  <dt id="input-schema"><strong>Input schema</strong></dt>
+  <dd>The JSON Schema that defines a tool's parameters, their types and which are required; called <code>parameters</code> in Mistral's API and <code>inputSchema</code> in MCP. <em>Avoid:</em> arguments spec.</dd>
+
+  <dt id="tool-execution-error"><strong>Tool execution error</strong></dt>
+  <dd>A tool failure returned to the model as a normal result (MCP: <code>isError: true</code>) with text it can act on, as opposed to a protocol error. <em>Avoid:</em> exception.</dd>
+
+  <dt id="poka-yoke"><strong>Poka-yoke</strong></dt>
+  <dd>Designing a tool's parameters so that wrong calls are impossible or rejected, for example with required fields, enums and absolute paths. A lean-manufacturing term meaning mistake-proofing.</dd>
+
+  <dt id="mcp-host-client-server"><strong>MCP host, client, server</strong></dt>
+  <dd>Host: the LLM application that starts connections. Client: the connector inside the host, one per server. Server: the service that exposes tools, resources and prompts.</dd>
+
+  <dt id="tool-call-accuracy"><strong>Tool-call accuracy</strong></dt>
+  <dd>The share of tool calls that use the right tool with the right arguments, split into tool-selection accuracy and argument accuracy. Course term.</dd>
+
+  <dt id="prompt-engineering"><strong>Prompt engineering</strong></dt>
+  <dd>Wording the instructions and examples within one call to get the wanted behaviour. A subset of context engineering.</dd>
+
+  <dt id="customization"><strong>Customization</strong></dt>
+  <dd>Any change to how a model behaves on a customer's task: prompt, context, fine-tuning, distillation or custom training. Course term. <em>Avoid:</em> personalization.</dd>
+
+  <dt id="fine-tuning"><strong>Fine-tuning</strong></dt>
+  <dd>Further training of a model's weights on task examples so it behaves differently on that task. Strong for behaviour (format, tone, classification boundaries), weak for adding facts. <em>Avoid:</em> "training on our data" (ambiguous with RAG), retraining.</dd>
+
+  <dt id="distillation"><strong>Distillation</strong></dt>
+  <dd>Training a smaller model (the student) on the outputs of a larger one (the teacher) so it matches the teacher on one task at lower cost or latency. <em>Avoid:</em> compression (also means quantization), model cloning.</dd>
+
+  <dt id="lora"><strong>LoRA (low-rank adaptation)</strong></dt>
+  <dd>A fine-tuning method that freezes the base weights and trains small added low-rank matrices, cutting trainable parameters and memory. <em>Avoid:</em> adapter (keep generic), PEFT unless naming the family.</dd>
+</dl>
+
+<h2><span class="num">02</span>Discovery and value</h2>
+<dl>
+  <dt id="use-case"><strong>Use case</strong></dt>
+  <dd>One task, done by one named role, with a measurable output. “Extract covenants from loan agreements for credit analysts”, not “AI for credit”.</dd>
+
+  <dt id="pov"><strong>PoV (proof of value)</strong></dt>
+  <dd>A time-boxed trial on the customer's real data that tests whether a use case reaches agreed business thresholds. <em>Avoid:</em> PoC, pilot, except when quoting a customer or a job posting that uses them. Course convention, not a sourced definition: a PoC shows it can work; a PoV shows it is worth paying for.</dd>
+
+  <dt id="success-criterion"><strong>Success criterion</strong></dt>
+  <dd>A metric, a threshold and a measurement method agreed before the PoV starts.</dd>
+
+  <dt id="kill-criterion"><strong>Kill criterion</strong></dt>
+  <dd>A pre-agreed result that stops the PoV. It protects both sides from a trial that never ends.</dd>
+
+  <dt id="baseline-cost"><strong>Baseline cost</strong></dt>
+  <dd>What the task costs today, per task, fully loaded: people, tools, rework and errors.</dd>
+
+  <dt id="cost-per-task"><strong>Cost per task</strong></dt>
+  <dd>Everything spent to complete one task with the agent: tokens, infrastructure, human review and error handling. <em>Avoid:</em> cost per token as a business metric.</dd>
+
+  <dt id="break-even"><strong>Break-even</strong></dt>
+  <dd>The volume or date at which cumulative savings equal cumulative spend, build cost included.</dd>
+
+  <dt id="roi"><strong>ROI</strong></dt>
+  <dd>(Benefit − cost) ÷ cost, over a stated period. In this course, benefit is the baseline cost avoided over the period, and cost is build cost plus all run cost over the same period. Always state the period.</dd>
+
+  <!-- added 2026-11-13 from lessons 4-20 -->
+  <dt id="domain-expert"><strong>Domain expert (quality owner)</strong></dt>
+  <dd>The one person whose pass/fail judgment defines quality for the system and who labels the data; the FAQ calls this role the "benevolent dictator". <em>Avoid:</em> annotator pool, labeller.</dd>
+</dl>
+
+<h2><span class="num">03</span>Evaluation and quality</h2>
+<dl>
+  <dt id="trace"><strong>Trace</strong></dt>
+  <dd>The full record of one run of the agent: every model call, tool call, input and output, in order.</dd>
+
+  <dt id="span"><strong>Span</strong></dt>
+  <dd>One timed step inside a trace, such as a single model call or tool call. Spans nest.</dd>
+
+  <dt id="eval"><strong>Eval</strong></dt>
+  <dd>A repeatable test that scores the system's outputs on a dataset. <em>Avoid:</em> benchmark (a public, shared eval), test (keep for unit tests).</dd>
+
+  <dt id="error-analysis"><strong>Error analysis</strong></dt>
+  <dd>Reading traces by hand, writing down what went wrong, and grouping the notes into failure categories. It comes before any automated eval.</dd>
+
+  <dt id="judge"><strong>Judge</strong></dt>
+  <dd>An LLM prompted to score one output against one criterion, usually pass or fail. <em>Avoid:</em> grader, evaluator model.</dd>
+
+  <dt id="tpr-tnr"><strong>TPR / TNR</strong></dt>
+  <dd>For a judge checked against human labels: the share of true passes it passes (TPR) and of true fails it fails (TNR).</dd>
+
+  <dt id="hallucination"><strong>Hallucination</strong></dt>
+  <dd>Output stated as fact that is not supported by the provided context or by reality. <em>Avoid:</em> confabulation, making things up.</dd>
+
+  <dt id="abstention"><strong>Abstention</strong></dt>
+  <dd>The system declining to answer, or flagging low confidence, instead of guessing.</dd>
+
+  <dt id="rag"><strong>RAG (retrieval-augmented generation)</strong></dt>
+  <dd>Retrieving passages relevant to the query and placing them in the context window before the model answers. Prerequisite: <a href="../../LLM101/20-rag/">LLM101 · RAG</a>.</dd>
+
+  <dt id="recall-at-k"><strong>Recall@k</strong></dt>
+  <dd>The share of the relevant passages that appear in the top k retrieved.</dd>
+
+  <!-- added 2026-11-13 from lessons 4-20 -->
+  <dt id="chunk"><strong>Chunk</strong></dt>
+  <dd>A contiguous piece of a document, indexed and retrieved as one unit. <em>Avoid:</em> passage (for the indexed unit), node, split.</dd>
+
+  <dt id="chunk-size"><strong>Chunk size</strong></dt>
+  <dd>The length of a chunk, always given with its unit, tokens or characters. <em>Avoid:</em> a unitless "chunk size 512".</dd>
+
+  <dt id="top-k"><strong>Top-k</strong></dt>
+  <dd>The number of chunks the retriever returns, or the number that reach the context window; say which. <em>Avoid:</em> "n results".</dd>
+
+  <dt id="reranker"><strong>Reranker</strong></dt>
+  <dd>A second-stage model that re-scores a wider set of retrieved chunks and keeps the best k. <em>Avoid:</em> re-ranker, cross-encoder (unless naming the architecture).</dd>
+
+  <dt id="hybrid-search"><strong>Hybrid search</strong></dt>
+  <dd>Retrieval that fuses keyword rankings (such as BM25) with embedding rankings, for example by reciprocal rank fusion. <em>Avoid:</em> hybrid RAG.</dd>
+
+  <dt id="contextual-chunk-header"><strong>Contextual chunk header</strong></dt>
+  <dd>A short, chunk-specific context (document, entity, period, section) prepended to a chunk before indexing. <em>Avoid:</em> chunk enrichment (Mistral's name for a broader metadata step).</dd>
+
+  <dt id="failure-point"><strong>Failure point</strong></dt>
+  <dd>One of seven places a RAG system fails: missing content, missed top-ranked documents, not in context, not extracted, wrong format, incorrect specificity, incomplete. <em>Avoid:</em> failure mode (keep for categories found by error analysis).</dd>
+
+  <dt id="faithfulness"><strong>Faithfulness</strong></dt>
+  <dd>The share of an answer's statements that can be inferred from the context it was given, checked claim by claim. <em>Avoid:</em> groundedness (unless naming a vendor metric), factuality (support by reality, not by context).</dd>
+
+  <dt id="open-coding"><strong>Open coding</strong></dt>
+  <dd>Writing a short free-text note on each failing trace that describes the first observable failure, before any categories exist. <em>Avoid:</em> labelling, tagging.</dd>
+
+  <dt id="axial-coding"><strong>Axial coding</strong></dt>
+  <dd>Grouping open codes into a small set of failure categories and counting the traces in each. <em>Avoid:</em> clustering (what an LLM may do to help).</dd>
+
+  <dt id="failure-taxonomy"><strong>Failure taxonomy</strong></dt>
+  <dd>The list of failure categories, with counts, that axial coding produces for one system and its data. <em>Avoid:</em> error taxonomy, rubric.</dd>
+
+  <dt id="first-upstream-failure"><strong>First upstream failure</strong></dt>
+  <dd>The earliest step in a trace where something went wrong; later errors are usually its consequences. <em>Avoid:</em> root cause (a diagnosis, not an observation).</dd>
+
+  <dt id="theoretical-saturation"><strong>Theoretical saturation</strong></dt>
+  <dd>The point where new traces stop adding or changing failure categories: the signal to stop reviewing. <em>Avoid:</em> convergence.</dd>
+
+  <dt id="binary-evaluator"><strong>Binary evaluator</strong></dt>
+  <dd>An eval that returns only Pass or Fail for one criterion, from code or from a judge. <em>Avoid:</em> Likert score, 1–5 rating.</dd>
+
+  <dt id="code-based-eval"><strong>Code-based eval</strong></dt>
+  <dd>A deterministic check written in code (an assertion), used when an objective rule identifies the failure. <em>Avoid:</em> heuristic metric.</dd>
+
+  <dt id="judge-split"><strong>Train / dev / test split (for a judge)</strong></dt>
+  <dd>Human-labelled examples divided into few-shot examples for the judge prompt (train), a set for refining the prompt (dev), and an untouched set for one final measurement (test).</dd>
+
+  <dt id="raw-agreement"><strong>Raw agreement</strong></dt>
+  <dd>The share of examples where judge and human give the same verdict; misleading when one class is rare. <em>Avoid:</em> accuracy (ambiguous with extraction accuracy).</dd>
+
+  <dt id="corrected-pass-rate"><strong>Corrected pass rate</strong></dt>
+  <dd>A system's pass rate estimated from a judge's verdicts and adjusted with the judge's TPR and TNR. <em>Avoid:</em> true pass rate (unknowable).</dd>
+
+  <dt id="criteria-drift"><strong>Criteria drift</strong></dt>
+  <dd>The way grading criteria change as people grade outputs, so they cannot be fully fixed in advance.</dd>
+
+  <dt id="task"><strong>Task</strong></dt>
+  <dd>One test case for an agent: defined inputs plus success criteria. <em>Avoid:</em> test (kept for unit tests), prompt.</dd>
+
+  <dt id="trial"><strong>Trial</strong></dt>
+  <dd>One attempt at a task; because agents are non-deterministic, a task is run for several trials. <em>Avoid:</em> run (ambiguous with a production run), sample.</dd>
+
+  <dt id="outcome"><strong>Outcome</strong></dt>
+  <dd>The final state of the environment at the end of a trial, such as the rows written to the database. <em>Avoid:</em> answer, result.</dd>
+
+  <dt id="eval-suite"><strong>Eval suite</strong></dt>
+  <dd>A set of tasks run together to measure one capability or guard one behaviour. <em>Avoid:</em> test set, benchmark.</dd>
+
+  <dt id="regression-suite"><strong>Regression suite</strong></dt>
+  <dd>An eval suite of tasks the agent already passes, expected near 100% and run on every change. <em>Avoid:</em> smoke test.</dd>
+
+  <dt id="capability-suite"><strong>Capability suite</strong></dt>
+  <dd>An eval suite of tasks the agent struggles with, expected to start at a low pass rate and rise. <em>Avoid:</em> stretch set.</dd>
+
+  <dt id="eval-saturation"><strong>Eval saturation</strong></dt>
+  <dd>The state of an eval suite the agent passes completely, so it no longer measures progress.</dd>
+
+  <dt id="pass-at-k"><strong>pass@k / pass^k</strong></dt>
+  <dd>The chance that at least one of k trials of a task passes (pass@k), or that all k pass (pass^k), averaged over tasks. Production reliability is closer to pass^k. <em>Avoid:</em> consistency score.</dd>
+
+  <dt id="simulated-user"><strong>Simulated user</strong></dt>
+  <dd>A second LLM given a persona and a goal that plays the human side of a multi-turn task offline. <em>Avoid:</em> user bot.</dd>
+
+  <dt id="offline-online-eval"><strong>Offline eval / online eval</strong></dt>
+  <dd>Offline: tasks from a fixed dataset, run before release, CI included. Online: evaluators run on sampled live traces after release.</dd>
+
+  <dt id="ci-gate"><strong>CI gate</strong></dt>
+  <dd>A rule in the CI pipeline that blocks a change unless named eval results meet a threshold. Course term. <em>Avoid:</em> quality gate.</dd>
+
+  <dt id="transition-failure-matrix"><strong>Transition failure matrix</strong></dt>
+  <dd>A table of agent runs with the last successful step as rows and the first failed step as columns, showing where failures start.</dd>
+
+  <dt id="benchmark"><strong>Benchmark</strong></dt>
+  <dd>A public, shared eval with a fixed task set and grader, used to compare models; its score describes the model under the harness and settings used. <em>Avoid:</em> test, leaderboard (the ranking page, not the eval).</dd>
+
+  <dt id="model-card"><strong>Model card</strong></dt>
+  <dd>The document a provider publishes with a model: intended use, evaluation results and the conditions they were measured under. <em>Avoid:</em> spec sheet.</dd>
+
+  <dt id="contamination"><strong>Contamination</strong></dt>
+  <dd>Benchmark tasks or answers present in a model's training data, which inflates its score. <em>Avoid:</em> leakage (kept for data pipelines), cheating.</dd>
+
+  <dt id="held-out-set"><strong>Held-out set</strong></dt>
+  <dd>Benchmark tasks kept private so they cannot enter training data. <em>Avoid:</em> hidden test, secret set.</dd>
+
+  <dt id="standard-error"><strong>Standard error (SE)</strong></dt>
+  <dd>The expected spread of a score from sampling tasks; for a pass rate p over n tasks, √(p(1 − p)/n). <em>Avoid:</em> margin, variance.</dd>
+
+  <dt id="reasoning-effort"><strong>Reasoning effort</strong></dt>
+  <dd>A provider setting that controls how much the model reasons before answering; a benchmark score is tied to the effort used. <em>Avoid:</em> thinking budget (one provider's parameter).</dd>
+
+  <dt id="confidence-threshold"><strong>Confidence threshold (τ)</strong></dt>
+  <dd>The confidence below which the system abstains instead of answering, set from a target error rate or a penalty and checked on labelled data. <em>Avoid:</em> cutoff, confidence gate.</dd>
+
+  <dt id="abstention-aware-scoring"><strong>Abstention-aware scoring</strong></dt>
+  <dd>A score that gives +1 for a correct answer, 0 for an abstention and a penalty for a wrong one, t ÷ (1 − t) for threshold t, so guessing below the threshold lowers the score. <em>Avoid:</em> penalised accuracy, negative marking.</dd>
+
+  <dt id="error-abstention-rate"><strong>Error rate / abstention rate</strong></dt>
+  <dd>Wrong answers ÷ all items, and abstentions ÷ all items; with accuracy they sum to 100%. The "÷ all items" convention is the course's. <em>Avoid:</em> hallucination rate (some use wrong ÷ answered).</dd>
+
+  <dt id="calibration"><strong>Calibration</strong></dt>
+  <dd>How well a confidence score matches observed accuracy: of items scored 0.9, about 90% should be right. <em>Avoid:</em> confidence accuracy.</dd>
+
+  <dt id="consistency-check"><strong>Consistency check</strong></dt>
+  <dd>Sampling the same request several times and treating disagreement between the samples as a sign of likely hallucination. <em>Avoid:</em> self-consistency (an answer-voting technique), SelfCheck (a paper name).</dd>
+
+  <dt id="coverage"><strong>Coverage</strong></dt>
+  <dd>The share of items the system answers: 1 − abstention rate.</dd>
+</dl>
+
+<h2><span class="num">04</span>Security</h2>
+<dl>
+  <dt id="prompt-injection"><strong>Prompt injection</strong></dt>
+  <dd>Instructions hidden in content the agent reads (a document, a web page, a tool result) that the model follows as if they came from its operator.</dd>
+
+  <dt id="lethal-trifecta"><strong>Lethal trifecta</strong></dt>
+  <dd>The combination of access to private data, exposure to untrusted content and the ability to communicate externally. An agent with all three can be made to leak data. Term from Simon Willison.</dd>
+
+  <!-- added 2026-11-13 from lessons 4-20 -->
+  <dt id="indirect-prompt-injection"><strong>Indirect prompt injection</strong></dt>
+  <dd>Prompt injection delivered through content the agent retrieves or is given (a file, web page, email, tool result), written by someone other than the user. <em>Avoid:</em> data poisoning (that is training data).</dd>
+
+  <dt id="direct-prompt-injection"><strong>Direct prompt injection</strong></dt>
+  <dd>The user's own input altering the model's behaviour against the operator's intent. <em>Avoid:</em> jailbreak as a synonym, unless the target is the model's safety rules.</dd>
+
+  <dt id="exfiltration"><strong>Exfiltration</strong></dt>
+  <dd>Data leaving the system to a party who should not have it, through any channel the agent can trigger: an API call, a link, an image load. <em>Avoid:</em> leak in formal text.</dd>
+
+  <dt id="rule-of-two"><strong>Rule of Two</strong></dt>
+  <dd>The design rule that one agent session may combine at most two of: untrusted input, access to sensitive data or systems, and changing state or communicating externally; with all three it needs human approval or equivalent validation. Term from Meta. <em>Avoid:</em> two-key rule.</dd>
+
+  <dt id="least-privilege"><strong>Least privilege</strong></dt>
+  <dd>Giving each tool, credential and agent only the data, scope and network access its task needs, such as one borrower, read-only. <em>Avoid:</em> least agency.</dd>
+
+  <dt id="egress-allowlist"><strong>Egress allowlist</strong></dt>
+  <dd>A harness control listing the only hosts or recipients the agent's tools and rendered output may reach; everything else is blocked. Course term.</dd>
+
+  <dt id="threat-model"><strong>Threat model</strong></dt>
+  <dd>A list, made before shipping, of what an attacker can control, what they want, and through which component. Course term.</dd>
+
+  <dt id="blast-radius"><strong>Blast radius</strong></dt>
+  <dd>What an agent can reach and damage if it misbehaves or is fooled; containment limits it. <em>Avoid:</em> attack surface (a different idea).</dd>
+
+  <dt id="approval-gate"><strong>Approval gate</strong></dt>
+  <dd>A human-in-the-loop point placed on one specific tool call, so that call runs only after a person approves it. <em>Avoid:</em> confirmation step, permission prompt (except when quoting Claude Code).</dd>
+
+  <dt id="approval-fatigue"><strong>Approval fatigue</strong></dt>
+  <dd>The drop in attention when people approve many requests in a row, until approvals stop being real decisions. <em>Avoid:</em> alert fatigue (a monitoring term).</dd>
+
+  <dt id="automation-bias"><strong>Automation bias</strong></dt>
+  <dd>The tendency to rely, or over-rely, on a system's output, including when approving it. Named in EU AI Act Article 14(4)(b).</dd>
+
+  <dt id="idempotency-key"><strong>Idempotency key</strong></dt>
+  <dd>A stable id per logical action, so a retried or re-approved tool call does not run twice.</dd>
+</dl>
+
+<h2><span class="num">05</span>Serving and cost</h2>
+<dl>
+  <dt id="ttft"><strong>TTFT (time to first token)</strong></dt>
+  <dd>Time from sending the request to receiving the first output token. Dominated by queueing and prefill.</dd>
+
+  <dt id="tpot"><strong>TPOT (time per output token)</strong></dt>
+  <dd>Average time between output tokens after the first. Dominated by decode.</dd>
+
+  <dt id="throughput"><strong>Throughput</strong></dt>
+  <dd>Output tokens per second summed over all concurrent requests on a server. Not the speed one user sees.</dd>
+
+  <dt id="kv-cache"><strong>KV cache</strong></dt>
+  <dd>The stored keys and values of past tokens, reused at each decode step. Prerequisite: <a href="../../LLM101/01-kv-caching/">LLM101 · KV caching</a>.</dd>
+
+  <dt id="prefix-cache"><strong>Prefix cache</strong></dt>
+  <dd>Reuse of the KV cache across requests that start with the same tokens, so the shared prefix is not prefilled again. Sold by API providers as prompt caching. <em>Avoid:</em> prompt cache, except when naming a provider's pricing feature.</dd>
+
+  <dt id="disaggregation"><strong>Disaggregation</strong></dt>
+  <dd>Running prefill and decode on separate GPU pools so each can be sized and scheduled for its own latency target.</dd>
+
+  <!-- added 2026-11-13 from lessons 4-20 -->
+  <dt id="goodput"><strong>Goodput</strong></dt>
+  <dd>The requests per second a server completes while meeting all its latency targets, such as TTFT and TPOT; the number to size capacity from. <em>Avoid:</em> effective throughput, useful throughput.</dd>
+
+  <dt id="continuous-batching"><strong>Continuous batching</strong></dt>
+  <dd>Scheduling at the level of each decode step, so finished sequences leave and new ones join without waiting for the whole batch. <em>Avoid:</em> in-flight batching, dynamic batching (a coarser scheme).</dd>
+
+  <dt id="chunked-prefill"><strong>Chunked prefill</strong></dt>
+  <dd>Splitting a long prompt's prefill into chunks that share each step with ongoing decodes, under a per-step token budget.</dd>
+
+  <dt id="itl"><strong>ITL (inter-token latency)</strong></dt>
+  <dd>The time between two consecutive streamed tokens of one request; its tail shows prefill interference that the TPOT average hides.</dd>
+
+  <dt id="preemption"><strong>Preemption</strong></dt>
+  <dd>The inference engine evicting a running request's KV cache when memory runs out and recomputing it later, which adds latency.</dd>
+
+  <dt id="littles-law"><strong>Little's Law</strong></dt>
+  <dd>Average requests in the system = arrival rate × average time in the system (L = λW).</dd>
+
+  <dt id="concurrency"><strong>Concurrency</strong></dt>
+  <dd>The number of requests in flight on a server at once. Not the same as requests per second.</dd>
+
+  <dt id="model-routing"><strong>Model routing</strong></dt>
+  <dd>Choosing, per call, which model handles it, by a rule in code or a trained router, usually sending easy calls to a cheaper model. <em>Avoid:</em> model switching, load balancing (spreading load across replicas of one model).</dd>
+
+  <dt id="cascade"><strong>Cascade (escalation)</strong></dt>
+  <dd>Trying a cheaper model first and re-running on a stronger one when a check fails. <em>Avoid:</em> fallback (kept for outage handling).</dd>
+
+  <dt id="output-cap"><strong>Output cap</strong></dt>
+  <dd>The maximum number of tokens a call may generate (<code>max_tokens</code>), set together with the prompt's output format. <em>Avoid:</em> token limit (the model's context maximum).</dd>
+
+  <dt id="cache-hit-share"><strong>Cache hit share</strong></dt>
+  <dd>Cached prompt tokens divided by the prompt tokens eligible for caching, read from the provider's usage field. <em>Avoid:</em> cache rate.</dd>
+
+  <dt id="batch-inference"><strong>Batch inference</strong></dt>
+  <dd>Submitting many requests as one asynchronous job, trading latency for a discount (50% on Mistral, read 2026-11-12). <em>Avoid:</em> batching (the server-side grouping of concurrent requests).</dd>
+
+  <dt id="opentelemetry"><strong>OpenTelemetry (OTel)</strong></dt>
+  <dd>An open, vendor-neutral standard and set of SDKs for emitting traces, metrics and logs. <em>Avoid:</em> "OTEL" in prose.</dd>
+
+  <dt id="semantic-conventions"><strong>Semantic conventions</strong></dt>
+  <dd>The agreed names for spans and attributes, such as <code>gen_ai.usage.input_tokens</code>, so any backend can read them; the GenAI set is in Development status. <em>Avoid:</em> schema, spec (alone).</dd>
+
+  <dt id="attribute"><strong>Attribute</strong></dt>
+  <dd>A key-value pair on a span, such as <code>gen_ai.tool.name=get_page</code>. <em>Avoid:</em> tag, label, metadata.</dd>
+
+  <dt id="exporter"><strong>Exporter</strong></dt>
+  <dd>The SDK component that sends finished spans somewhere: the console, a file, or a backend over OTLP.</dd>
+
+  <dt id="content-capture"><strong>Content capture</strong></dt>
+  <dd>Recording prompts, completions and tool arguments on spans; off by default in the GenAI conventions and turned on only by explicit opt-in. <em>Avoid:</em> prompt logging.</dd>
+
+  <dt id="golden-signals"><strong>Golden signals</strong></dt>
+  <dd>Latency, traffic, errors and saturation: the four metrics to watch first on a user-facing system.</dd>
+
+  <dt id="slo"><strong>SLO (service level objective)</strong></dt>
+  <dd>A target on a measured service behaviour over a period, usually a percentile or a success share, such as p90 TTFT ≤ 2 s or 99% of sessions succeeding over 30 days. <em>Avoid:</em> SLA (that is the contract).</dd>
+
+  <dt id="error-budget"><strong>Error budget</strong></dt>
+  <dd>The share of failures an SLO allows over its period: 1 − SLO.</dd>
+
+  <dt id="burn-rate"><strong>Burn rate</strong></dt>
+  <dd>How fast, relative to the SLO, the service consumes the error budget; a burn rate of 1 spends the budget exactly over the period.</dd>
+
+  <dt id="page-vs-ticket"><strong>Page vs ticket</strong></dt>
+  <dd>A page interrupts a person now and must be actionable; a ticket is handled in working hours.</dd>
+
+  <dt id="tail-latency"><strong>Tail latency (p95, p99)</strong></dt>
+  <dd>The latency below which 95% (or 99%) of requests fall; it shows the slow requests a mean hides.</dd>
+
+  <dt id="audit-trail"><strong>Audit trail</strong></dt>
+  <dd>A chronological record that lets someone reconstruct a run from input to result: what the system did, with which versions, and who decided. Built from traces plus version, evidence and human-decision records. <em>Avoid:</em> logs (for the whole thing), audit log.</dd>
+
+  <dt id="traceability"><strong>Traceability</strong></dt>
+  <dd>The ability to link one output value to the document, page, system version and decision that produced it. <em>Avoid:</em> lineage (kept for data pipelines), explainability.</dd>
+
+  <dt id="provider-deployer"><strong>Provider / deployer</strong></dt>
+  <dd>EU AI Act roles: the provider develops an AI system and places it on the market under its own name; the deployer uses it under its authority. A deployer can become a provider (Article 25). <em>Avoid:</em> vendor, customer, when the legal role matters.</dd>
+
+  <dt id="high-risk-ai-system"><strong>High-risk AI system</strong></dt>
+  <dd>An AI system covered by Article 6(1) and Annex I, or listed in Annex III and not exempted by Article 6(3), of the EU AI Act. The status follows the intended purpose, not the model. <em>Avoid:</em> risky AI.</dd>
+
+  <dt id="aims"><strong>AI management system (AIMS)</strong></dt>
+  <dd>The organisation-wide set of policies, roles and processes for developing or using AI, specified by ISO/IEC 42001; it applies to the organisation, not to one system. <em>Avoid:</em> AI governance framework.</dd>
+
+  <dt id="zdr"><strong>Zero data retention (ZDR)</strong></dt>
+  <dd>A provider setting under which supported API inputs and outputs are not kept after the response; at Mistral it covers stateless endpoints only, not Agents, Conversations or Observability traces. <em>Avoid:</em> no-logging mode, private mode.</dd>
+
+  <dt id="hosting-topology"><strong>Hosting topology</strong></dt>
+  <dd>Where the model runs and who operates it, from a managed API to an air-gapped data centre. Course term. <em>Avoid:</em> deployment mode (Mistral uses "run modes" for the harness), infrastructure.</dd>
+
+  <dt id="managed-api"><strong>Managed API</strong></dt>
+  <dd>A model the provider runs and you call over the internet, paying per token. <em>Avoid:</em> SaaS, hosted model, product names.</dd>
+
+  <dt id="regional-endpoint"><strong>Regional endpoint</strong></dt>
+  <dd>A managed API endpoint that commits to processing inference in one geography; the control plane may stay elsewhere. <em>Avoid:</em> sovereign endpoint, data residency (residency covers storage too).</dd>
+
+  <dt id="cloud-provider-endpoint"><strong>Cloud-provider endpoint</strong></dt>
+  <dd>A model served by a hyperscaler (Bedrock, Vertex AI, Azure AI) inside the customer's cloud account and region. <em>Avoid:</em> marketplace model, VPC deployment (unless the model runs on the customer's own instances).</dd>
+
+  <dt id="self-hosted"><strong>Self-hosted</strong></dt>
+  <dd>The customer runs the model weights on infrastructure it controls, its VPC or its premises, with an inference engine. Say "self-hosted harness" when only the harness runs on the customer's side.</dd>
+
+  <dt id="on-prem"><strong>On-prem</strong></dt>
+  <dd>Self-hosted on hardware in the customer's own data centre. <em>Avoid:</em> private cloud (which may be off premises).</dd>
+
+  <dt id="air-gapped"><strong>Air-gapped</strong></dt>
+  <dd>On-prem with no automated network connection to the outside; data, weights and updates cross only by hand. <em>Avoid:</em> offline, isolated.</dd>
+
+  <dt id="inference-engine"><strong>Inference engine</strong></dt>
+  <dd>The server that loads model weights, manages the KV cache, batches requests and exposes an API, such as vLLM or SGLang. <em>Avoid:</em> inference server, runtime, serving framework.</dd>
+
+  <dt id="open-weight-model"><strong>Open-weight model</strong></dt>
+  <dd>A model whose weights can be downloaded under a licence that may still restrict use. <em>Avoid:</em> open-source model (unless the licence is an OSI licence such as Apache 2.0).</dd>
+
+  <dt id="control-plane"><strong>Control plane</strong></dt>
+  <dd>The provider systems for accounts, keys, billing and usage analytics, separate from where inference runs.</dd>
+
+  <dt id="version-bundle"><strong>Version bundle</strong></dt>
+  <dd>Everything that can change an agent's behaviour, released and rolled back together: model identifier, prompts, tool schemas, retrieval index snapshot, harness config, judge. Course term. <em>Avoid:</em> build, release (keep "release" for the act of shipping a bundle).</dd>
+
+  <dt id="model-alias"><strong>Model alias</strong></dt>
+  <dd>A model name that points to a version chosen by the provider and can move, such as <code>-latest</code>; the opposite of a pinned identifier.</dd>
+
+  <dt id="pinning"><strong>Pinning</strong></dt>
+  <dd>Calling a fixed <code>major.minor</code> model identifier so the provider cannot change the model under you.</dd>
+
+  <dt id="deprecation-retirement"><strong>Deprecation / retirement</strong></dt>
+  <dd>Deprecated: a replacement is announced and the model is still callable until a set date. Retired: calls fail (<code>404</code> at Mistral).</dd>
+
+  <dt id="canary"><strong>Canary</strong></dt>
+  <dd>A partial, time-limited release of a change, evaluated against a control that runs the old version at the same time. <em>Avoid:</em> pilot, PoV, beta.</dd>
+
+  <dt id="rollback"><strong>Rollback</strong></dt>
+  <dd>Returning production to the last known-good version bundle. <em>Avoid:</em> revert (fine in Git, ambiguous for data).</dd>
+
+  <dt id="promotion-gate"><strong>Promotion gate</strong></dt>
+  <dd>A rule that must pass before a version moves to the next stage, such as CI to canary to full rollout. Course term; the CI gate is the first one.</dd>
+
+  <dt id="postmortem"><strong>Postmortem</strong></dt>
+  <dd>A blameless written record of an incident: its impact, the mitigation, the root causes and owned follow-up actions. <em>Avoid:</em> RCA (narrower), incident report.</dd>
+</dl>
+
+<p class="ask">A term missing, or a definition that feels wrong? Ask your teacher. The glossary changes as you learn.</p>
+
+</main>
+</body>
+</html>

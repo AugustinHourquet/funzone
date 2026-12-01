@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why Cache K and V</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/decode-grid.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">KV Caching · Lesson 01 · ~30 min · <a href="../reference/kv-cache-cheatsheet.html">cheat sheet</a></p>
+<h1>Why we cache <span class="k">K</span> and <span class="v">V</span>, but never <span class="q">Q</span></h1>
+<p class="subtitle">The one argument every KV-cache question in an interview rests on.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> answer <em>“Why do LLMs cache keys and values but not queries?”</em> in three sentences, then prove it with about six lines of NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A decoder has produced tokens 1–6. Token 7 is appended. Which of tokens 1–6 now get a <em>different</em> attention output at layer 1? At layer 12?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it. Guessing wrong first is fine: a failed prediction makes the right answer stick better.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The decode loop repeats itself</h2>
+
+<p>An LLM generates text <em>autoregressively</em>: it predicts one token, appends it, and runs again.
+As the Hugging Face docs put it, generation “can be slow because it makes a prediction one token at a time.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Each run computes attention. For every token <var>i</var> it builds a query <span class="q">q</span><sub>i</sub>, a key <span class="k">k</span><sub>i</sub> and a value <span class="v">v</span><sub>i</sub>.
+Then each token’s query is scored against the keys it is allowed to see, and those scores mix the values.</p>
+
+<p>Step through the loop below in <b>No cache</b> mode. Each row is one token’s query, and each column is one token’s key and value. Watch how much of the grid turns red at every step, even though only the bottom row predicts the next token.</p>
+
+<figure>
+  <div id="grid"></div>
+  <figcaption>Each red cell is an attention score computed at this step. Use ▶ to advance and switch modes to compare. With 8 tokens, “no cache” projects 36 k,v rows and “KV cache” projects 8.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Old keys and values never change</h2>
+
+<p>Look at the hatched cells. A decoder uses a <b>causal mask</b>: token <var>i</var> may attend only to tokens 1…<var>i</var>, never to later ones.
+So when token 7 arrives, it adds a new row and a new column. <em>Every existing row stays exactly as it was.</em></p>
+
+<blockquote>
+  “For causal attention, the mask prevents the model from attending to future tokens. Once a token is processed, its representation never changes with respect to future tokens, which means <i>K</i><sub>past</sub> and <i>V</i><sub>past</sub> can be cached and reused to compute the last token’s representation.”
+  <cite>Hugging Face Transformers docs, <a href="https://huggingface.co/docs/transformers/en/cache_explanation">“Caching”</a><sup class="cite"><a href="#ref-1">1</a></sup></cite>
+</blockquote>
+
+<span class="sidenote">Why this holds at layer 12 too: token 3’s hidden state at layer 2 depends only on tokens 1–3 at layer 1, because of the mask. By induction, token 3’s state, and so its <span class="k">k</span> and <span class="v">v</span>, is fixed at <em>every</em> layer once token 3 is processed. Answer to the prediction: none change, at any layer.</span>
+
+<p>That is the whole licence to cache: <b>a past token’s <span class="k">k</span> and <span class="v">v</span> are computed once and never change.</b> Store them, and at the next step compute <span class="k">k</span> and <span class="v">v</span> for the new token only and <em>append</em> them.</p>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  “The weights are frozen at inference” is <em>not</em> the reason. Frozen weights are necessary but not sufficient. In a bidirectional (non-causal) model, earlier tokens <em>would</em> attend to the new one, so their deeper-layer states, keys and values would all change. The causal mask is what makes caching safe.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Why there is no Q cache</h2>
+
+<p>Write out the only output the model needs at step <var>t</var>, the one for the newest token:</p>
+
+<p class="math">o<sub>t</sub> = softmax( <span class="q">q<sub>t</sub></span> · [<span class="k">k<sub>1</sub></span> … <span class="k">k<sub>t</sub></span>]<sup>⊤</sup> / √d ) · [<span class="v">v<sub>1</sub></span> … <span class="v">v<sub>t</sub></span>]</p>
+
+<p>Count what appears: <em>every</em> key, <em>every</em> value, and <em>one</em> query, the new token’s.
+The docs say the same: “you only need the last token’s query to compute the representation … that predicts the next token.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>A past query <span class="q">q</span><sub>3</sub> was used once, to compute token 3’s own output at step 3. That output is finished, and no later step reads <span class="q">q</span><sub>3</sub> again.
+A <span class="q">Q</span> cache would spend memory on vectors that nothing ever reads.</p>
+
+<p>Now switch the grid to <b>KV cache</b>. The orange <span class="q">q</span> appears only on the newest row, and the earlier rows go grey.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>The trade: compute for memory</h2>
+
+<p>The cache turns “re-project everything” into “project one token.” Over a sequence that grows to <var>n</var> tokens, that is 1 + 2 + … + <var>n</var> = <var>n</var>(<var>n</var>+1)/2 k,v projections reduced to <var>n</var>.
+Sebastian Raschka measured “a ~5x speed-up with a small 124 M parameter LLM and a short 200-token sequence length” on an M4 Mac Mini CPU.<sup class="cite"><a href="#ref-2">2</a></sup>
+<span class="sidenote">The speed-up is not universal. Raschka also notes that for this tiny model “the speed advantages disappear on CUDA devices.” Hardware bottlenecks matter, and a later lesson covers why.<sup class="cite"><a href="#ref-2">2</a></sup></span></p>
+
+<p>It is not free:</p>
+<blockquote>
+  “The downside of a KV cache is that it adds more complexity to the code, increases memory requirements …, and can’t be used during training.”
+  <cite>Sebastian Raschka, <a href="https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms">“Understanding and Coding the KV Cache in LLMs from Scratch”</a><sup class="cite"><a href="#ref-2">2</a></sup></cite>
+</blockquote>
+
+<p>In Hugging Face’s implementation the key and value caches have shape <code>[batch_size, num_heads, seq_len, head_dim]</code>, one pair per layer. The docs sum it up: “memory grows linearly, but compute/token remains low.”<sup class="cite"><a href="#ref-1">1</a></sup>
+Keep that <code>seq_len</code> in mind. Most of the KV-cache engineering you will meet later (GQA, PagedAttention, quantized caches) is a fight against it.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill
+    <span class="prompt">Out loud, in at most three sentences, without scrolling up: “Why do LLMs cache keys and values but not queries?” Then open this to compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> Decoding is autoregressive, so each step adds one token, and only that token’s output is needed to predict the next one.
+  Because attention is causal, earlier tokens never attend to later ones, so their keys and values at every layer are fixed once computed and can be appended to a cache instead of recomputed.
+  A past query was only used to compute its own token’s output, which is already finished, so it is never read again and caching it would waste memory.</p>
+  <p><b>Likely follow-up:</b> <em>“What does it cost?”</em> Memory that grows linearly with sequence length (and batch size), one K and one V tensor per layer. It also adds code complexity and is an inference-only technique.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_cache_equivalence.py</code>. It already contains a no-cache reference, <code>full_causal_attention</code>, and a checker.
+Your job is to implement <code>attend_new_token(x_new, K_cache, V_cache)</code> so that, fed one token at a time, it reproduces every output while projecting each token only once.</p>
+
+<pre>uv run python learnzone/LLM101/01-kv-caching/exercises/l0001_cache_equivalence.py</pre>
+
+<p>You’re done when all six steps print <code>OK</code> and the counter shows <b>6</b> projections with the cache against <b>21</b> without.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Compute the new token’s query with <code>x_new @ W_q</code>, and get its key and value from a single <code>project_kv(x_new)</code> call.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Grow the cache with <code>np.vstack([K_cache, k])</code>. This works even when the cache is empty, with shape <code>(0, D_HEAD)</code>. Then score <em>one</em> query against <em>all</em> keys: <code>K @ q / np.sqrt(D_HEAD)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>q = x_new @ W_q
+k, v = project_kv(x_new)
+K = np.vstack([K_cache, k])
+V = np.vstack([V_cache, v])
+scores = K @ q / np.sqrt(D_HEAD)
+return softmax(scores) @ V, K, V</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The reference uses a causal mask, but your cached version doesn’t need one. Why?</span>
+  </summary>
+  <p>The cache only ever holds tokens 1…<var>t</var>: the past plus the new token itself. Nothing in it is in the future, so there is nothing to mask. During generation, the order in which you build the cache enforces causality.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms">Sebastian Raschka: “Understanding and Coding the KV Cache in LLMs from Scratch” (2025)</a>
+  <span class="why">The clearest from-scratch walkthrough. It diffs a GPT with and without a cache (<a href="https://github.com/rasbt/LLMs-from-scratch/blob/main/ch04/03_kv-cache/gpt_with_kv_cache.py">code</a>; look for <code># NEW</code>). Read it after the exercise and compare your six lines to his.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the causal mask make deeper layers fixed too?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hugging Face. <a href="https://huggingface.co/docs/transformers/en/cache_explanation">“Caching.”</a> <i>Transformers documentation.</i></li>
+    <li id="ref-2">Raschka, S. (2025). <a href="https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms">“Understanding and Coding the KV Cache in LLMs from Scratch.”</a> <i>Ahead of AI.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/kv-cache-cheatsheet.html">↗ KV cache cheat sheet</a>
+  <a href="0002-prefill-and-decode.html">02 Prefill and decode →</a>
+</nav>
+
+</main>
+
+<script src="../assets/decode-grid.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+DecodeGrid.mount(document.getElementById("grid"), {
+  tokens: ["The", "cat", "sat", "on", "the", "mat", "and", "purred"],
+  mode: "nocache",
+  start: 4
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0001",
+  questions: [
+    {
+      q: "Tokens 1–6 are already cached. Token 7 has just been appended. With a KV cache, what must each attention layer compute from scratch?",
+      options: [
+        "All the tokens’ query, key and value",
+        "The new token’s query, key and value",
+        "Only the new token’s key and value",
+        "The new token’s query, plus all keys"
+      ],
+      answer: 1,
+      explain: "The new token needs its own <b>q</b> to attend, plus its <b>k</b> and <b>v</b> to append to the cache. Every earlier k and v comes from the cache, and earlier queries aren’t needed at all."
+    },
+    {
+      q: "Why are the cached keys and values of tokens 1–6 still valid after token 7 arrives?",
+      options: [
+        "The model weights stay fixed at inference",
+        "Softmax outputs are normalised to sum one",
+        "Old tokens get small attention scores anyway",
+        "Causal masking hides tokens that come later"
+      ],
+      answer: 3,
+      explain: "Because of the causal mask, tokens 1–6 never see token 7, so their hidden states (and their k, v) at every layer are unchanged. Frozen weights alone aren’t enough: in a bidirectional model, adding a token would change earlier tokens’ deeper-layer keys and values."
+    },
+    {
+      q: "Why does nobody keep a cache of past queries?",
+      options: [
+        "Later steps never reuse old queries",
+        "Queries need too much memory storage",
+        "Queries change when new tokens arrive",
+        "Queries are derived from cached keys"
+      ],
+      answer: 0,
+      explain: "The output at step t uses only q<sub>t</sub>. A past query produced its own token’s output once, and nothing reads it again. Queries don’t change either (same causal argument as keys), so caching them would be valid, just useless."
+    },
+    {
+      q: "A sequence grows from 1 to 1,000 tokens, one generation step at a time. Per layer, roughly how many token k,v projections happen in total, without a cache versus with one?",
+      options: [
+        "About 1,000 versus 1,000",
+        "About 1,000,000 versus 1,000",
+        "About 500,500 versus 1,000",
+        "About 500,500 versus 500,500"
+      ],
+      answer: 2,
+      explain: "Without a cache, step n re-projects all n tokens: 1 + 2 + … + 1000 = 1000·1001/2 = 500,500. With a cache, each token is projected once: 1,000. You saw the same pattern in the exercise: 21 versus 6."
+    },
+    {
+      q: "What does a KV cache cost you in exchange for the compute it saves?",
+      options: [
+        "Accuracy lost to approximate cached values",
+        "Extra training steps before cache use",
+        "Slower prompt processing at the start",
+        "Memory that grows with sequence length"
+      ],
+      answer: 3,
+      explain: "The cached k and v are exactly what you would have recomputed, so there is no accuracy loss and no retraining. The price is memory: one K and one V tensor per layer, shaped [batch, heads, seq_len, head_dim], growing linearly with seq_len."
+    }
+  ]
+});
+</script>
+</body>
+</html>

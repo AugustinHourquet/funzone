@@ -1,0 +1,19 @@
+/* Styles for param-calculator.js. Relies on tokens from course.css. */
+.pc { margin: 1.5rem 0; background: var(--surface); border-radius: 6px; padding: 1rem 1.2rem; }
+.pc-presets { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+.pc-presets button { font-family: var(--mono); font-size: 0.75rem; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.25rem 0.7rem; cursor: pointer; }
+.pc-presets button.on { border-color: var(--accent); color: var(--accent); }
+.pc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.5rem 0.9rem; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
+.pc-grid label { display: grid; gap: 0.15rem; }
+.pc-grid input[type=number] { font: inherit; font-size: 0.8rem; color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.2rem 0.35rem; width: 100%; }
+.pc-grid label.chk { display: flex; align-items: center; gap: 0.4rem; }
+.pc-out { margin-top: 1rem; display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 1rem; font-size: 0.92rem; }
+.pc-out .val { font-family: var(--mono); text-align: right; font-size: 0.85rem; }
+.pc-out .big { font-weight: 600; }
+.pc-bar { display: flex; height: 0.8rem; border-radius: 4px; overflow: hidden; margin: 0.8rem 0 0.3rem; }
+.pc-bar span { display: block; }
+.pc-bar .e { background: var(--muted); }
+.pc-bar .a { background: var(--q); }
+.pc-bar .m { background: var(--v); }
+.pc-bar .n { background: var(--k); }
+.pc-legend { font-size: 0.75rem; color: var(--muted); font-family: var(--mono); }

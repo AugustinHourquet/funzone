@@ -1,0 +1,17 @@
+{
+  "_note": "Small subset for --live only. Fictional companies and figures, written for this lab. gold_value is in EUR millions; null means the figure is not in the passage (the right move is to abstain). Some passages carry a prior-year column or a unit trap on purpose.",
+  "records": [
+    {"field_id": "L01/revenue_eur", "field": "revenue_eur", "gold_value": 1284.6,
+     "passage": "Nordhafen Logistik SE, annual report 2025. Income statement (EUR millions): Revenue 2025: 1,284.6; 2024: 1,197.3. EBITDA 2025: 211.0; 2024: 188.4."},
+    {"field_id": "L02/net_income_eur", "field": "net_income_eur", "gold_value": 42.7,
+     "passage": "Calvera Foods S.A., annual report 2025. Consolidated results, EUR thousands: net income attributable to shareholders 42,700 (2024: 38,150). Dividend proposed: EUR 0.40 per share."},
+    {"field_id": "L03/total_assets_eur", "field": "total_assets_eur", "gold_value": 5310.0,
+     "passage": "Ostrava Grid a.s., balance sheet at 31 December 2025 (EUR millions). Non-current assets 4,620.0; current assets 690.0. Total equity 2,105.0; total liabilities 3,205.0."},
+    {"field_id": "L04/goodwill_impairment_eur", "field": "goodwill_impairment_eur", "gold_value": null,
+     "passage": "Brenna Tools AG, annual report 2025. Note 9, goodwill (EUR millions): carrying amount 312.4 (2024: 312.4). The annual impairment test showed headroom in all cash-generating units."},
+    {"field_id": "L05/ebitda_eur", "field": "ebitda_eur", "gold_value": 96.2,
+     "passage": "Solmar Energia S.p.A., 2025 highlights. Group EBITDA EUR 96.2 million (2024: 88.9). Renewables segment EBITDA EUR 61.5 million; Networks segment EBITDA EUR 34.7 million."},
+    {"field_id": "L06/net_debt_eur", "field": "net_debt_eur", "gold_value": 448.0,
+     "passage": "Vellmar Chemie GmbH, note 21 (EUR millions, 31 December 2025): bank borrowings 520.0, bonds 150.0, lease liabilities 38.0; cash and cash equivalents 260.0. Net debt is defined as borrowings plus bonds plus leases minus cash."}
+  ]
+}

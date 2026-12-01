@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automatic Evaluation</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/eval-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Evaluation · Lesson 01 · ~30 min · <a href="../reference/evaluation-cheatsheet.html">cheat sheet</a></p>
+<h1>Automatic evaluation: perplexity, benchmarks, pass@k</h1>
+<p class="subtitle">What the number measures, how it was computed, and when not to trust it.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> compute perplexity and the unbiased pass@k by hand, and say in one breath why perplexity cannot compare models with different tokenizers.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Model A scores perplexity 9 and model B scores 14 on the same text. A has a different tokenizer from B. Is A the better language model?</span>
+  </summary>
+  <p>Hold your guess. Section 1 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Perplexity, and why the tokenizer leaks in</h2>
+
+<p>Perplexity is “the exponentiated average negative log-likelihood of a sequence.”<sup class="cite"><a href="#ref-1">1</a></sup> Feed a text through the model, read off the log-probability it gave each actual next token, average, negate, exponentiate:</p>
+
+<p class="math">PPL(X) = exp( −(1/<var>t</var>) · Σ<sub>i</sub> log <var>p</var>(<var>x</var><sub>i</sub> | <var>x</var><sub>&lt;i</sub>) )</p>
+
+<p>Lower is better. Read it as an effective branching factor: if the model gave every true token probability 1/8, perplexity is exactly 8, “as unsure as a fair 8-sided die” at every step. It is also the exponential of the cross-entropy.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The trap is in the <var>t</var>. It counts <em>tokens</em>, and the Hugging Face docs warn that “the tokenization procedure has a direct impact on a model’s perplexity which should always be taken into consideration when comparing different models.”<sup class="cite"><a href="#ref-1">1</a></sup> Drag the slider: the text and its total probability are fixed, only the number of tokens we divide by changes.</p>
+
+<figure>
+  <div id="tok"></div>
+  <figcaption>Illustrative numbers, not a real model. A tokenizer that splits text into more, smaller pieces makes each piece easier to predict, so per-token perplexity falls while the model did not improve.</figcaption>
+</figure>
+
+<p>Fix: normalise by something tokenizer-free, such as words or characters (word-perplexity, bits per character), or compare only models that share a tokenizer. Your exercise does exactly this.</p>
+
+<span class="sidenote">Protocol matters too. For GPT-2 large on WikiText-2, Hugging Face got 19.44 with non-overlapping 1024-token chunks and 16.44 with a stride-512 sliding window: same model, same data, different number, because the model sees more context per prediction.<sup class="cite"><a href="#ref-1">1</a></sup></span>
+
+<p>So the answer to the prediction: <b>you cannot tell.</b> Perplexity says how well a model predicts <em>its own</em> tokens, and A’s tokens are not B’s.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Benchmarks: three families, two scoring modes</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Family</th><th>Example</th><th>What is scored</th><th>Metric</th></tr>
+  <tr><td>Multiple-choice knowledge</td><td>MMLU: 57 tasks from elementary maths to law<sup class="cite"><a href="#ref-2">2</a></sup></td><td>which of A/B/C/D</td><td>accuracy (chance 25%)</td></tr>
+  <tr><td>Math word problems</td><td>GSM8K: 8.5K grade-school problems<sup class="cite"><a href="#ref-3">3</a></sup></td><td>final numeric answer</td><td>exact match</td></tr>
+  <tr><td>Code</td><td>HumanEval: 164 hand-written problems<sup class="cite"><a href="#ref-4">4</a></sup></td><td>do unit tests pass</td><td>pass@k</td></tr>
+</table>
+</div>
+
+<p>Each can be scored in two ways, and the choice changes which models you can test.</p>
+
+<ul>
+  <li><b>Log-likelihood scoring.</b> Ask the model for the probability of each candidate and pick the highest. The MMLU paper feeds the question and takes the highest-probability option among the tokens A, B, C, D.<sup class="cite"><a href="#ref-2">2</a></sup> No text is generated, so it is cheap and deterministic. It needs token log-probs.</li>
+  <li><b>Generative scoring.</b> Let the model write an answer, then parse or execute it (GSM8K, HumanEval). Closer to real use, but sensitive to formatting and parsing.</li>
+</ul>
+
+<p>EleutherAI’s lm-evaluation-harness has both as task types: <code>loglikelihood</code>, <code>multiple_choice</code>, <code>loglikelihood_rolling</code> (corpus perplexity such as WikiText) and <code>generate_until</code>. Models that do not expose log-probs, for example the Anthropic API, “can be used with tasks of type <code>generate_until</code> only.”<sup class="cite"><a href="#ref-5">5</a></sup><sup class="cite"><a href="#ref-6">6</a></sup> Its metrics include plain <code>acc</code> and length-normalised <code>acc_norm</code>, where the norm is length (the guide gives no formula; check before you describe it).<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<h3>Few-shot prompting changes the score</h3>
+<p>“Few-shot” means putting <var>k</var> solved examples before the question; the harness exposes it as <code>num_fewshot</code> (default 0).<sup class="cite"><a href="#ref-6">6</a></sup> The result is fragile: Sclar et al. found meaning-preserving formatting changes in few-shot prompts moved accuracy “up to 76 accuracy points” for LLaMA-2-13B, and recommend reporting a range over formats rather than one number.<sup class="cite"><a href="#ref-7">7</a></sup> Interview rule: a benchmark number is only comparable if the shot count, prompt format and scoring mode are the same.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>pass@k: the unbiased estimator</h2>
+
+<p>For code, you sample <var>n</var> programs per problem and run the unit tests; <var>c</var> of them pass. pass@<var>k</var> is the chance that at least one of <var>k</var> samples passes. Codex jumped from 28.8% of HumanEval with one sample to 70.2% with 100 samples per problem.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p>Chen et al. draw <var>n</var> ≥ <var>k</var> samples (they use <var>n</var> = 200), count <var>c</var>, and average over problems.<sup class="cite"><a href="#ref-4">4</a></sup> The probability that a random <var>k</var>-subset contains no pass is a ratio of binomials:</p>
+
+<p class="math">pass@<var>k</var> = 1 − C(<var>n</var>−<var>c</var>, <var>k</var>) / C(<var>n</var>, <var>k</var>)</p>
+
+<p>The tempting shortcut, 1 − (1 − <var>c</var>/<var>n</var>)<sup><var>k</var></sup>, is biased (the paper’s Appendix A shows why),<sup class="cite"><a href="#ref-4">4</a></sup> and the binomials overflow, so the paper gives a stable product form:</p>
+
+<p class="math">pass@<var>k</var> = 1 − ∏<sub><var>i</var>=<var>n</var>−<var>c</var>+1</sub><sup><var>n</var></sup> (1 − <var>k</var>/<var>i</var>)  &nbsp;&nbsp; (and 1 if <var>n</var>−<var>c</var> &lt; <var>k</var>)</p>
+
+<p>Hand check, <var>n</var> = 5, <var>c</var> = 2, <var>k</var> = 2: C(3,2)/C(5,2) = 3/10, so pass@2 = 0.7. Product form: (1 − 2/4)(1 − 2/5) = 0.5 × 0.6 = 0.3, so 1 − 0.3 = 0.7. Same answer. Now play:</p>
+
+<figure>
+  <div id="passk"></div>
+  <figcaption>n = 20 samples for one problem; move c. Notice pass@1 equals c/n and pass@20 jumps to 1 as soon as one sample passes.</figcaption>
+</figure>
+
+<p>Why it matters for serving: 200 samples per problem share one prompt, so they reuse the same prefill work. That is exactly what <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill and the KV cache</a> make cheap (our reasoning, not a claim from the cited papers).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>When a score lies</h2>
+
+<ul>
+  <li><b>Contamination.</b> If benchmark questions leaked into training data, the score measures memory. Zhang et al. built GSM1k, a fresh set matched to GSM8K, and found accuracy drops of “up to 8%” for some models, with a positive relationship between a model’s probability of generating GSM8K examples and its GSM8K-to-GSM1k gap; many frontier models showed minimal overfitting.<sup class="cite"><a href="#ref-8">8</a></sup> Contamination is therefore one suspect, not the only one.</li>
+  <li><b>Saturation.</b> When top models cluster near the ceiling, the benchmark stops separating them and differences fall inside the noise (lesson 2 quantifies noise). In 2020 the MMLU authors reported most models at “near random-chance accuracy” and GPT-3 about 20 points above chance;<sup class="cite"><a href="#ref-2">2</a></sup> benchmarks age fast.</li>
+  <li><b>Format sensitivity.</b> Section 2: the prompt is part of the metric.</li>
+</ul>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  “Lower perplexity means a better assistant.” Perplexity measures next-token prediction on a corpus. It does not tell you whether answers are correct, helpful or safe, which is why lesson 2 needs human and judge-based evals.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Can I compare the perplexity of two LLMs?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Only if they share a tokenizer and the evaluation protocol (corpus, context length, stride). Perplexity is the exponential of the average per-token negative log-likelihood, so a tokenizer that cuts text into more tokens gets an easier per-token task. Across tokenizers, normalise by words or characters (bits per character).</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How does MMLU differ from HumanEval as an eval?”</span>
+  </summary>
+  <p><b>A strong answer:</b> MMLU is multiple-choice knowledge over 57 subjects, usually scored by comparing the probabilities of the answer letters and reported as accuracy. HumanEval asks for code and runs unit tests, so it is generative and functional, and reported as pass@k from <var>n</var> samples per problem.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why not estimate pass@k as 1 − (1 − pass@1)<sup>k</sup>?”</span>
+  </summary>
+  <p><b>A strong answer:</b> That plug-in is a biased estimator. Draw <var>n</var> ≥ <var>k</var> samples, count <var>c</var> passes, and use 1 − C(<var>n</var>−<var>c</var>, <var>k</var>)/C(<var>n</var>, <var>k</var>), computed with the stable product so large binomials do not overflow.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“A new model gets 92% on a public benchmark. Do you believe it?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Ask three things: was the test set possibly in the training data (contamination: compare on a fresh matched set, as GSM1k did), is it saturated so that the gap to competitors is within noise, and was the prompt format, shot count and scoring mode the same as for the numbers I am comparing to.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_perplexity_passk.py</code>. Implement <code>perplexity</code>, <code>word_perplexity</code> and <code>pass_at_k</code>. The docstring gives shapes and the hand-computed values the checker uses.</p>
+
+<pre>uv run python learnzone/LLM101/13-evaluation/exercises/l0001_perplexity_passk.py</pre>
+
+<p>You are done when every line prints <code>OK</code>, including the cross-check against <code>math.comb</code> for <var>n</var> = 200.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>The mean of a NumPy array is <code>np.mean(logprobs)</code>; perplexity is <code>np.exp(-that)</code>. For word perplexity use <code>np.sum</code> and divide by <code>n_words</code> instead.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p><code>np.arange(n - c + 1, n + 1)</code> has shape <code>(c,)</code>. Compute <code>1.0 - k / that</code> element-wise, then <code>np.prod</code> it. Return <code>1.0</code> early when <code>n - c &lt; k</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def perplexity(logprobs):
+    return float(np.exp(-np.mean(logprobs)))
+
+def word_perplexity(logprobs, n_words):
+    return float(np.exp(-np.sum(logprobs) / n_words))
+
+def pass_at_k(n, c, k):
+    if n - c < k:
+        return 1.0
+    return float(1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1)))</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2107.03374">Chen et al.: “Evaluating Large Language Models Trained on Code” (2021)</a>
+  <span class="why">Read section 2.1 on functional correctness and pass@k, and the numpy listing of the estimator. It is the shortest path to defending your pass@k code in an interview.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does acc_norm exist?”, “derive the pass@k formula”, or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hugging Face. <a href="https://huggingface.co/docs/transformers/perplexity">“Perplexity of fixed-length models.”</a> <i>Transformers documentation.</i></li>
+    <li id="ref-2">Hendrycks, D. et al. (2020). <a href="https://arxiv.org/abs/2009.03300">“Measuring Massive Multitask Language Understanding.”</a> arXiv:2009.03300.</li>
+    <li id="ref-3">Cobbe, K. et al. (2021). <a href="https://arxiv.org/abs/2110.14168">“Training Verifiers to Solve Math Word Problems.”</a> arXiv:2110.14168.</li>
+    <li id="ref-4">Chen, M. et al. (2021). <a href="https://arxiv.org/abs/2107.03374">“Evaluating Large Language Models Trained on Code.”</a> arXiv:2107.03374.</li>
+    <li id="ref-5">EleutherAI. <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a> (README).</li>
+    <li id="ref-6">EleutherAI. <a href="https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/task_guide.md">lm-evaluation-harness task guide</a>.</li>
+    <li id="ref-7">Sclar, M. et al. (2023). <a href="https://arxiv.org/abs/2310.11324">“Quantifying Language Models’ Sensitivity to Spurious Features in Prompt Design.”</a> arXiv:2310.11324.</li>
+    <li id="ref-8">Zhang, H. et al. (2024). <a href="https://arxiv.org/abs/2405.00332">“A Careful Examination of Large Language Model Performance on Grade School Arithmetic.”</a> arXiv:2405.00332.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/evaluation-cheatsheet.html">↗ Evaluation cheat sheet</a>
+  <a href="0002-evals-from-real-failures.html">02 Open-ended evals and your own eval set →</a>
+</nav>
+
+</main>
+
+<script src="../assets/eval-widgets.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+EvalWidgets.tokenizerPpl(document.getElementById("tok"));
+EvalWidgets.passAtK(document.getElementById("passk"));
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "eval-lesson-0001",
+  questions: [
+    {
+      q: "Two models with different tokenizers score perplexity 9 and 14 on the same text. What follows?",
+      options: [
+        "The 9-perplexity model is better",
+        "The 14-perplexity model is better",
+        "Nothing; token counts may differ",
+        "Both models are equally good"
+      ],
+      answer: 2,
+      explain: "Perplexity averages over <i>tokens</i>. A finer tokenizer divides the same total log-probability across more tokens, so per-token perplexity is lower without any real improvement. Compare per word, or use a shared tokenizer."
+    },
+    {
+      q: "A model gives every actual next token probability 1/8. What is its perplexity?",
+      options: [
+        "Perplexity is 8",
+        "Perplexity is 3",
+        "Perplexity is 64",
+        "Perplexity is 0.125"
+      ],
+      answer: 0,
+      explain: "exp(−ln(1/8)) = 8: the model is as unsure as a uniform choice among 8 tokens. The 3 is log<sub>2</sub> 8, which is bits, not perplexity."
+    },
+    {
+      q: "How does the MMLU paper decide which answer a model chose?",
+      options: [
+        "Parse text it generates",
+        "Ask a stronger judge",
+        "Rank the four perplexities",
+        "Take the likeliest letter"
+      ],
+      answer: 3,
+      explain: "The paper takes the highest-probability option among the tokens A, B, C, D. That is log-likelihood scoring: no free text is generated, so there is nothing to parse."
+    },
+    {
+      q: "A closed API returns text but no token log-probs. Which lm-evaluation-harness task type can you run?",
+      options: [
+        "Only loglikelihood tasks",
+        "Only generate_until tasks",
+        "Only perplexity tasks",
+        "Absolutely every task"
+      ],
+      answer: 1,
+      explain: "Models that do not supply logits or logprobs can be used with <code>generate_until</code> tasks only. <code>loglikelihood</code>, <code>multiple_choice</code> and <code>loglikelihood_rolling</code> all need log-probs."
+    },
+    {
+      q: "You sampled n = 5 programs for one problem and c = 2 passed. What is the unbiased pass@2?",
+      options: [
+        "It equals 0.40",
+        "It equals 0.64",
+        "It equals 0.90",
+        "It equals 0.70"
+      ],
+      answer: 3,
+      explain: "1 − C(3,2)/C(5,2) = 1 − 3/10 = 0.7. The plug-in 1 − (1 − 2/5)<sup>2</sup> = 0.64 is the biased shortcut, and 0.4 is just pass@1."
+    },
+    {
+      q: "Which finding best suggests a model overfit a public benchmark?",
+      options: [
+        "Accuracy drops on fresh matched questions",
+        "Accuracy rises with extra few-shot examples",
+        "Accuracy varies a little between seeds",
+        "Accuracy sits below published human baselines"
+      ],
+      answer: 0,
+      explain: "GSM1k tested exactly this: new problems matched to GSM8K in style and difficulty, and some model families scored noticeably lower on them than on GSM8K."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replicate, Split, Average</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<style>
+  .dpx { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); font-size: 0.9rem; }
+  .dpx label { display: block; font-family: var(--mono); font-size: 0.75rem; margin: 0.4rem 0 0.2rem; }
+  .dpx input[type=range] { width: 100%; }
+  .dpx select { font: inherit; padding: 0.15rem 0.3rem; }
+  .dpx .out { font-family: var(--mono); font-size: 0.78rem; margin-top: 0.8rem; line-height: 1.7; }
+  .dpx .bar { height: 10px; border-radius: 3px; background: var(--q); }
+  .dpx .bar.b { background: var(--k); }
+  .dpx .fits { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+
+<p class="kicker">Data parallelism · Lesson 01 · ~30 min · <a href="../reference/data-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>Replicate, split, average</h1>
+<p class="subtitle">Why data parallelism is exactly large-batch training, and the one thing it does not fix.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain data parallelism in four sentences, say why it is mathematically the same as one big batch, say why it does <em>not</em> reduce memory per GPU, and prove the equivalence in about ten lines of NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">You train on 4 GPUs. Each computes a gradient on its own quarter of the batch. If every GPU just applied its <em>own</em> gradient, what would go wrong? What is the cheapest fix?</span>
+  </summary>
+  <p>Hold your guess. Section 1 gives the fix and section 2 shows why it is enough.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The recipe: four moves</h2>
+
+<p>Data parallelism (DP) “replicate[s] the model on several GPUs … and run[s] forward and backward passes on different micro-batches of data in parallel on each GPU.”<sup class="cite"><a href="#ref-1">1</a></sup>
+One training step then has four moves:</p>
+
+<ol>
+  <li><b>Replicate.</b> Every worker holds a full copy of the model and its own optimiser. All copies start from identical weights: PyTorch DDP broadcasts the rank-0 state to everyone when you wrap the model.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+  <li><b>Split.</b> The global batch is cut into <var>N</var> shards, one per worker. Each worker runs forward and backward on its shard only.</li>
+  <li><b>Average.</b> Different shards give different gradients, so the workers “average the gradients … using an operation called all-reduce,” during the backward pass and before the optimiser step.<sup class="cite"><a href="#ref-1">1</a></sup> All-reduce gives <em>every</em> participant the same result tensor.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+  <li><b>Step.</b> Each worker applies its own optimiser to the same averaged gradient. Same weights in, same gradient in, same weights out, so the replicas never drift apart.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+</ol>
+
+<p>That answers the prediction: without the average, each replica would follow a different gradient and the copies would diverge into <em>N</em> different models. Moving the average from the weights to the gradients is the crucial choice, and section 2 says why.</p>
+
+<span class="sidenote">All-reduce is a collective: every worker contributes a same-sized tensor, a reduction (sum, min, max…) is applied, and all get the result.<sup class="cite"><a href="#ref-3">3</a></sup> “Mean” is a sum followed by a divide by <var>N</var>. Lesson 2 opens the box to show how it is done efficiently.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Why it equals one big batch</h2>
+
+<p>Let worker <var>i</var> hold a shard <var>B<sub>i</sub></var> of <var>n</var> examples and compute the mean gradient of its per-example losses <var>ℓ</var>. Then average over <var>N</var> workers:</p>
+
+<p class="math">g<sub>i</sub> = (1/<var>n</var>) Σ<sub><var>x</var>∈<var>B<sub>i</sub></var></sub> ∇ℓ(<var>x</var>, <var>w</var>) &nbsp;&nbsp;⇒&nbsp;&nbsp; (1/<var>N</var>) Σ<sub><var>i</var></sub> g<sub>i</sub> = (1/<var>Nn</var>) Σ<sub><var>x</var>∈<var>B</var></sub> ∇ℓ(<var>x</var>, <var>w</var>)</p>
+
+<p>The right-hand side is the gradient of the mean loss over the whole batch of <var>Nn</var> examples. So one DP step <em>is</em> one large-batch SGD step: same gradient, same weights, same update. The PyTorch authors made this an explicit requirement: DDP “must be mathematically equivalent” to local training.<sup class="cite"><a href="#ref-4">4</a></sup>
+Goyal et al. phrase the same idea: with per-worker batch size <var>n</var> fixed and <var>k</var> workers, the update is that of a minibatch of size <var>kn</var>.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<div class="callout">
+  <span class="label">Why gradients, not weights</span>
+  Averaging <em>parameters</em> after local steps “is not mathematically equivalent to processing all input data locally, especially when the optimizer relies on past local gradients values (e.g., momentum).” Replica optimiser states would drift apart.<sup class="cite"><a href="#ref-4">4</a></sup> Averaging gradients keeps the optimiser input identical everywhere.
+</div>
+
+<h3>Two traps</h3>
+<ul>
+  <li><b>Normalise by the global batch.</b> Loss functions usually average over their local rows, but all-reduce primitives sum. Goyal et al.’s remark: normalise the per-worker loss by the <em>total</em> minibatch size <var>kn</var>, not the per-worker size <var>n</var>.<sup class="cite"><a href="#ref-5">5</a></sup> Equal shards make a plain mean correct. <b>Uneven shards</b> do not: you must weight each gradient by its shard size. The exercise checks exactly this.</li>
+  <li><b>It is equal, not identical to float bits.</b> In real arithmetic the two runs agree. In floating point, summing in a different order can change the last digits, so tests use a tolerance (<code>np.allclose</code>) rather than <code>==</code>.</li>
+</ul>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>What DP does not fix: memory</h2>
+
+<p>Each replica is a <em>whole</em> model, so adding GPUs adds throughput, not room. Hugging Face’s playbook is blunt: past a point, “throughput starts to drop … while the memory usage per GPU stays constant and is not affected by adding more DP ranks.”<sup class="cite"><a href="#ref-1">1</a></sup>
+It also assumes you can fit at least one sample’s forward pass (micro-batch size 1) on a single GPU, which “is not always the case.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>What does a replica hold? For mixed-precision training with Adam, with Ψ parameters, the playbook counts 2Ψ (BF16 weights) + 2Ψ (BF16 gradients) + 12Ψ (FP32 weights copy and two Adam states) = <b>16Ψ bytes</b> before any activations.<sup class="cite"><a href="#ref-1">1</a></sup> Try it:</p>
+
+<figure>
+  <div class="dpx" id="dpx">
+    <label>Model size Ψ: <select id="dpx-model"><option value="1">1B params</option><option value="7" selected>7B params</option><option value="70">70B params</option></select>
+      &nbsp; GPU memory: <select id="dpx-gpu"><option value="24">24 GB</option><option value="80" selected>80 GB</option></select></label>
+    <label>Workers N: <span id="dpx-nv">8</span><input id="dpx-n" type="range" min="1" max="64" value="8"></label>
+    <div class="out" id="dpx-out"></div>
+  </div>
+  <figcaption>Global batch fixed at 1,024 samples. Rows per worker shrink as <var>N</var> grows; states per worker (16Ψ, excluding activations) never move. The GPU-memory sizes are illustrative presets, not from a source.</figcaption>
+</figure>
+
+<p>At 7B, 16Ψ is 112 GB: a replica does not fit on an 80 GB card however many GPUs you add. The cure is to <em>shard</em> the states across the DP ranks, which the playbook introduces as ZeRO.<sup class="cite"><a href="#ref-1">1</a></sup> That is the next topic (FSDP). Remember the contrast with inference: the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV-cache memory lesson</a> showed memory limiting <em>batch size</em>; here memory limits whether the <em>model</em> fits at all.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“Explain data parallelism in 30 seconds.”</span>
+  </summary>
+  <p><b>A strong answer:</b> Every GPU keeps a full copy of the model. We split each batch across GPUs, each computes gradients on its shard, and an all-reduce averages those gradients so every GPU holds the same one. Each then applies the same optimiser step, so the replicas stay identical. It is equivalent to training with one large batch, so you get more throughput without changing the maths.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“Why is it equivalent to large-batch training?”</span>
+  </summary>
+  <p>The mean of equal-sized shard-mean gradients is the full-batch mean gradient. Identical starting weights plus identical averaged gradients give identical updates. With uneven shards you must weight by shard size.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“We have 64 GPUs but the model does not fit on one. Will data parallelism help?”</span>
+  </summary>
+  <p>No. Each replica holds the full weights, gradients and optimiser states (about 16 bytes per parameter for Adam in mixed precision), so memory per GPU does not fall with more workers. You need to shard that state (ZeRO/FSDP) or split the model (tensor or pipeline parallelism).</p>
+</details>
+<details class="recall">
+  <summary>Drill 4
+    <span class="prompt">“Why average gradients and not the weights?”</span>
+  </summary>
+  <p>Averaging weights is not equivalent to big-batch training, especially with momentum-style optimiser state, which would diverge across replicas. Averaged gradients make every optimiser see identical input.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/14-data-parallel/exercises/l0001_dp_equals_big_batch.py</code>. It simulates <var>N</var> = 4 workers on a linear-regression model. You write <code>local_gradient</code>, <code>all_reduce_mean</code> and <code>dp_step</code>, and the checker compares against one process on the full batch of 12 rows. It also demonstrates the uneven-shard trap.</p>
+
+<pre>uv run python learnzone/LLM101/14-data-parallel/exercises/l0001_dp_equals_big_batch.py</pre>
+
+<p>You’re done when every line prints <code>OK</code> and the uneven-shard lines print <code>False</code> then <code>True</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>The gradient of <code>mean((X @ w - y) ** 2)</code> is <code>(2 / n) * X.T @ (X @ w - y)</code>, where <code>n = len(y)</code>. Shapes: <code>X.T</code> is <code>(D, n)</code>, the residual is <code>(n,)</code>, the result is <code>(D,)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p><code>np.mean(grads, axis=0)</code> works on a list of equal-shape arrays and returns shape <code>(D,)</code>. In <code>dp_step</code>, compute one gradient per (weights, shard) pair, reduce <em>once</em>, then update every worker with the same result.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def local_gradient(w, X, y):
+    return (2 / len(y)) * X.T @ (X @ w - y)
+
+def all_reduce_mean(grads):
+    return np.mean(grads, axis=0)
+
+def dp_step(weights, shards, lr):
+    grads = [local_gradient(w, X, y) for w, (X, y) in zip(weights, shards)]
+    g = all_reduce_mean(grads)
+    return [w - lr * g for w in weights]</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The checker prints 20 numbers of memory for 4 workers × 5 weights. What would it print for plain DP with 400 workers, and why is that the seed of the next topic?</span>
+  </summary>
+  <p>2,000: the total grows with <var>N</var> while the useful information stays 5 numbers. Every replica is redundant. Sharding that redundancy away is what FSDP/ZeRO does.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Hugging Face: “The Ultra-Scale Playbook”, Data Parallelism section</a>
+  <span class="why">The best single overview of DP, the batch-size equation and where it breaks, with the memory accounting that motivates ZeRO. Read the Data Parallelism section after the exercise; skim the rest.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through why uneven shards break the plain mean” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hugging Face (nanotron). <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook: Training LLMs on GPU Clusters.”</a> Data Parallelism and ZeRO sections.</li>
+    <li id="ref-2">PyTorch. <a href="https://docs.pytorch.org/docs/2.15/notes/ddp.html">“Distributed Data Parallel” (design notes).</a> Internal Design.</li>
+    <li id="ref-3">Li, S. et al. (2020). <a href="https://arxiv.org/abs/2006.15704">“PyTorch Distributed: Experiences on Accelerating Data Parallel Training.”</a> VLDB 2020. §2.3 AllReduce.</li>
+    <li id="ref-4">Li et al. (2020), same paper: §2.2 (parameter averaging) and §3 intro (mathematical equivalence).</li>
+    <li id="ref-5">Goyal, P. et al. (2017). <a href="https://arxiv.org/abs/1706.02677">“Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour.”</a> §2.3 (per-worker batch) and §3, Remark 3.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/data-parallel-cheatsheet.html">↗ Data parallelism cheat sheet</a>
+  <a href="0002-making-dp-efficient.html">02 Making DP efficient →</a>
+</nav>
+
+</main>
+
+<script src="../../assets/quiz.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function fmt(x) { return (x >= 100 ? x.toFixed(0) : x.toFixed(1)); }
+  function update() {
+    var n = +$("dpx-n").value, psi = +$("dpx-model").value, gpu = +$("dpx-gpu").value, gbs = 1024;
+    var states = 16 * psi; // GB: 16 bytes per param, params in billions
+    $("dpx-nv").textContent = n;
+    var rows = gbs / n;
+    $("dpx-out").innerHTML =
+      "Samples per worker: <b>" + (rows % 1 ? rows.toFixed(1) : rows) + "</b> of " + gbs + "<div class='bar b' style='width:" + (100 / n) + "%'></div>" +
+      "Weights+grads+optimiser per worker: <b>" + fmt(states) + " GB</b> (every worker, always)<div class='bar' style='width:" + Math.min(100, states / gpu * 100) + "%'></div>" +
+      "Total across the cluster: " + fmt(states * n) + " GB for " + fmt(states) + " GB of unique information<br>" +
+      "<span class='fits'>" + (states <= gpu ? "Fits" : "Does NOT fit") + " in " + gpu + " GB, before activations.</span>";
+  }
+  ["dpx-n", "dpx-model", "dpx-gpu"].forEach(function (id) { $(id).addEventListener("input", update); });
+  update();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dp-lesson-0001",
+  questions: [
+    {
+      q: "In data parallelism on 4 GPUs, what differs between the replicas at the start of a step?",
+      options: [
+        "The model weights they hold",
+        "The optimiser state they keep",
+        "The data shard they process",
+        "The loss function they use"
+      ],
+      answer: 2,
+      explain: "Weights and optimiser state start identical on every replica (DDP broadcasts rank 0’s state at construction). Only the data differs, which is why gradients differ and must be averaged."
+    },
+    {
+      q: "What does an all-reduce (mean) over gradients do?",
+      options: [
+        "Sends every gradient to rank 0",
+        "Gives every worker the mean gradient",
+        "Averages the weights after each step",
+        "Keeps one gradient slice per worker"
+      ],
+      answer: 1,
+      explain: "All-reduce returns the same reduced tensor to every participant. Sending to rank 0 is a reduce; keeping one slice per worker is a reduce-scatter (lesson 2)."
+    },
+    {
+      q: "Four workers each compute a mean-loss gradient on 8 rows. The full batch has 32 rows. How do they relate?",
+      options: [
+        "Their mean equals the full-batch gradient",
+        "Their sum equals the full-batch gradient",
+        "Each one already equals the full-batch gradient",
+        "Their mean needs another correction factor"
+      ],
+      answer: 0,
+      explain: "With equal shard sizes, the mean of shard-mean gradients is exactly the gradient of the mean loss over all 32 rows. A sum would be 4 times too large."
+    },
+    {
+      q: "A 7B model trains with plain DP and Adam in mixed precision (about 16 bytes per parameter). You go from 8 to 64 GPUs. What happens to memory per GPU for weights, gradients and optimiser states?",
+      options: [
+        "Drops eightfold because the replicas share",
+        "Drops somewhat because the batches shrink",
+        "Grows because more replicas need buffers",
+        "Stays the same on every GPU"
+      ],
+      answer: 3,
+      explain: "Every replica holds the full 16Ψ (about 112 GB at 7B). More workers add throughput, not memory headroom. Sharding the states (ZeRO/FSDP) is what divides it by the number of workers."
+    },
+    {
+      q: "Why does DDP all-reduce gradients rather than averaging parameters after each local step?",
+      options: [
+        "Averaging parameters needs far more bandwidth",
+        "Momentum states would drift apart silently",
+        "Gradients are always smaller than weights",
+        "All-reduce cannot operate on weight tensors"
+      ],
+      answer: 1,
+      explain: "Parameter averaging is not equivalent to processing all the data locally, particularly with momentum, because per-replica optimiser state diverges. Gradient averaging keeps all optimisers fed identically."
+    },
+    {
+      q: "Three workers hold 2, 1 and 9 examples, each with a mean-loss gradient. Which combination recovers the full-batch gradient?",
+      options: [
+        "Plain mean of local gradients",
+        "Median of the local gradients",
+        "Mean weighted by shard size",
+        "Gradient from the largest shard"
+      ],
+      answer: 2,
+      explain: "Each local gradient is a mean over its own rows, so it must be weighted by how many rows it covers (2/12, 1/12, 9/12). Equivalently, normalise each worker’s loss by the global batch size, as in Goyal et al.’s Remark 3."
+    }
+  ]
+});
+</script>
+</body>
+</html>

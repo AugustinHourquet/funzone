@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observability and monitoring</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 12 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Observability and monitoring</h1>
+<p class="subtitle">Name every step of the loop the standard way. Then page only on what users feel.</p>
+
+<div class="win"><strong>Today's win:</strong> you name the span (name, kind, attributes) for each step of an extraction agent's loop, per the OpenTelemetry GenAI conventions, and keep six alerts, each with a signal, attribute, threshold, window and action.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An extraction agent's p95 session latency is twice its p50. Would a faster model fix the p95? What would you look at to know?</span>
+  </summary>
+  <p>Hold your guess. Section 04 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>A trace per run</h2>
+<p>An <a href="../reference/glossary.html#agent">agent</a> takes a different path on each input (lesson 1). A log of the final answer cannot say which step was slow, failed or looped. A <a href="../reference/glossary.html#trace">trace</a> records one run; each <a href="../reference/glossary.html#span">span</a> is one timed step. Mistral AI Studio: “Every request in your AI application becomes a trace: a tree of spans representing every step in the execution chain.”<sup class="cite"><a href="#ref-12">12</a></sup> Spans also carry the token counts behind <a href="../reference/glossary.html#cost-per-task">cost per task</a> (lesson 3).</p>
+
+<h2><span class="num">02</span>One standard, still in development</h2>
+<p>OpenTelemetry is an open, vendor-neutral standard and SDK set for traces, metrics and logs; Mistral AI Studio collects traces with it.<sup class="cite"><a href="#ref-12">12</a></sup> Its semantic conventions are agreed names for spans and attributes, so any backend can read them. An attribute is a key-value pair on a span, such as <code>gen_ai.tool.name=get_page</code>.</p>
+<p>The GenAI conventions have their own repository, with no tagged release. The README and every sub-page read here carry “<strong>Status</strong>: Development”.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-2">2</a>, <a href="#ref-3">3</a>, <a href="#ref-4">4</a></sup> Almost every <code>gen_ai.*</code> attribute is Development; <code>error.type</code> and <code>server.address</code> are Stable.<sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-3">3</a></sup> So take names from the repository, not from blogs: older names such as <code>gen_ai.client.token.usage</code> do not appear on the pages read today.<sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-7">7</a></sup> And pin your instrumentation library version.</p>
+<p><strong>Content is off by default.</strong> Content capture means recording prompts, completions and <a href="../reference/glossary.html#tool">tool</a> arguments on spans. “Capturing model instructions, prompts, completions, retrieval queries, prompt template variables, and memory records is gated by an explicit user opt-in.” The switch “MUST be named <code>OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT</code>”; the default is <code>NO_CONTENT</code>. Output messages are “likely to contain sensitive information including user/PII data.”<sup class="cite"><a href="#ref-6">6</a></sup> For a bank, keep it off in the shared store (lesson 13).</p>
+
+<h2><span class="num">03</span>Three spans for one loop</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Step</th><th>Span name</th><th>Kind</th><th>Attributes to set</th></tr></thead>
+  <tbody>
+    <tr><td>Whole run, in-process agent</td><td><code>invoke_agent {gen_ai.agent.name}</code></td><td>INTERNAL</td><td><code>gen_ai.operation.name=invoke_agent</code>, <code>gen_ai.agent.name</code>, <code>gen_ai.conversation.id</code>, <code>gen_ai.usage.input_tokens</code>, <code>gen_ai.usage.output_tokens</code><sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-5">5</a></sup></td></tr>
+    <tr><td>Model call</td><td><code>chat mistral-large-4-0</code></td><td>CLIENT</td><td><code>gen_ai.provider.name=mistral</code>, <code>gen_ai.request.model</code>, <code>gen_ai.response.model</code>, both usage counts, <code>gen_ai.response.finish_reasons</code><sup class="cite"><a href="#ref-2">2</a></sup></td></tr>
+    <tr><td>Tool call</td><td><code>execute_tool {gen_ai.tool.name}</code></td><td>INTERNAL</td><td><code>gen_ai.tool.name</code>, <code>gen_ai.tool.call.id</code>, <code>error.type</code> on failure<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>Model span.</strong> The name “SHOULD be <code>{gen_ai.operation.name} {gen_ai.request.model}</code>”. Mistral's provider value is <code>mistral</code>, not <code>mistral_ai</code>.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+  <li><strong>Tool span.</strong> “<strong>Span kind</strong> SHOULD be <code>INTERNAL</code>.” Arguments and results are Opt-In attributes, flagged as possibly sensitive. <code>error.type</code> is required when the call fails.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+  <li><strong>Agent span.</strong> A remote agent service gets a CLIENT span instead; the attributes above were read on that variant's page.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-5">5</a></sup></li>
+  <li><strong>Nesting.</strong> In this course, chat and tool spans are children of the <code>invoke_agent</code> span.</li>
+</ul>
+<p><strong>Metrics.</strong> <code>gen_ai.client.inference.duration</code> and <code>gen_ai.client.invoke_agent.duration</code> are histograms in seconds; token counters such as <code>gen_ai.client.inference.usage.input_tokens</code> count in <code>{token}</code>.<sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-5">5</a>, <a href="#ref-7">7</a></sup></p>
+<p><strong>In Python.</strong> Nested <code>with tracer.start_as_current_span(...)</code> blocks give nested spans. On failure, call <code>set_status(Status(StatusCode.ERROR))</code> and <code>record_exception(ex)</code> together.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+
+<h2><span class="num">04</span>Worked example: one session</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>All volumes, durations, token counts, rates and thresholds in sections 04 and 05 are illustrative. Only the Mistral prices and the burn-rate parameters are sourced.</p>
+</div>
+<p><code>report-extractor</code>, at a regulated lender, reads one annual report and writes net debt, EBITDA and page citations to PostgreSQL. Mistral Large 4. 2,000 reports a day.</p>
+<pre><code>invoke_agent report-extractor   INTERNAL  12.1 s  in=24000 out=1600
+├─ chat mistral-large-4-0       CLIENT     1.2 s  in=6000  out=400
+├─ execute_tool search_filings  INTERNAL   0.3 s
+├─ chat mistral-large-4-0       CLIENT     1.2 s
+├─ execute_tool get_page        INTERNAL   0.4 s
+├─ chat mistral-large-4-0       CLIENT     1.2 s
+├─ execute_tool extract_table   INTERNAL   6.5 s  &lt;- scanned PDF, OCR
+├─ chat mistral-large-4-0       CLIENT     1.2 s
+└─ execute_tool write_record    INTERNAL   0.1 s</code></pre>
+<p>No prompt or tool argument is recorded: the report holds client financials.</p>
+<p><strong>Reading it.</strong> Model time is 4 × 1.2 = 4.8 s (40%); <code>extract_table</code> alone is 6.5 s (54%). The slow step is a tool. A faster model saves at most 4.8 s; fixing OCR saves more.</p>
+<p><strong>Cost.</strong> Mistral's docs list Large 4 at 0.7 USD in and 2.1 USD out per million tokens, read 2026-11-12 (currency selector unread; prices change).<sup class="cite"><a href="#ref-13">13</a></sup> 24,000 × 0.7 / 10<sup>6</sup> + 1,600 × 2.1 / 10<sup>6</sup> = 0.0202 USD per session, 40.32 USD a day.</p>
+
+<h2><span class="num">05</span>From spans to alerts</h2>
+<p><strong>Four golden signals.</strong> “If you can only measure four metrics of your user-facing system, focus on these four”: latency (“The time it takes to service a request.”), traffic (demand), errors (failed requests, including those failed by policy, such as a missed time limit) and saturation (“How "full" your service is.”).<sup class="cite"><a href="#ref-9">9</a></sup></p>
+<p><strong>Measure the tail, split by outcome.</strong> “if you're not measuring your distribution, the idea that most of your requests are near the mean is just hopeful thinking.”<sup class="cite"><a href="#ref-9">9</a></sup> Tail latency (p95) is the latency 95% of requests stay under. Keep failed requests separate: “a slow error is even worse than a fast error!”<sup class="cite"><a href="#ref-9">9</a></sup></p>
+<p><strong>Page on symptoms.</strong> “Every page should be actionable”, and it is “better to spend much more effort on catching symptoms than causes”.<sup class="cite"><a href="#ref-9">9</a></sup> A page interrupts someone now; a ticket waits for working hours. Judge alerts by precision (“The proportion of events detected that were significant”), recall, detection time and reset time.<sup class="cite"><a href="#ref-10">10</a></sup></p>
+<p><strong>Burn rate.</strong> An SLO (service level objective) is a target for a measured behaviour over a period; its error budget is 1 − SLO. “Burn rate is how fast, relative to the SLO, the service consumes the error budget.” For a 99.9% SLO, the workbook starts by paging at burn rate 14.4 over 1 hour and 5 minutes (2% of budget).<sup class="cite"><a href="#ref-10">10</a></sup> Here, with a 99% SLO: 14.4% failing for one hour spends 14.4 / 720 = 2% of a 30-day budget, about 12 failed sessions out of 83.</p>
+<p><strong>Quality.</strong> Score sampled live traces with a <a href="../reference/glossary.html#judge">judge</a>, asynchronously, and “track confidence intervals for production metrics.” “If the lower bound crosses your threshold, investigate further.” The judge blocks nothing; blocking is a <a href="../reference/glossary.html#guardrail">guardrail</a>'s job (<a href="0009-evals-agents-ci-gates.html">lesson 9</a>).<sup class="cite"><a href="#ref-11">11</a></sup> Mistral's observability page does not mention alerts; you write them.<sup class="cite"><a href="#ref-12">12</a></sup></p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Signal</th><th>Reads</th><th>Threshold, window</th><th>Action</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Budget burn (errors)</td><td><code>invoke_agent</code> spans with <code>error.type</code> or failing the SLO</td><td>burn rate &gt; 14.4, 1 h and 5 min</td><td>Page</td></tr>
+    <tr><td>2</td><td>Slow sessions (latency)</td><td>p95 <code>invoke_agent</code> duration, successes only</td><td>&gt; 60 s, 30 min</td><td>Page in hours, else ticket</td></tr>
+    <tr><td>3</td><td>Traffic drop</td><td>count of <code>invoke_agent</code> spans</td><td>&lt; 30% of same hour last week, 1 h</td><td>Ticket</td></tr>
+    <tr><td>4</td><td>Tool failing (cause)</td><td><code>execute_tool</code> spans with <code>error.type</code>, per <code>gen_ai.tool.name</code></td><td>&gt; 5%, 1 h</td><td>Ticket</td></tr>
+    <tr><td>5</td><td>Cost drift</td><td><code>gen_ai.usage.*</code> and chat spans per session</td><td>p95 tokens &gt; 2× 7-day baseline, or &gt; 12 chat spans</td><td>Ticket</td></tr>
+    <tr><td>6</td><td>Quality</td><td>judge pass rate, 5% trace sample</td><td>95% CI lower bound &lt; 95%, daily</td><td>Ticket</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Alert 5 stands in for saturation by this course's convention. Alert 1 pages because users feel it; alert 4 is a cause hidden behind a retry.<sup class="cite"><a href="#ref-9">9</a></sup></p>
+
+<h2><span class="num">06</span>Practice</h2>
+<p><strong>Part A. Name the spans.</strong> Write name, kind and two attributes beyond <code>gen_ai.operation.name</code> for: (1) one report's session; (2) a Mistral Large 4 call; (3) <code>extract_table</code> on page 47; (4) a <code>get_page</code> call that timed out.</p>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Write yours first.</span></summary>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Step</th><th>Span</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>invoke_agent report-extractor</code>, INTERNAL; <code>gen_ai.agent.name</code>, <code>gen_ai.usage.input_tokens</code></td><td>In-process agent.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-5">5</a></sup></td></tr>
+      <tr><td>2</td><td><code>chat mistral-large-4-0</code>, CLIENT; <code>gen_ai.provider.name=mistral</code>, <code>gen_ai.usage.output_tokens</code></td><td>Model span name and provider value.<sup class="cite"><a href="#ref-2">2</a></sup></td></tr>
+      <tr><td>3</td><td><code>execute_tool extract_table</code>, INTERNAL; <code>gen_ai.tool.name</code>, <code>gen_ai.tool.call.id</code></td><td>Tool span.<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+      <tr><td>4</td><td><code>execute_tool get_page</code>, INTERNAL; <code>gen_ai.tool.name</code>, <code>error.type</code></td><td><code>error.type</code> is required when the operation errors.<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+    </tbody>
+  </table>
+  </div>
+</details>
+<p><strong>Part B. Page, ticket or drop.</strong> The six you keep are section 05's alerts.</p>
+<div id="practice"></div>
+<p><strong>Part C. Low traffic.</strong> Defaults reproduce section 05. Set sessions per day to 200: how many failures would trigger the page?</p>
+<div id="calc"></div>
+<details class="recall">
+  <summary>Answer to Part C <span class="prompt">Run the calculator first.</span></summary>
+  <p>The calculator shows 1.2 failures in the 1-hour window, so one or two failed sessions page. A 5-minute window holds under one session (200 / 288 ≈ 0.7). At low traffic the burn-rate page is noisy; the thresholds here stay illustrative.</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/12-otel-spans &amp;&amp; uv run lab.py</code>. <a href="../labs/12-otel-spans/">Lab folder</a>. Offline; all values are simulated fixture values. Turn on <code>--fault get_page:0.2</code> and watch which alert fires, and what happens to tokens.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Every report the agent processes leaves a timed record of each step, without storing your clients' figures unless you choose to. Six alerts watch for failures, slowness, stalled volume, broken tools, cost drift and quality drops, and only the ones your users would feel wake anyone up. That means problems are found in minutes from the record, not weeks later from an analyst's complaint, and the same record shows where to spend to make it faster or cheaper.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Overnight, p95 latency of the extraction agent doubled, from 15 s to 30 s. Error rate is flat. Walk me through finding the cause with your traces, and say whether anyone should have been paged.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Paging.</strong> Only if the latency SLO is breached for users.<sup class="cite"><a href="#ref-9">9</a></sup> With a 60 s p95 SLO (illustrative), this is a ticket, read in the morning. A flat error rate rules out failures hiding in the latency numbers.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+      <li><strong>Split by span type.</strong> Compare per-span duration distributions before and after. Group <code>execute_tool</code> spans by <code>gen_ai.tool.name</code> and <code>chat</code> spans by <code>gen_ai.request.model</code> and <code>gen_ai.response.model</code>.<sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-3">3</a></sup></li>
+      <li><strong>Count spans per session.</strong> If chat spans per <code>invoke_agent</code> rose, the agent is looping or retrying: more steps, more tokens. Check <code>gen_ai.usage.input_tokens</code> per session and tool <code>error.type</code> hidden behind retries.</li>
+      <li><strong>Chat spans slower at the same token counts:</strong> the provider or the network. Check <code>server.address</code> and whether <code>gen_ai.response.model</code> changed. <strong>Tokens up:</strong> context grew. Check <code>gen_ai.usage.cache_read.input_tokens</code> for a lost <a href="../reference/glossary.html#prefix-cache">prefix cache</a> (lesson 18).<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>One tool slower:</strong> look at its inputs. A new batch of scanned reports makes <code>extract_table</code> slow with no regression. Traffic mix is a cause, not a bug.</li>
+      <li><strong>Close.</strong> Add a dashboard panel per span type, and decide whether a per-tool latency ticket is worth its precision.<sup class="cite"><a href="#ref-10">10</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/README.md">“Semantic Conventions for Generative AI”</a>, OpenTelemetry, GitHub, main branch</span>
+  <span class="why">README, then <code>execute-tool.md</code> and <code>gen-ai-agent-spans.md</code>. The vendor-neutral source of span names; its Development status is itself an interview point. For alerts, <a href="https://sre.google/workbook/alerting-on-slos/">“Alerting on SLOs”</a>. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your six alerts and ask which one would page too often. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">OpenTelemetry, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/README.md">“Semantic Conventions for Generative AI”</a>, GitHub <code>open-telemetry/semantic-conventions-genai</code>, <code>docs/gen-ai/README.md</code>, main branch, no tagged release, undated, read 2026-11-12. Header.</li>
+    <li id="ref-2">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md">“Client Inference”</a>, <code>client-inference.md</code>, read 2026-11-12. Inference span, attribute table, provider values, metrics.</li>
+    <li id="ref-3">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md">“Execute Tool”</a>, <code>execute-tool.md</code>, read 2026-11-12. Span section and attribute table.</li>
+    <li id="ref-4">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md">“Agent spans”</a>, <code>gen-ai-agent-spans.md</code>, read 2026-11-12. Invoke agent internal span; plan span.</li>
+    <li id="ref-5">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-invoke-agent.md">“Client Agent Invocations”</a>, <code>client-invoke-agent.md</code>, read 2026-11-12. Attribute table and metrics.</li>
+    <li id="ref-6">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md">“Model spans”</a>, <code>gen-ai-spans.md</code>, read 2026-11-12. Content-recording section.</li>
+    <li id="ref-7">Same repository, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-token-metrics.md">“Inference Token Metrics”</a>, <code>gen-ai-token-metrics.md</code>, read 2026-11-12 (first 100,000 of 216,794 characters).</li>
+    <li id="ref-8">OpenTelemetry, <a href="https://opentelemetry.io/docs/languages/python/instrumentation/">“Instrumentation” (Python)</a>, opentelemetry.io, no date shown, read 2026-11-12. Paraphrased.</li>
+    <li id="ref-9">Rob Ewaschuk, ed. Betsy Beyer, <a href="https://sre.google/sre-book/monitoring-distributed-systems/">“Chapter 6 - Monitoring Distributed Systems”</a>, <em>Site Reliability Engineering</em>, Google, 2016. “The Four Golden Signals”; “Worrying About Your Tail”; “Symptoms Versus Causes”; “Tying These Principles Together”. Traffic and errors are paraphrased.</li>
+    <li id="ref-10">Steven Thurgood with Jess Frame, Anthony Lenton, Carmela Quinito, Anton Tolchanov and Nejc Trdin, <a href="https://sre.google/workbook/alerting-on-slos/">“Chapter 5 - Alerting on SLOs”</a>, <em>The Site Reliability Workbook</em>, Google, 2018. Alerting considerations; multiwindow, multi-burn-rate table.</li>
+    <li id="ref-11">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, 18 Sep 2026, modified 21 Sep 2026. “Q: How are evaluations used differently in CI/CD vs. monitoring production?”; “Q: What's the difference between guardrails &amp; evaluators?”</li>
+    <li id="ref-12">Mistral AI, <a href="https://docs.mistral.ai/studio/observability">“Observability”</a>, docs, undated, read 2026-11-12. Paraphrased except the quoted sentence.</li>
+    <li id="ref-13">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">“API pricing”</a>, docs, undated, read 2026-11-12. Generalist models table. Currency selector not resolved. Prices change.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0011-hallucination-management.html">← Previous: hallucination management</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0013-auditability-governance.html">Next: auditability and governance →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0012-alerts",
+  categories: [
+    { key: "page", label: "Page" },
+    { key: "ticket", label: "Ticket" },
+    { key: "drop", label: "Drop" }
+  ],
+  items: [
+    { text: "Session failure rate burns the error budget at 14.4&times; over both 1 hour and 5 minutes.",
+      answer: "page",
+      explain: "A user-facing symptom, with the workbook's burn-rate parameters. <a href=\"#ref-9\">[9]</a> <a href=\"#ref-10\">[10]</a>" },
+    { text: "Mean session latency above 10 s.",
+      answer: "drop",
+      explain: "The mean hides the tail. Rewrite it as p95 on successful sessions. <a href=\"#ref-9\">[9]</a>" },
+    { text: "<code>extract_table</code> error rate above 5% over 1 hour; sessions still succeed through a retry.",
+      answer: "ticket",
+      explain: "A cause, not a symptom users feel. Fix it in working hours. <a href=\"#ref-9\">[9]</a>" },
+    { text: "p95 latency of successful sessions above 60 s over 30 minutes, during business hours.",
+      answer: "page",
+      explain: "A latency symptom, measured on successful requests only. Outside business hours this course makes it a ticket. <a href=\"#ref-9\">[9]</a>" },
+    { text: "Any single span longer than 10 s.",
+      answer: "drop",
+      explain: "Not actionable: it fires on every scanned PDF. Low precision. <a href=\"#ref-9\">[9]</a> <a href=\"#ref-10\">[10]</a>" },
+    { text: "p95 tokens per session above twice the 7-day baseline.",
+      answer: "ticket",
+      explain: "Cost drift or a loop. It moves cost per task (lesson 3) but no user is waiting on it." },
+    { text: "Lower bound of the 95% confidence interval on the judge pass rate below 95%, on a daily sample.",
+      answer: "ticket",
+      explain: "“investigate further”. The judge runs after the answer, so it blocks nothing. <a href=\"#ref-11\">[11]</a>" },
+    { text: "Report volume below 30% of the same hour last week.",
+      answer: "ticket",
+      explain: "A traffic signal, likely an upstream stall. Worth a look, not a wake-up. <a href=\"#ref-9\">[9]</a>" }
+  ]
+});
+
+/* Brief 12 calculator spec. Prices: Mistral Large 4, docs, read 2026-11-12. Burn-rate parameters: SRE workbook. Other defaults illustrative. */
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "sessionsPerDay", label: "Sessions per day", value: 2000, min: 1, step: 100, unit: "illustrative" },
+    { key: "chatCalls", label: "Chat calls per session", value: 4, min: 1, step: 1, unit: "illustrative" },
+    { key: "inPerCall", label: "Input tokens per chat call", value: 6000, min: 0, step: 500, unit: "illustrative" },
+    { key: "outPerCall", label: "Output tokens per chat call", value: 400, min: 0, step: 50, unit: "illustrative" },
+    { key: "priceIn", label: "Input price", value: 0.7, min: 0, step: 0.05, unit: "USD/M tokens · Large 4, read 2026-11-12" },
+    { key: "priceOut", label: "Output price", value: 2.1, min: 0, step: 0.05, unit: "USD/M tokens · Large 4, read 2026-11-12" },
+    { key: "slo", label: "Session success SLO", value: 0.99, min: 0.5, max: 0.9999, step: 0.001, unit: "illustrative" },
+    { key: "burnRate", label: "Page burn rate", value: 14.4, min: 0, step: 0.1, unit: "SRE workbook" },
+    { key: "longWindowH", label: "Long window", value: 1, min: 0.1, step: 0.5, unit: "hours · SRE workbook" },
+    { key: "budgetDays", label: "Error-budget period", value: 30, min: 1, step: 1, unit: "days · SRE workbook example" }
+  ],
+  outputs: [
+    { label: "Cost per session",
+      compute: function (v) { return v.chatCalls * (v.inPerCall * v.priceIn + v.outPerCall * v.priceOut) / 1e6; },
+      format: Calc.fmt.money("USD", 5) },
+    { label: "Cost per day",
+      compute: function (v) { return v.chatCalls * (v.inPerCall * v.priceIn + v.outPerCall * v.priceOut) / 1e6 * v.sessionsPerDay; },
+      format: Calc.fmt.money("USD") },
+    { label: "Error budget per day",
+      compute: function (v) { return v.sessionsPerDay * (1 - v.slo); },
+      format: Calc.fmt.unit("failed sessions", 1) },
+    { label: "Failure rate that pages",
+      compute: function (v) { return v.burnRate * (1 - v.slo); },
+      format: Calc.fmt.percent(1) },
+    { label: "Sessions in the long window",
+      compute: function (v) { return v.sessionsPerDay / 24 * v.longWindowH; },
+      format: Calc.fmt.number(1) },
+    { label: "Failures in the long window at that rate",
+      compute: function (v) { return v.sessionsPerDay / 24 * v.longWindowH * v.burnRate * (1 - v.slo); },
+      format: Calc.fmt.number(1) },
+    { label: "Budget spent by one long window",
+      compute: function (v) { return v.burnRate * v.longWindowH / (v.budgetDays * 24); },
+      format: Calc.fmt.percent(1) }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0012",
+  questions: [
+    { q: "Per the GenAI conventions, what is the span name for a call to the tool <code>get_page</code>?",
+      options: [
+        "<code>invoke_tool get_page</code>",
+        "<code>get_page execute_tool</code>",
+        "<code>execute_tool get_page</code>",
+        "<code>gen_ai.tool.call get_page</code>"
+      ],
+      answer: 2,
+      explain: "“<strong>Span name</strong> SHOULD be <code>execute_tool {gen_ai.tool.name}</code>.” Kind INTERNAL. <a href=\"#ref-3\">[3]</a>" },
+    { q: "Mean session latency is 7 s and looks healthy. Why alert on p95 instead?",
+      options: [
+        "p95 is cheaper to compute than means",
+        "Mean latency is undefined for agent spans",
+        "The spec forbids alerting on mean values",
+        "Averages hide a slow tail of requests"
+      ],
+      answer: 3,
+      explain: "If you do not measure the distribution, assuming requests sit near the mean is hopeful thinking. A few scanned reports at 12 s vanish into a healthy mean. <a href=\"#ref-9\">[9]</a>" },
+    { q: "Which alert should wake an engineer at night?",
+      options: [
+        "One tool's error rate above five percent",
+        "Error budget burning 14.4 times too fast",
+        "Token spend per session up twenty percent",
+        "A single span slower than ten seconds"
+      ],
+      answer: 1,
+      explain: "Pages must be actionable and target symptoms users feel. The workbook pages at burn rate 14.4 over 1 hour and 5 minutes. The others are tickets or noise. <a href=\"#ref-9\">[9]</a> <a href=\"#ref-10\">[10]</a>" },
+    { q: "A bank runs the agent. By default, are prompts recorded on spans?",
+      options: [
+        "Not recorded unless the operator opts in",
+        "Always recorded so audits can replay them",
+        "Recorded but hashed by the SDK default",
+        "Recorded only on spans with an error"
+      ],
+      answer: 0,
+      explain: "Capturing prompts and completions “is gated by an explicit user opt-in”; the default is <code>NO_CONTENT</code>. <a href=\"#ref-6\">[6]</a>" },
+    { q: "Lesson 1. In an agent, as opposed to a workflow, who picks the next tool?",
+      options: [
+        "The developer, in fixed code paths",
+        "The tool, through its parameter schema",
+        "The model, inside the harness loop",
+        "The user, by approving each step"
+      ],
+      answer: 2,
+      explain: "In a workflow the path is fixed in code. In an agent the model decides the next step and when to stop. That is why each run needs its own trace." },
+    { q: "Lesson 3. Token counts from <code>gen_ai.usage.*</code> feed which business metric?",
+      options: [
+        "Baseline cost of the manual process today",
+        "Cost per task, with review and errors",
+        "Break-even volume for the build cost only",
+        "Cost per token as the headline metric"
+      ],
+      answer: 1,
+      explain: "Cost per task: tokens, infrastructure, human review and error handling. Cost per token alone is not a business metric. Section 04: 0.0202 USD of tokens per session." }
+  ]
+});
+</script>
+</body>
+</html>

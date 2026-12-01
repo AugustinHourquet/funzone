@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capacity planning and scaling</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 17 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Capacity planning and scaling</h1>
+<p class="subtitle">Size from requests served within the latency target, not from peak tokens per second.</p>
+
+<div class="win"><strong>Today's win:</strong> from tokens per request, peak requests per second and a latency SLO, you size the NVIDIA L4 GPUs a 7B model needs and name which of batching, prefix caching or prefill/decode disaggregation changes the answer.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">One L4 serves 16 requests at once within the latency target. You let it take 32. Does output tokens per second double? What happens to the time to the first token?</span>
+  </summary>
+  <p>Hold your guess. Sections 02 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Two phases, two limits</h2>
+<p>Prefill reads the prompt: its tokens “are processed in parallel”. Decode produces text “one ‘token’ at a time”. Databricks engineers, 12 Oct 2023: “Generating the first token is typically compute-bound, while subsequent decoding is memory-bound operation.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>DistServe names each phase's latency: “time to first token (TTFT) for the prefill phase” and “time per output token (TPOT) of each request for the decoding phase.”<sup class="cite"><a href="#ref-2">2</a></sup> So one request takes:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p class="math">latency = <a href="../reference/glossary.html#ttft">TTFT</a> + <a href="../reference/glossary.html#tpot">TPOT</a> × output tokens</p>
+<p>Decode is memory-bound because each step reads all the weights plus the batch's <a href="../reference/glossary.html#kv-cache">KV cache</a>. Model bandwidth utilisation (MBU) is achieved memory bandwidth over peak memory bandwidth.<sup class="cite"><a href="#ref-1">1</a></sup> At 100% MBU that gives a floor; real TPOT sits above it:</p>
+<p class="math">TPOT ≥ (weights + KV read per step) ÷ memory bandwidth</p>
+
+<h2><span class="num">02</span>Memory sets the concurrency ceiling</h2>
+<p>The PagedAttention paper: “the key-value cache (KV cache) memory for each request is huge”, and wasted memory ends up “limiting the batch size.”<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p>Three engine flags set the budget.<sup class="cite"><a href="#ref-4">4</a></sup> <code>--gpu-memory-utilization</code> is “The fraction of GPU memory to be used for the model executor”; default 0.92, read 2026-11-12. <code>--max-num-seqs</code> caps sequences per iteration; <code>--max-model-len</code> caps prompt plus output. Memory left after weights and overhead holds the KV cache; divide by KV bytes per token (the <a href="../../LLM101/01-kv-caching/">LLM101 formula</a>), then tokens per request, for the requests that fit at once.</p>
+<p>Past that ceiling, requests wait or are preempted: the engine drops a running request's KV cache and recomputes it later. vLLM warns that “preemption and recomputation can adversely affect end-to-end latency.”<sup class="cite"><a href="#ref-5">5</a></sup> Watch <code>vllm:num_requests_waiting</code>, <code>vllm:kv_cache_usage_perc</code> and <code>vllm:num_preemptions</code> (<a href="0012-observability-monitoring.html">lesson 12</a>).<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<h2><span class="num">03</span>Batching trades latency for throughput</h2>
+<p><a href="../reference/glossary.html#throughput">Throughput</a> is output tokens per second summed over requests; TPOT is what one user feels. Databricks's own test, 12 Oct 2023 (MPT-7B, one A100, static batching): at batch 64, “latency increases by 4x while throughput increases by 14x.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>Continuous batching schedules per decode step: finished sequences leave, new ones join; it “can achieve 10x-20x better throughput than dynamic batching.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<h2><span class="num">04</span>Size from goodput</h2>
+<p>Goodput is the request rate a server completes while meeting every latency target; this course sizes capacity from it. DistServe optimises “the maximum rate that can be served within both TTFT and TPOT constraints on each GPU”.<sup class="cite"><a href="#ref-2">2</a></sup> An SLO (service level objective) is a target on a metric percentile, such as p90 TTFT ≤ 2 s; in this course an SLA is the contract, not the target.</p>
+<p><code>vllm bench serve --goodput</code> takes SLOs in milliseconds for <code>ttft</code>, <code>tpot</code> or <code>e2el</code>; <code>--max-concurrency</code> caps requests in flight.<sup class="cite"><a href="#ref-8">8</a></sup> Sweep concurrency; at the highest setting where p90 TTFT and TPOT meet the SLO, requests per second is goodput per GPU. Concurrency, in this course, is requests in flight, not requests per second.</p>
+<p>Check with Little's Law, “a theorem in queuing theory”: average items in a system (L) equal arrival rate (λ) times average time in the system (W).<sup class="cite"><a href="#ref-9">9</a></sup> Here L is concurrency, λ peak requests per second, W end-to-end latency.</p>
+<p class="math">GPUs = ceil(peak req/s ÷ (goodput per GPU × (1 − headroom)))</p>
+
+<h2><span class="num">05</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Workload, SLO, overhead and headroom are illustrative; benchmark figures are simulated lab values. 24 GB is taken as 24 × 10⁹ bytes.</p>
+</div>
+<p>A bank self-hosts an ARES-like extraction service: Mistral-7B-Instruct-v0.3 on vLLM, one L4 per replica. Requests: 2,500 tokens in, 300 out. Peak 2 requests/s. SLO: p90 TTFT ≤ 2 s, p90 TPOT ≤ 100 ms. Headroom 30%. The model: 7,248,023,552 BF16 parameters, 32 layers, 8 KV heads, head dim 128 (hidden size 4,096 ÷ 32 heads).<sup class="cite"><a href="#ref-14">14</a></sup> The L4, per NVIDIA's product page read 2026-11-12: “24GB” and “300GB/s”.<sup class="cite"><a href="#ref-13">13</a></sup> Mistral's vLLM page gives no GPU memory figures.<sup class="cite"><a href="#ref-16">16</a></sup></p>
+<ol>
+  <li><strong>Memory.</strong> Weights 7.248 × 10⁹ × 2 bytes = 14.50 GB. Budget 0.92 × 24 = 22.08 GB, minus 14.50 and 1.5 GB overhead (illustrative; vLLM measures its own) = 6.08 GB of KV. KV per token: 2 × 32 × 8 × 128 × 2 bytes = 131,072 bytes. 6.08 GB ÷ 131,072 B ≈ 46,400 tokens; ÷ 2,800 ≈ <strong>16 sequences</strong>. The 17th waits, whatever <code>--max-num-seqs</code> says.</li>
+  <li><strong>Decode floor.</strong> Batch 1: 14.50 ÷ 300 GB/s = 48 ms per token. Batch 16 adds ≤ 5.87 GB of KV: 20.37 ÷ 300 = 68 ms, 236 tokens/s summed. About 11× throughput for 1.4× TPOT, at 100% MBU.</li>
+  <li><strong>Benchmark (simulated).</strong> Concurrency 16: p50 TTFT 1.20 s, TPOT 85 ms, 180 tokens/s, 0.60 requests/s, all within SLO. Concurrency 32: same 180 tokens/s and 0.60 requests/s, TTFT about 26 s. Goodput per L4 ≈ <strong>0.60 requests/s</strong>.</li>
+  <li><strong>Little's Law.</strong> End-to-end 1.20 + 0.085 × 299 = 26.6 s. L = 2 × 26.6 ≈ 53 in flight; ÷ 16 ≈ 3.3 replicas before headroom.</li>
+  <li><strong>GPUs.</strong> ceil(2 ÷ (0.60 × 0.7)) = ceil(4.76) = <strong>5 L4s</strong>. Without headroom, 4.</li>
+</ol>
+<p>Arithmetic gives the first cut; the sweep gives the number you commit to. <a href="0018-cost-latency-engineering.html">Lesson 18</a> turns GPU count into <a href="../reference/glossary.html#cost-per-task">cost per task</a>.</p>
+
+<h2><span class="num">06</span>Three levers that change the answer</h2>
+<p><strong><a href="../reference/glossary.html#prefix-cache">Prefix cache</a>.</strong> vLLM's automatic prefix caching “caches the KV cache of existing queries”, so a query with the same prefix skips that prefill. It “does not reduce the time of generating new tokens (the decoding phase)”.<sup class="cite"><a href="#ref-10">10</a></sup> It caches full blocks only.<sup class="cite"><a href="#ref-11">11</a></sup> The flags page gives no default, so set <code>--enable-prefix-caching</code> explicitly.<sup class="cite"><a href="#ref-4">4</a></sup> If each page is queried for 12 KPIs, 2,450 of 2,500 input tokens repeat; the simulated lab then serves 1.17 requests/s within SLO: 3 L4s instead of 5.</p>
+<p><strong>Chunked prefill.</strong> Chunked prefill splits a long prefill into pieces that share steps with running decodes, within the <code>--max-num-batched-tokens</code> budget; vLLM V1 enables it “by default whenever possible”.<sup class="cite"><a href="#ref-5">5</a></sup> “Smaller values (e.g., 2048) achieve better ITL”; “Higher values achieve better time to first token (TTFT)”.<sup class="cite"><a href="#ref-5">5</a></sup> ITL (inter-token latency) is the gap between two consecutive streamed tokens; its p99 shows interference the TPOT average hides.<sup class="cite"><a href="#ref-7">7</a></sup></p>
+<p><strong><a href="../reference/glossary.html#disaggregation">Disaggregation</a>.</strong> DistServe puts prefill and decode on different GPUs, “eliminating prefill-decoding interferences”; its authors report, in their own 2024 evaluation, “7.4x more requests or 12.6x tighter SLO”.<sup class="cite"><a href="#ref-2">2</a></sup> vLLM: “Disaggregated prefill DOES NOT improve throughput.”<sup class="cite"><a href="#ref-12">12</a></sup> Both hold: throughput stays flat, requests within SLO can rise. At 5 L4s, wait until tail ITL breaches the SLO.</p>
+
+<h2><span class="num">07</span>Practice</h2>
+<p><strong>The first cut.</strong> TPOT at its memory floor, TTFT ignored, overhead fixed at 1.5 GB (illustrative). Defaults reproduce section 05. Try bytes per weight 2 → 1, tokens per request 2,800 → 1,400, then peak 2 → 5.</p>
+<div id="calc"></div>
+<p class="sidenote">Ceiling, not a measurement. The simulated benchmark says 5.</p>
+<p><strong>Seven sizing questions.</strong> Same model and L4, illustrative inputs.</p>
+<div id="practice"></div>
+
+<h2><span class="num">08</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><a href="../labs/17-vllm-concurrency/">labs/17-vllm-concurrency</a>: <code>cd labs/17-vllm-concurrency &amp;&amp; uv run lab.py</code>. Raise concurrency, turn on prefix caching, change <code>--max-num-batched-tokens</code>; watch TTFT and goodput. Offline, simulated values; you write <code>size_gpus</code>.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>We size the infrastructure from your peak volume and the response times your users need, not from vendor speed figures. For the extraction service that means about five small GPUs at quarter-end peak, roughly three if repeated document text is processed once. A load test on your own documents confirms the number before you commit budget.</p>
+</div>
+<p class="sidenote">The five and three are the illustrative and simulated figures of section 05.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A bank wants to self-host a 7B Mistral model for document extraction: 2 requests/s peak, 2,500 tokens in, 300 out, p90 TTFT under 2 s and TPOT under 100 ms. Walk me through how many L4 GPUs you need, and what would change your answer.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>SLO and request shape first.</strong> Latency = TTFT + TPOT × output tokens.<sup class="cite"><a href="#ref-1">1</a></sup> Roughly 1–2 s + 300 × 85 ms ≈ 27 s end to end.</li>
+      <li><strong>Memory.</strong> BF16 weights 14.5 GB on a 24 GB L4. At vLLM's 0.92 utilisation and some overhead, about 6 GB of KV cache. At 128 KiB per token (32 layers, 8 KV heads, head dim 128), about 46k tokens: about 16 concurrent 2,800-token sequences. Beyond that vLLM queues or preempts, and TTFT explodes.<sup class="cite"><a href="#ref-3">3</a></sup><sup class="cite"><a href="#ref-5">5</a></sup></li>
+      <li><strong>Decode floor.</strong> Each step reads weights plus KV. 14.5 GB at 300 GB/s is 48 ms at batch 1, about 68 ms at batch 16: roughly 11× throughput for 1.4× TPOT.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+      <li><strong>Measure.</strong> Sweep <code>vllm bench serve --max-concurrency</code> from 1 to 64 with <code>--goodput ttft:2000 tpot:100</code>; take the highest concurrency meeting both p90 targets and read requests/s there. Say 0.6 per L4.<sup class="cite"><a href="#ref-2">2</a></sup><sup class="cite"><a href="#ref-8">8</a></sup></li>
+      <li><strong>Little's Law.</strong> 2 × 27 s ≈ 53 in flight; ÷ 16 per GPU ≈ 3.3. With 30% headroom, ceil(2 ÷ 0.42) = 5 L4s.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+      <li><strong>What changes it.</strong> Prefix caching if requests share the document or a long instruction prefix: less prefill and shared KV, about 3 L4s in the simulation; decode does not speed up.<sup class="cite"><a href="#ref-10">10</a></sup> FP8 weights halve weight memory and the decode floor; Ministral 3 8B is described as “capable of fitting in 12GB of VRAM in FP8”.<sup class="cite"><a href="#ref-15">15</a></sup> Test accuracy on the bank's eval set first; whether it runs on the L4 is unverified. The chunked-prefill budget trades TTFT against ITL.<sup class="cite"><a href="#ref-5">5</a></sup> Disaggregation only once tail ITL is the problem at multi-GPU scale: it does not raise throughput,<sup class="cite"><a href="#ref-12">12</a></sup> but DistServe shows more requests served within SLO.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Operate it.</strong> Watch waiting requests, KV cache usage and preemptions.<sup class="cite"><a href="#ref-6">6</a></sup> Autoscaling on waiting requests rather than GPU utilisation is my judgement, not a sourced rule.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://arxiv.org/abs/2401.09670">“DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving”</a>, Zhong et al., OSDI 2024</span>
+  <span class="why">It sizes capacity as requests per GPU within both TTFT and TPOT targets. Its 7.4× and 12.6× are the authors' results against 2024 systems; vLLM has since added chunked prefill. Optional.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent): give it a customer's request shape and SLO and ask it to check your GPU count.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Agarwal, Qureshi, Sardana, Li, Quevedo and Khudia, MosaicML/Databricks, <a href="https://www.databricks.com/blog/llm-inference-performance-engineering-best-practices">“LLM Inference Performance Engineering: Best Practices”</a>, 12 Oct 2023. Vendor engineering post; figures are MPT-7B on A100 with 2023 software. MBU definition paraphrased.</li>
+    <li id="ref-2">Zhong, Liu, Chen, Hu, Zhu, Liu, Jin and Zhang, <a href="https://arxiv.org/abs/2401.09670">“DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving”</a>, OSDI 2024; arXiv v3, 6 Jun 2024. Abstract.</li>
+    <li id="ref-3">Kwon et al., UC Berkeley, <a href="https://arxiv.org/abs/2309.06180">“Efficient Memory Management for Large Language Model Serving with PagedAttention”</a>, arXiv 12 Sep 2023 (SOSP 2023). Abstract.</li>
+    <li id="ref-4">vLLM docs, <a href="https://docs.vllm.ai/en/stable/configuration/engine_args.html">“Engine Arguments”</a>, stable, undated, read 2026-11-12. Defaults change between versions.</li>
+    <li id="ref-5">vLLM docs, <a href="https://docs.vllm.ai/en/stable/configuration/optimization.html">“Optimization and Tuning”</a>, 20 Aug 2026. “Preemption”; “Chunked Prefill”. Scheduling order paraphrased.</li>
+    <li id="ref-6">vLLM docs, <a href="https://docs.vllm.ai/en/stable/usage/metrics.html">“Production Metrics”</a>, undated, read 2026-11-12.</li>
+    <li id="ref-7">vLLM docs, <a href="https://docs.vllm.ai/en/stable/benchmarking/cli.html">“Benchmark CLI”</a>, 25 Oct 2026. Reported metrics.</li>
+    <li id="ref-8">vLLM docs, <a href="https://docs.vllm.ai/en/stable/cli/bench/serve.html"><code>vllm bench serve</code></a>, 1 Nov 2026. Flag descriptions paraphrased.</li>
+    <li id="ref-9">John D. C. Little, <a href="https://projectproduction.org/journal/reprint-littles-law-as-viewed-on-its-50th-anniversary/">“Little's Law as Viewed on Its 50th Anniversary”</a>, Operations Research 59(3):536–549, 2011, <a href="https://ideas.repec.org/a/inm/oropre/v59y2011i3p536-549.html">abstract</a>; read in the reprint published with permission from INFORMS. Sections 1 and 2.1; abstract.</li>
+    <li id="ref-10">vLLM docs, <a href="https://docs.vllm.ai/en/stable/features/automatic_prefix_caching.html">“Automatic Prefix Caching”</a>, 13 Oct 2026. Partly paraphrased.</li>
+    <li id="ref-11">vLLM docs, design page <a href="https://docs.vllm.ai/en/stable/design/prefix_caching.html">“Automatic Prefix Caching”</a>, 23 Jun 2026.</li>
+    <li id="ref-12">vLLM docs, <a href="https://docs.vllm.ai/en/stable/features/disagg_prefill.html">“Disaggregated Prefilling (experimental)”</a>, 3 Oct 2026.</li>
+    <li id="ref-13">NVIDIA, <a href="https://www.nvidia.com/en-us/data-center/l4/">“NVIDIA L4 Tensor Core GPU”</a> product page, read 2026-11-12. Vendor spec table.</li>
+    <li id="ref-14">Hugging Face, <a href="https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3">mistralai/Mistral-7B-Instruct-v0.3</a> model page and <a href="https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/raw/main/config.json">config.json</a>, read 2026-11-12. Apache 2.0.</li>
+    <li id="ref-15">Hugging Face, <a href="https://huggingface.co/mistralai/Ministral-3-8B-Instruct-2512">mistralai/Ministral-3-8B-Instruct-2512</a> model page, read 2026-11-12.</li>
+    <li id="ref-16">Mistral AI, <a href="https://docs.mistral.ai/models/deployment/local-deployment/vllm">“vLLM”</a>, self-deployment docs, undated, read 2026-11-12.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0016-hosting-topologies.html">← Previous: hosting topologies</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0018-cost-latency-engineering.html">Next: cost and latency engineering →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+/* First-cut sizing of section 05. Overhead 1.5 GB is illustrative. TPOT at the memory floor (100% MBU); TTFT ignored. */
+function sizing(v) {
+  var weights = v.params * v.bytes;                       /* GB */
+  var kvBudget = v.util * v.gpu_gb - weights - 1.5;       /* GB */
+  var kvTokens = kvBudget > 0 ? kvBudget * 1e9 / v.kv_bytes : 0;
+  var maxSeqs = v.tokens > 0 ? Math.floor(kvTokens / v.tokens) : 0;
+  var tpot = (weights + maxSeqs * v.tokens * v.kv_bytes / 1e9) / v.bw;  /* s */
+  var e2e = v.out * tpot;
+  var reqPerGpu = maxSeqs > 0 && e2e > 0 ? maxSeqs / e2e : NaN;
+  return {
+    weights: weights,
+    kvBudget: kvBudget,
+    kvTokens: kvTokens,
+    maxSeqs: maxSeqs,
+    tpot: tpot,
+    tokS: maxSeqs > 0 ? maxSeqs / tpot : NaN,
+    e2e: e2e,
+    reqPerGpu: reqPerGpu,
+    gpus: isFinite(reqPerGpu) ? Math.ceil(v.peak / (reqPerGpu * (1 - v.headroom))) : NaN
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "params", label: "Model parameters", value: 7.248, min: 0, step: 0.1, unit: "billions · Mistral-7B-Instruct-v0.3" },
+    { key: "bytes", label: "Bytes per weight", value: 2, min: 0.5, step: 0.5, unit: "2 = BF16, 1 = FP8" },
+    { key: "gpu_gb", label: "GPU memory", value: 24, min: 1, step: 1, unit: "GB · L4" },
+    { key: "bw", label: "GPU memory bandwidth", value: 300, min: 1, step: 10, unit: "GB/s · L4" },
+    { key: "util", label: "gpu_memory_utilization", value: 0.92, min: 0.1, max: 1, step: 0.01, unit: "vLLM default, read 2026-11-12" },
+    { key: "kv_bytes", label: "KV bytes per token", value: 131072, min: 1, step: 1024, unit: "2 × layers × KV heads × head dim × bytes" },
+    { key: "tokens", label: "Tokens per request, in + out", value: 2800, min: 1, step: 100, unit: "illustrative" },
+    { key: "out", label: "Output tokens per request", value: 300, min: 1, step: 10, unit: "illustrative" },
+    { key: "peak", label: "Peak requests per second", value: 2, min: 0, step: 0.5, unit: "illustrative" },
+    { key: "headroom", label: "Headroom", value: 0.3, min: 0, max: 0.9, step: 0.05, unit: "fraction · illustrative" }
+  ],
+  outputs: [
+    { label: "Weights", compute: function (v) { return sizing(v).weights; }, format: Calc.fmt.unit("GB", 2) },
+    { label: "KV cache budget", compute: function (v) { return sizing(v).kvBudget; }, format: Calc.fmt.unit("GB", 2),
+      state: function (x) { return x > 0 ? "good" : "bad"; } },
+    { label: "KV capacity", compute: function (v) { return sizing(v).kvTokens; }, format: Calc.fmt.unit("tokens", 0) },
+    { label: "Max concurrent sequences", compute: function (v) { return sizing(v).maxSeqs; }, format: Calc.fmt.number(0),
+      state: function (x) { return x >= 1 ? "good" : "bad"; } },
+    { label: "TPOT floor at that batch", compute: function (v) { return sizing(v).tpot * 1000; }, format: Calc.fmt.unit("ms", 1) },
+    { label: "Throughput ceiling", compute: function (v) { return sizing(v).tokS; }, format: Calc.fmt.unit("tokens/s", 0) },
+    { label: "End-to-end per request (TTFT ignored)", compute: function (v) { return sizing(v).e2e; }, format: Calc.fmt.unit("s", 1) },
+    { label: "Requests/s per GPU (ceiling)", compute: function (v) { return sizing(v).reqPerGpu; }, format: Calc.fmt.number(3) },
+    { label: "GPUs, first cut", compute: function (v) { return sizing(v).gpus; }, format: Calc.fmt.number(0) }
+  ]
+});
+
+Quiz.mount(document.getElementById("practice"), {
+  id: "lesson-0017-practice",
+  questions: [
+    { q: "A 7.25B model in BF16 on one L4, <code>--gpu-memory-utilization 0.92</code>, 1.5 GB overhead. How much memory is left for the KV cache?",
+      options: ["4.58 GB", "6.08 GB", "7.58 GB", "9.50 GB"],
+      answer: 1,
+      explain: "0.92 &times; 24 &minus; 14.50 &minus; 1.5 = 6.08 GB. Weights are 2 bytes per parameter." },
+    { q: "Requests are 1,200 tokens in and 200 out. At 131,072 bytes of KV per token, how many sequences fit at once?",
+      options: ["16", "23", "33", "46"],
+      answer: 2,
+      explain: "6.08 &times; 10<sup>9</sup> &divide; 131,072 &asymp; 46,400 tokens; &divide; 1,400 &asymp; 33. Shorter requests mean more concurrency on the same GPU." },
+    { q: "Decode floor at batch 1 for the same model on the L4 (300 GB/s)?",
+      options: ["48 ms", "68 ms", "85 ms", "97 ms"],
+      answer: 0,
+      explain: "14.50 GB &divide; 300 GB/s = 48 ms per token, about 21 tokens/s. Decode is memory-bound." },
+    { q: "Goodput is 0.60 requests/s per L4 at the SLO. Peak is 5 requests/s, headroom 30%. How many L4s?",
+      options: ["8", "9", "10", "12"],
+      answer: 3,
+      explain: "ceil(5 &divide; (0.60 &times; 0.7)) = ceil(11.9) = 12. Without headroom it would be 9. Size from goodput, not peak tokens/s." },
+    { q: "Same service, end-to-end latency 26.6 s at the SLO point, 5 requests/s at peak. How many requests are in flight?",
+      options: ["53", "133", "187", "266"],
+      answer: 1,
+      explain: "L = &lambda;W = 5 &times; 26.6 = 133. At 16 per L4 that is 8.3 replicas before headroom, consistent with 12 after it." },
+    { q: "p90 TTFT breaches the SLO at peak, TPOT is fine, and 90% of input tokens are a shared system prompt plus document. Which lever first?",
+      options: ["Split prefill and decode", "Buy three extra L4s", "Turn on prefix caching"],
+      answer: 2,
+      explain: "The binding SLO is TTFT and most prefill repeats, so prefix caching removes it. GPUs cost money; disaggregation does not raise throughput." },
+    { q: "TPOT p99 spikes whenever long prompts arrive; TTFT is fine. Which knob on a single GPU?",
+      options: ["Lower --max-num-batched-tokens to 2048", "Raise --max-num-batched-tokens to 16384", "Raise --gpu-memory-utilization to 0.98", "Lower --gpu-memory-utilization to 0.85"],
+      answer: 0,
+      explain: "A smaller budget (e.g. 2048) means fewer prefill tokens interrupt each decode step, so ITL improves and TTFT gets worse. At multi-GPU scale, disaggregated prefill targets tail ITL." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0017",
+  questions: [
+    { q: "You raise concurrency on one L4 from 16 to 64. Output tokens per second stays flat. What mainly rises?",
+      options: [
+        "TPOT, as each step reads more weights",
+        "Cost, as vLLM bills every batch slot",
+        "TTFT, as new requests wait for memory",
+        "Errors, as big batches mix up prompts"
+      ],
+      answer: 2,
+      explain: "Past the KV ceiling of about 16 sequences, new requests wait. Throughput plateaus while TTFT goes from 1.2 s to about 26 s and then 79 s in the simulated lab. TPOT drifts only slightly." },
+    { q: "Which number should set the GPU count for a latency-bound service?",
+      options: [
+        "Requests per second per GPU within the SLO",
+        "Peak output tokens per second at full load",
+        "Weight size divided by the GPU memory size",
+        "Mean TTFT measured at a concurrency of one"
+      ],
+      answer: 0,
+      explain: "That is goodput: the request rate served within both TTFT and TPOT targets. Peak tokens/s is reached exactly where TTFT explodes." },
+    { q: "A customer asks twelve questions about the same long report. What does prefix caching change?",
+      options: [
+        "It speeds up decoding of every new token",
+        "It compresses weights so more requests fit in",
+        "It raises the context limit for long reports",
+        "It skips prefill of the shared report text"
+      ],
+      answer: 3,
+      explain: "The shared prefix is not prefilled again, so TTFT falls and requests share KV blocks. vLLM states it does not reduce decode time." },
+    { q: "Why split prefill and decode onto separate GPU pools?",
+      options: [
+        "To double the throughput of the same set of GPUs",
+        "To tune TTFT and ITL apart and cap tail latency",
+        "To load a larger model onto each of the GPUs",
+        "To skip paying for a KV cache on decode GPUs"
+      ],
+      answer: 1,
+      explain: "vLLM: disaggregated prefill does not improve throughput. It separates TTFT and ITL tuning and controls tail ITL. DistServe's gains are requests served within SLO." },
+    { q: "Lesson 3. In this course, what does cost per task include?",
+      options: [
+        "Tokens, infrastructure, build cost and licence renewals",
+        "Salaries, software tools, rework and downstream mistakes",
+        "Tokens, infrastructure, human review and error handling",
+        "Tokens, cache writes, document pages, batching discounts"
+      ],
+      answer: 2,
+      explain: "Everything spent to complete one task with the agent. Lesson 18 adds GPU hours to it from the count you computed here." },
+    { q: "Lesson 12. In the glossary, what is a span?",
+      options: [
+        "The full record of one agent run, from start to end",
+        "A gauge of how many tokens per second a GPU emits",
+        "The share of a prompt that is reused from the cache",
+        "One timed step in a trace, such as one model call"
+      ],
+      answer: 3,
+      explain: "A span is one timed step inside a trace; spans nest. The full record of one run is the trace." }
+  ]
+});
+</script>
+</body>
+</html>

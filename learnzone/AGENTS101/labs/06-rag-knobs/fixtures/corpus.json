@@ -1,0 +1,37 @@
+{
+ "_note": "tokens = simulated page length used offline to cut chunks (the .md files are abridged).",
+ "pages": {
+  "highlights": {
+   "file": "01_highlights.md",
+   "tokens": 700
+  },
+  "income": {
+   "file": "02_income_statement.md",
+   "tokens": 800
+  },
+  "balance": {
+   "file": "03_balance_sheet.md",
+   "tokens": 800
+  },
+  "note14": {
+   "file": "04_note14_borrowings.md",
+   "tokens": 750
+  },
+  "note21": {
+   "file": "05_note21_leases.md",
+   "tokens": 750
+  },
+  "segment": {
+   "file": "06_segments.md",
+   "tokens": 800
+  },
+  "mdna": {
+   "file": "07_mdna.md",
+   "tokens": 900
+  },
+  "risk": {
+   "file": "08_risk_factors.md",
+   "tokens": 900
+  }
+ }
+}

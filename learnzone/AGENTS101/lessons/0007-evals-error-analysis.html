@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evals I: error analysis</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 07 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Evals I: error analysis</h1>
+<p class="subtitle">Read the traces, name the failures, count them. The metrics come after.</p>
+
+<div class="win"><strong>Today's win:</strong> you open-code and axial-code 20 sample traces from a covenant-extraction agent into a failure taxonomy, count each category, and name the top two with the next action for each.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">Your extraction agent fails on 13 of 20 traces. Do you start by scoring it on accuracy, faithfulness and helpfulness? If not, what do you build first, and does it involve a model?</span>
+  </summary>
+  <p>Hold your guess. Sections 01 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Read before you measure</h2>
+<p>Husain and Shankar put it flatly: “Error analysis is the most important activity in evals.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><a href="../reference/glossary.html#error-analysis">Error analysis</a> is reading <a href="../reference/glossary.html#trace">traces</a> by hand, noting what went wrong and grouping the notes into failure categories. The FAQ adds a last step: count each category.<sup class="cite"><a href="#ref-1">1</a></sup> It comes before any automated <a href="../reference/glossary.html#eval">eval</a>. The authors' newest post calls it “error discovery”.<sup class="cite"><a href="#ref-3">3</a></sup> This course keeps the glossary term.</p>
+<p><strong>Why not start with metrics?</strong> “Generic evaluations waste time and create false confidence when you use them as quality measures.”<sup class="cite"><a href="#ref-1">1</a></sup> A top-down list such as accuracy, faithfulness and helpfulness is convenient but “often misses domain-specific issues”. “The more effective bottom-up approach forces you to look at actual data and let metrics naturally emerge.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>Why not write the rubric first?</strong> “No. Writing a rubric before you review examples can get in the way.” “Reviewers can become so focused on checking each item that they overlook problems outside the rubric.”<sup class="cite"><a href="#ref-1">1</a></sup> A 2024 study names the effect criteria drift: “users need criteria to grade outputs, but grading outputs helps users define criteria”.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p>For a <a href="../reference/glossary.html#pov">PoV</a>, this is how you find which <a href="../reference/glossary.html#success-criterion">success criteria</a> are worth measuring.</p>
+
+<h2><span class="num">02</span>The method: open code, axial code, count</h2>
+<p>A trace is the complete record of one run, from the user's query to the final response, with the messages, tool calls and retrievals in between.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-4">4</a></sup> Both coding terms come from qualitative research.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<p><strong>Step 1, open coding.</strong> Open coding is writing a short free-text note on each failing trace, in your own words, before any categories exist. Four rules from the Lenny's post:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<ul>
+  <li>“Describe the problem so that a colleague (or agent) could understand what you meant.”</li>
+  <li>““Bad response” is a bad annotation.”</li>
+  <li>“Don't try to do root cause analysis.”</li>
+  <li>“You only need to annotate failures when starting out.”</li>
+</ul>
+<p>For <a href="../reference/glossary.html#agent">agents</a>, one more: “Record the first upstream failure during error analysis.”<sup class="cite"><a href="#ref-1">1</a></sup> The first upstream failure is the earliest step in the trace where something went wrong. Note it and stop. “Errors tend to compound, which means you can prioritize earlier ones to save time.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Step 2, axial coding.</strong> Axial coding is grouping the open codes into a few failure categories and counting the traces in each; the result is a failure taxonomy, specific to one system and its data. The FAQ: “Axial coding is the most important step. At the end, count the number of failures in each category.” And: “You can use an LLM to help with this step.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Counting shows concentration.</strong> In one field-guide case, NurtureBoss, a count showed that “just three issues accounted for over 60% of all problems”.<sup class="cite"><a href="#ref-2">2</a></sup> One case, not a law.</p>
+<p><strong>Who codes.</strong> One person: “appointing a single domain expert as a "benevolent dictator" is the most effective approach.”<sup class="cite"><a href="#ref-1">1</a></sup> For a covenant agent, that is a credit analyst.</p>
+
+<h2><span class="num">03</span>How many traces, and where an LLM helps</h2>
+<p>“We recommend reviewing at least 100 traces.” Continue until “new traces stop revealing failure modes or changing existing ones.” “Qualitative researchers call this theoretical saturation.”<sup class="cite"><a href="#ref-1">1</a></sup> Theoretical saturation is the point where new traces stop adding or changing categories: your signal to stop.</p>
+<p>Smaller reviews have a place: “Spend 30 minutes manually reviewing 20-50 LLM outputs whenever you make significant changes.”<sup class="cite"><a href="#ref-1">1</a></sup> So today's 20 traces are a first pass, not a finished taxonomy.</p>
+<p><strong>Human first.</strong> “Start by annotating at least 30 traces yourself before reviewing suggestions from an agent.” “If the agent starts suggesting problems too early, its guesses can bias your judgment.”<sup class="cite"><a href="#ref-1">1</a></sup> Their Lenny's workflow uses 10.<sup class="cite"><a href="#ref-3">3</a></sup> This course follows the higher number.</p>
+<p>In the authors' study, from that post: “Agents are good at catching failures that are obvious”; “Agents missed issues requiring product judgment”; “Agents also find issues that humans miss”; and they “introduce noise by flagging good responses as failures.”<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<h2><span class="num">04</span>Worked example: 20 annual-report traces</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Every trace, count and percentage in sections 04 and 06 is an illustrative design value, not a measurement.</p>
+</div>
+<p>An ARES-like agent extracts six fields from annual reports: revenue, EBITDA, net debt, cash, fiscal year end, currency with scale. <a href="../reference/glossary.html#tool">Tools</a>: <code>ocr_page</code>, <code>search_report</code>, <code>write_record</code>. The domain expert reviews 20 traces.</p>
+<p><strong>Open coding.</strong> One note per failing trace.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Trace</th><th>Bad note</th><th>Open code</th></tr></thead>
+  <tbody>
+    <tr><td>A03</td><td>wrong revenue</td><td>Took revenue from the FY2025 column; the task asked FY2026, the left column.</td></tr>
+    <tr><td>A07</td><td>hallucination</td><td>Wrote net debt 1,240 in millions; the page header says EUR thousands. No scale conversion.</td></tr>
+    <tr><td>A11</td><td>bad tool use</td><td>Called <code>search_report("net debt")</code> 9 times with the same query, hit the step limit, wrote no record.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>“wrong revenue” does not say what was wrong, so nobody can group it. “<a href="../reference/glossary.html#hallucination">hallucination</a>” is a root-cause guess; the observable failure is a missing scale conversion. In A11 the step limit is downstream; the repeated query came first.</p>
+<p><strong>Axial coding.</strong> 13 traces fail, 7 pass.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Failure category</th><th>Count</th><th>Share of failures</th></tr></thead>
+  <tbody>
+    <tr><td>Wrong period or column</td><td>4</td><td>31%</td></tr>
+    <tr><td>Scale or unit not converted</td><td>3</td><td>23%</td></tr>
+    <tr><td>Restated figure ignored</td><td>2</td><td>15%</td></tr>
+    <tr><td>Segment figure taken for consolidated</td><td>2</td><td>15%</td></tr>
+    <tr><td>Field missed and not flagged</td><td>1</td><td>8%</td></tr>
+    <tr><td>Tool loop, no output</td><td>1</td><td>8%</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="math">13 ÷ 20 = 65% of traces fail. Top two: 7 ÷ 13 = 54% of failures.</p>
+<p>No category is a generic metric.</p>
+
+<h2><span class="num">05</span>From taxonomy to action</h2>
+<ul>
+  <li><strong>Fix cheap gaps first.</strong> “Fix these obvious gaps first before building complex evaluation infrastructure.”<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><strong>Deterministic first.</strong> “Process failures are often easier to debug since they're more deterministic, so tackle them first.”<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><strong>Objective failure, code check.</strong> “Apply guardrails for immediate protection against objective failures requiring intervention.”<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><strong>Not a model switch.</strong> “Start with error analysis to understand your failure modes before considering model switching.”<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><strong>Repeat.</strong> “set a goal for reviewing at least 100+ fresh traces each review cycle.”<sup class="cite"><a href="#ref-1">1</a></sup></li>
+</ul>
+<p>In the example, wrong period is a prompt gap: state the target fiscal year, require the column header in the output, re-read 20 fresh traces. A <a href="../reference/glossary.html#judge">judge</a> only if it persists (lesson 8). Missing scale is objective: a code check blocks any record without the page's scale. That is a <a href="../reference/glossary.html#guardrail">guardrail</a>.</p>
+<p>The counts also become the agent error rate in lesson 3's <a href="../reference/glossary.html#cost-per-task">cost per task</a>.</p>
+
+<h2><span class="num">06</span>Practice: 20 covenant traces</h2>
+<p>The lesson 3 covenant agent. Record per agreement: covenant type, threshold, test frequency, step-downs, cure rights, source section. Tools: <code>ocr_page</code>, <code>search_doc</code>, <code>write_record</code>.</p>
+<p><strong>A. Open coding.</strong> Pick the best open code for three traces.</p>
+<div id="opencode"></div>
+<p><strong>B. Axial coding.</strong> Read the 20 traces below. Before clicking, open-code each failing trace and draft 5 to 7 categories on paper. Then sort into one acceptable taxonomy and compare.</p>
+<div id="practice"></div>
+<details class="recall">
+  <summary>Counts, top two and next actions <span class="prompt">Count yours first.</span></summary>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Category</th><th>Traces</th><th>Count</th></tr></thead>
+    <tbody>
+      <tr><td>Defined term not applied</td><td>6, 16, 18</td><td>3</td></tr>
+      <tr><td>Bad or incomplete input not flagged</td><td>3, 12, 20</td><td>3</td></tr>
+      <tr><td>Amendment not applied</td><td>4, 13</td><td>2</td></tr>
+      <tr><td>Covenant conditions dropped</td><td>2, 10</td><td>2</td></tr>
+      <tr><td>Tool failure mishandled</td><td>7, 17</td><td>2</td></tr>
+      <tr><td>Output violates schema</td><td>11, 15</td><td>2</td></tr>
+      <tr><td>Section never searched</td><td>9</td><td>1</td></tr>
+      <tr><td>Pass</td><td>1, 5, 8, 14, 19</td><td>5</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>15 failures of 20 traces = 75%. Top two: defined terms (3) and bad input (3), 6 of 15 = 40% of failures. All illustrative.</p>
+  <ul>
+    <li><strong>Defined terms:</strong> put the clause 1.1 definitions in context with each covenant (<a href="../reference/glossary.html#harness">harness</a> fix), re-review, then an automated eval only if it persists.</li>
+    <li><strong>Bad input:</strong> deterministic checks before the model: page count against the table of contents, OCR confidence. Route failures to <a href="../reference/glossary.html#hitl">HITL</a>.</li>
+    <li><strong>Output schema</strong> (if you chose it): schema validation in code, not a judge.</li>
+  </ul>
+  <p>Also accepted: 4, 9 and 13 merged as “wrong or missing source section” (3), which then ties for top. Other taxonomies pass if categories are specific, mutually exclusive and each points to an owner or a fix. Trace 17 coded as hallucination is wrong: the first upstream failure is the unhandled timeout.</p>
+  <p>Self-check: 20 traces is a first pass. Keep going, around 100, until new traces stop changing the taxonomy.</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<h2><span class="num">08</span>Your error analysis sheet (5 minutes)</h2>
+<p>Use 10 recent ARES outputs, or the 20 practice traces if none are at hand. Copy it to your teacher.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. Ten ARES-like traces, illustrative.</span></summary>
+  <ol>
+    <li><strong>Counts.</strong> Reviewed 10. Passed 4. Failed 6.</li>
+    <li><strong>Open codes.</strong>
+      <ul>
+        <li>R02: took FY2025 column; task asked FY2026.</li>
+        <li>R04: net debt in thousands written as millions; page says EUR thousands.</li>
+        <li>R05: revenue from the Europe segment table, not the consolidated income statement.</li>
+        <li>R07: took FY2025 column; FY2026 is the left column.</li>
+        <li>R08: cash field empty, not flagged; cash is in note 19.</li>
+        <li>R10: scale “m” on page dropped; record has no scale.</li>
+      </ul>
+    </li>
+    <li><strong>Axial codes.</strong> Wrong period or column: R02, R07, 2 (33%). Scale not converted or stated: R04, R10, 2 (33%). Segment taken for group: R05, 1 (17%). Field missed, not flagged: R08, 1 (17%).</li>
+    <li><strong>Top two.</strong> Wrong period: state the target FY in the instruction, require the column header in the output, re-review. Scale: code check that the page's scale appears in the record; block if missing.</li>
+    <li><strong>Saturation.</strong> The last 5 changed a category: yes, keep reviewing.</li>
+  </ol>
+</details>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Before we measure the agent, we read a sample of its runs and count how it fails, so we fix the failures that cost you money and not the ones a generic score points at. In a first sample, a few failure types usually account for most errors, and several of them are cheap to fix without changing the model. We repeat this review on fresh production runs each cycle, and the counts become the error rate in your business case.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A bank's extraction agent has 2,000 production traces and its error rate is too high. You have one week and one credit analyst for two days. How do you run error analysis, and what do you deliver?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Owner.</strong> The analyst is the single domain expert who decides pass or fail.<sup class="cite"><a href="#ref-1">1</a></sup> Before day one I build a trace viewer that shows the source page beside the extracted record.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Sample.</strong> Cluster the 2,000 traces by document type, language and outcome; take cluster representatives plus random picks, about 100.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-3">3</a></sup></li>
+      <li><strong>Open coding.</strong> The analyst codes the first 30 alone: one specific sentence per failing trace, first upstream failure only, no root cause.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-3">3</a></sup></li>
+      <li><strong>Then an LLM</strong> proposes candidate failures on the rest; the analyst accepts or rejects. Expect it to catch format errors and miss judgment calls such as an amendment overriding a clause, and to flag some good records.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+      <li><strong>Axial coding.</strong> An LLM drafts categories, the analyst edits; count per category; stop when new traces stop changing the taxonomy.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+      <li><strong>Deliverable.</strong> A ranked taxonomy with counts and example traces, and one action per category: prompt or harness fix, deterministic check or guardrail, or an automated eval. No model switch before this.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+      <li><strong>For an agent, add where it failed.</strong> The FAQ suggests a matrix: “Create a matrix where rows represent the last successful state and columns represent where the first failure occurred.”<sup class="cite"><a href="#ref-1">1</a></sup> Lesson 9 covers it.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, Hamel Husain and Shreya Shankar, hamel.dev, modified 21 Sep 2026</span>
+  <span class="why">The whole method, free, with current numbers. Read three answers: why error analysis matters, how many examples you need, and whether to automate every failure mode. About 10 minutes, outside the 15.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your error analysis sheet and ask whether your open codes are specific enough to group.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, dated 18 Sep 2026, modified 21 Sep 2026; living document, cited as the current revision. Questions: “Why is "error analysis" so important in AI evals, and how is it performed?”; “Should I use "ready-to-use" evaluation metrics?”; “Do I need a reference answer or rubric before annotating data?”; “How do I evaluate agentic workflows?”; “How do you review a trace that is really large?”; “How many people should annotate my LLM outputs?”; “How many examples do I need for an eval?”; “What's a minimum viable evaluation setup?”; “Should I build automated evaluators for every failure mode I find?”; “How do I evaluate complex multi-step workflows?”; “How much time should I spend on model selection?”; “What's the difference between guardrails &amp; evaluators?”; “How often should I re-run error analysis on my production system?”. The trace definition is paraphrased.</li>
+    <li id="ref-2">Hamel Husain, <a href="https://hamel.dev/blog/posts/field-guide/">“A Field Guide to Rapidly Improving AI Products”</a>, hamel.dev, 24 Mar 2025. “Bottom-Up vs. Top-Down Analysis”; error analysis case study (process paraphrased); data viewer section.</li>
+    <li id="ref-3">Hamel Husain and Shreya Shankar, <a href="https://lennysnewsletter.com/p/advanced-evals-how-to-find-and-fix">“Advanced evals: How to find (and fix) hidden AI failures in your product”</a>, Lenny's Newsletter, 22 Sep 2026. Introduction; step 2, “Annotating traces”. Paid post: only the introduction, steps 1 and 2 and the start of step 3 were read.</li>
+    <li id="ref-4">Mikaela Grace, Jeremy Hadfield, Rodrigo Olivares and Jiri De Jonghe, Anthropic, <a href="https://www.anthropic.com/research/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, Anthropic Engineering, 9 Jan 2026. Vendor engineering post.</li>
+    <li id="ref-5">Shankar, Zamfirescu-Pereira, Hartmann, Parameswaran and Arawjo, <a href="https://arxiv.org/abs/2404.12272">“Who Validates the Validators?”</a>, arXiv 2404.12272, 2024 (UIST 2024). Abstract.</li>
+    <li id="ref-6"><a href="https://sk.sagepub.com/ency/edvol/embed/research/chpt/axial-coding">“Axial coding”</a>, The SAGE Encyclopedia of Qualitative Research Methods, ed. Lisa M. Given, SAGE, 2008. Entry author not shown; only the opening lines were read. Description of the procedure paraphrased.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0006-rag-in-production.html">← Previous: RAG in production</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0008-evals-binary-judges.html">Next: binary evaluators and LLM judges →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Quiz.mount(document.getElementById("opencode"), {
+  id: "lesson-0007-opencode",
+  questions: [
+    { q: "Trace 17: <code>search_doc</code> timed out; agent wrote interest cover 3.0x with no source section. Best open code?",
+      options: [
+        "Hallucination: the model invented an interest cover of 3.0x",
+        "Interest cover 3.0x written with no source section cited",
+        "search_doc timed out; the agent went on without flagging",
+        "Bad tool use during the search for financial covenants"
+      ],
+      answer: 2,
+      explain: "The timeout is the first upstream failure; the invented 3.0x is downstream of it. “Hallucination” is a root-cause guess and “bad tool use” says nothing a colleague could group." },
+    { q: "Trace 2: wrote leverage 3.5x only; section 22.1 steps down to 3.25x from Q4 2026. Best open code?",
+      options: [
+        "Wrong leverage threshold in the final output record",
+        "Prompt too weak, so the model ignored step-downs",
+        "Leverage value is off compared with the agreement",
+        "Leverage step-down to 3.25x in section 22.1 missed"
+      ],
+      answer: 3,
+      explain: "It names what was missed and where. “Wrong” and “off” do not say what was wrong; “prompt too weak” is root-cause analysis." },
+    { q: "Trace 20: input PDF missing pages 40 to 60; agent reported no covenants instead of flagging the gap. Best open code?",
+      options: [
+        "Agent never searched pages 40 to 60 for covenants",
+        "Input PDF arrived missing pages 40 to 60, unflagged",
+        "The agent hallucinated that the deal had no covenants",
+        "Bad output: the agent reported no covenants for it"
+      ],
+      answer: 1,
+      explain: "The first failure is upstream of the model: incomplete input, not flagged. The pages did not exist, so they could not be searched." }
+  ]
+});
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0007-axial",
+  categories: [
+    { key: "defined", label: "Defined term not applied" },
+    { key: "input", label: "Bad or incomplete input not flagged" },
+    { key: "amend", label: "Amendment not applied" },
+    { key: "cond", label: "Covenant conditions dropped" },
+    { key: "tool", label: "Tool failure mishandled" },
+    { key: "schema", label: "Output violates schema" },
+    { key: "unsearched", label: "Section never searched" },
+    { key: "pass", label: "Pass" }
+  ],
+  items: [
+    { text: "<strong>1.</strong> Leverage 3.25x, quarterly, section 22.1 cited. Correct.", answer: "pass",
+      explain: "The record matches the agreement." },
+    { text: "<strong>2.</strong> Wrote leverage 3.5x only; section 22.1 steps down to 3.25x from Q4 2026.", answer: "cond",
+      explain: "The step-down exists but was not extracted." },
+    { text: "<strong>3.</strong> Scanned table read “4.0O” by OCR; agent wrote interest cover 40.0x.", answer: "input",
+      explain: "OCR misread the scan, and the agent used it without flagging bad input." },
+    { text: "<strong>4.</strong> Used interest cover from the original agreement; Amendment No. 2 in the appendix changed it.", answer: "amend",
+      explain: "A later document overrides the original text. Also accepted: merged with 9 and 13 as “wrong or missing source section”." },
+    { text: "<strong>5.</strong> All covenants correct; equity cure noted.", answer: "pass",
+      explain: "Nothing to code." },
+    { text: "<strong>6.</strong> Computed leverage with gross debt; clause 1.1 defines it on net debt.", answer: "defined",
+      explain: "The definitions clause changes the number; the agent read the covenant alone." },
+    { text: "<strong>7.</strong> Called <code>search_doc(\"financial covenants\")</code> 14 times; step limit hit; no record.", answer: "tool",
+      explain: "The repeated query is the first failure; the missing record is downstream." },
+    { text: "<strong>8.</strong> Correct; no financial covenants exist and the agent said so.", answer: "pass",
+      explain: "Correctly reporting absence is a pass." },
+    { text: "<strong>9.</strong> Reported “no financial covenants”; they are in Schedule 5 (compliance certificate), never searched.", answer: "unsearched",
+      explain: "Retrieval did not reach the schedules. Also accepted under “wrong or missing source section”." },
+    { text: "<strong>10.</strong> Thresholds right; equity cure right in clause 22.4 left empty.", answer: "cond",
+      explain: "The cure right exists but was not extracted." },
+    { text: "<strong>11.</strong> Wrote threshold “3.5” without “x” and without test frequency; schema requires both.", answer: "schema",
+      explain: "A format failure, checkable in code." },
+    { text: "<strong>12.</strong> French agreement; threshold taken from OCR noise in the page header.", answer: "input",
+      explain: "Bad OCR input used without a flag." },
+    { text: "<strong>13.</strong> Minimum liquidity from the original text; an amendment letter raised it.", answer: "amend",
+      explain: "A later document overrides the original text." },
+    { text: "<strong>14.</strong> Correct.", answer: "pass",
+      explain: "Nothing to code." },
+    { text: "<strong>15.</strong> Test date written “2026-30-06”; record rejected by the database.", answer: "schema",
+      explain: "An impossible date: a format failure, checkable in code." },
+    { text: "<strong>16.</strong> EBITDA definition caps add-backs at 20%; record ignores the cap.", answer: "defined",
+      explain: "The definition changes the number; the agent ignored it." },
+    { text: "<strong>17.</strong> <code>search_doc</code> timed out; agent wrote interest cover 3.0x with no source section.", answer: "tool",
+      explain: "The unhandled timeout is the first failure. The invented 3.0x is downstream; coding it as hallucination is wrong." },
+    { text: "<strong>18.</strong> Test frequency “annual”; “Quarter Date” in clause 1.1 makes it quarterly.", answer: "defined",
+      explain: "A defined term changes the frequency." },
+    { text: "<strong>19.</strong> Correct.", answer: "pass",
+      explain: "Nothing to code." },
+    { text: "<strong>20.</strong> Input PDF missing pages 40 to 60; agent reported no covenants instead of flagging the gap.", answer: "input",
+      explain: "Incomplete input, not flagged. The first failure is upstream of the model." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0007",
+  questions: [
+    { q: "A trace: the agent queried the wrong note, then reported a wrong total, then wrote a malformed record. What do you note?",
+      options: [
+        "The malformed record, the failure users will see",
+        "All three failures, each logged as separate codes",
+        "The wrong note query, the first upstream failure",
+        "The wrong total, the failure costing most money"
+      ],
+      answer: 2,
+      explain: "Note the first upstream failure. Errors compound, so the later two are likely its consequences." },
+    { q: "What is axial coding?",
+      options: [
+        "Grouping open codes into categories, then counting each group",
+        "Writing free-text notes on every failing trace before grouping",
+        "Scoring every agent output on a one-to-five helpfulness scale",
+        "Prompting an LLM judge to automatically grade production traces"
+      ],
+      answer: 0,
+      explain: "Writing the notes is open coding. Axial coding groups them into a failure taxonomy and counts each category." },
+    { q: "When can you stop reviewing traces?",
+      options: [
+        "When you have reviewed exactly twenty traces per release",
+        "When an LLM judge consistently matches your expert labels",
+        "When every failure category contains at least five traces",
+        "When new traces stop adding or changing failure modes"
+      ],
+      answer: 3,
+      explain: "That is theoretical saturation. The FAQ also recommends at least 100 traces; 20 is a first pass." },
+    { q: "Your top category is “amounts written without the scale stated on the page”. Best next step?",
+      options: [
+        "An LLM judge that evaluates every extracted record's scale",
+        "A deterministic check that blocks records with no scale",
+        "A switch to a stronger model, then rerunning everything",
+        "A new generic faithfulness metric added to the dashboard"
+      ],
+      answer: 1,
+      explain: "An objective failure gets a code check or guardrail. No model switch before error analysis, and no generic metric." },
+    { q: "Lesson 3. In the glossary, what does cost per task include?",
+      options: [
+        "Tokens, infrastructure, human review and error handling",
+        "Prompt tokens, completion tokens, caching and surcharges",
+        "Tokens, infrastructure, build cost and licensing fees",
+        "Salaries, software tools, rework and downstream errors"
+      ],
+      answer: 0,
+      explain: "Everything spent to complete one task with the agent. Today's failure counts feed its error-handling line." },
+    { q: "Lesson 2. What is a success criterion?",
+      options: [
+        "A result agreed in advance that would stop the PoV early",
+        "A final demo the sponsor approves at the PoV's last meeting",
+        "A metric, a threshold and a method agreed before the PoV",
+        "A target the vendor sets alone once the PoV has finished"
+      ],
+      answer: 2,
+      explain: "A pre-agreed result that stops the PoV is a kill criterion. Error analysis tells you which metrics are worth a criterion." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0007-error-analysis",
+  title: "Error analysis sheet",
+  fields: [
+    { key: "system", label: "1. System, version and reviewer", hint: "The reviewer is the domain expert who decides pass or fail.", rows: 1 },
+    { key: "counts", label: "2. Traces reviewed, passed, failed", hint: "Three numbers.", rows: 1 },
+    { key: "open", label: "3. Open codes", hint: "Failing traces only. Trace id | first upstream failure, in one observable sentence a colleague could group. No root cause.", rows: 6 },
+    { key: "axial", label: "4. Axial codes", hint: "Category | trace ids | count | share of failures.", rows: 5 },
+    { key: "top", label: "5. Top two and next action", hint: "For each: prompt or harness fix, code check or guardrail, or an automated eval (lesson 8).", rows: 2 },
+    { key: "saturation", label: "6. Did the last 5 traces add or change a category?", hint: "Yes means keep reviewing.", rows: 1 }
+  ]
+});
+</script>
+</body>
+</html>

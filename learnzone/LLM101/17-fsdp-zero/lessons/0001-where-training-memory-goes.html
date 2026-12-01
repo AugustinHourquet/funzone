@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Training Memory Goes</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/zero-calc.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">FSDP &amp; ZeRO · Lesson 01 · ~30 min · <a href="../reference/fsdp-zero-cheatsheet.html">cheat sheet</a></p>
+<h1>Where training memory goes, and what ZeRO shards</h1>
+<p class="subtitle">16 bytes per parameter, replicated on every GPU, is the problem. Three stages of sharding are the answer.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> compute per-GPU training memory for plain data parallelism and ZeRO stages 1, 2 and 3 on a whiteboard, and reproduce the paper’s 7.5B-parameter, 64-GPU example in code.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">You train a 7.5-billion-parameter model with Adam in mixed precision. The fp16 weights alone take 15 GB. Roughly how many GB of <em>model state</em> (weights, gradients, optimizer) does each GPU hold under plain data parallelism?</span>
+  </summary>
+  <p>Hold your guess. Section 1 gives the answer. If you said “about 15 GB” you are in good company, and the gap between 15 and the real number is the whole point of this topic.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The 16-byte rule</h2>
+
+<p>Training keeps far more than the weights. The ZeRO paper counts the <em>model states</em> of mixed-precision Adam: fp16 parameters and fp16 gradients, plus optimizer states that Adam keeps in fp32: a master copy of the weights, the momentum and the variance.<sup class="cite"><a href="#ref-1">1</a></sup>
+With Ψ parameters, the paper writes the total as “2Ψ+2Ψ+<i>K</i>Ψ=16Ψ bytes”, and says mixed-precision Adam has <i>K</i> = 12.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Piece</th><th>Precision</th><th>Bytes per parameter</th></tr>
+  <tr><td><span class="k">Parameters</span></td><td>fp16</td><td>2</td></tr>
+  <tr><td><span class="v">Gradients</span></td><td>fp16</td><td>2</td></tr>
+  <tr><td><span class="q">Optimizer states</span> (master weights, momentum, variance)</td><td>fp32 × 3</td><td>4 + 4 + 4 = <i>K</i> = 12</td></tr>
+  <tr><td><b>Total</b></td><td></td><td><b>16</b></td></tr>
+</table>
+</div>
+<span class="sidenote">Colours here are only for this course’s memory pieces: blue parameters, green gradients, amber optimizer. They are not the Q/K/V colours from the KV-caching course.</span>
+
+<p>So the answer to the prediction is <b>16 × 7.5 B = 120 GB</b>, eight times the fp16 weights alone. The paper’s own example says the same: a 7.5B model needs 120 GB per device under baseline data parallelism.<sup class="cite"><a href="#ref-1">1</a></sup>
+Note where the weight is: 12 of the 16 bytes are the <span class="q">optimizer states</span>, which the forward and backward passes never touch.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Plain data parallelism copies all of it</h2>
+
+<p>In ordinary data parallelism (DP) every GPU holds a full replica of all 16Ψ bytes and processes a different slice of the batch. Gradients are averaged, and every GPU applies the identical update.
+Adding GPUs adds throughput but <em>no</em> memory headroom, because every new GPU stores the same redundant copy. ZeRO’s name is its aim: <b>Ze</b>ro <b>R</b>edundancy <b>O</b>ptimizer. It removes that redundancy.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Three stages: shard one more piece each time</h2>
+
+<p>ZeRO-DP partitions the three pieces across the <var>N</var> data-parallel GPUs, one piece per stage, in order of how little the step needs them:<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Stage</th><th>Newly sharded</th><th>Per-GPU model states</th><th>Limit as <var>N</var> → ∞</th></tr>
+  <tr><td>Plain DP</td><td>nothing</td><td>2Ψ + 2Ψ + <i>K</i>Ψ</td><td>16Ψ</td></tr>
+  <tr><td>ZeRO-1</td><td><span class="q">optimizer states</span></td><td>2Ψ + 2Ψ + <i>K</i>Ψ/<var>N</var></td><td>4Ψ</td></tr>
+  <tr><td>ZeRO-2</td><td>+ <span class="v">gradients</span></td><td>2Ψ + (2Ψ + <i>K</i>Ψ)/<var>N</var></td><td>2Ψ</td></tr>
+  <tr><td>ZeRO-3</td><td>+ <span class="k">parameters</span></td><td>(2Ψ + 2Ψ + <i>K</i>Ψ)/<var>N</var></td><td>→ 0</td></tr>
+</table>
+</div>
+
+<p>The paper names these <i>P<sub>os</sub></i>, <i>P<sub>os+g</sub></i> and <i>P<sub>os+g+p</sub></i>, and DeepSpeed exposes them as <code>stage</code> 1, 2 and 3.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-3">3</a></sup> The Hugging Face Ultra-Scale Playbook writes the same formulas with <i>k</i> for the optimizer multiplier.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="math">Ψ = 7.5 B, <var>N</var> = 64, <i>K</i> = 12:&nbsp; DP 120 GB → ZeRO-1 31.4 GB → ZeRO-2 16.6 GB → ZeRO-3 1.88 GB</p>
+
+<p>Those four numbers are the paper’s example, and you can check one by hand: ZeRO-1 is 4 × 7.5 + 90 / 64 ≈ 30 + 1.4 = 31.4 GB.<sup class="cite"><a href="#ref-1">1</a></sup>
+Each stage has diminishing returns at large <var>N</var>: ZeRO-1 floors at 4Ψ and ZeRO-2 at 2Ψ, and only stage 3 keeps shrinking as 16Ψ/<var>N</var>.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Try it: the memory calculator</h2>
+
+<p>Set the paper’s example (7.5 B, 64 GPUs) and flip through the stages. Then try 70 B on 8 GPUs and see which stages still fit an 80 GB card, before activations.</p>
+
+<figure>
+  <div id="calc"></div>
+  <figcaption>Model states only. The bars compare each stage’s per-GPU total against plain DP; colours are parameters, gradients, optimizer.</figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">Not on the bill: activations</span>
+  The calculator ignores activations. They are real memory: the paper estimates a 100B-parameter GPT-like model needs around 60 GB of activations at batch size 32.<sup class="cite"><a href="#ref-1">1</a></sup>
+  ZeRO-DP does not shard them, because each data-parallel rank processes different data and so holds different activations. The Playbook points to activation checkpointing and gradient accumulation for that part.<sup class="cite"><a href="#ref-2">2</a></sup>
+  Same habit as the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV-cache memory formula</a>: count bytes per element, multiply out, and remember what the formula leaves out.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Why does a 7B model not train on one 24 GB GPU even though its fp16 weights are only 14 GB?”</span>
+  </summary>
+  <p>Weights are only 2 of roughly 16 bytes per parameter. Mixed-precision Adam also keeps fp16 gradients (2 bytes) and fp32 master weights, momentum and variance (12 bytes), so 7B parameters need about 112 GB of model state before counting activations.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What do ZeRO stages 1, 2 and 3 shard, and what does each cost you?”</span>
+  </summary>
+  <p>Stage 1 shards optimizer states, stage 2 adds gradients, stage 3 adds the parameters themselves, so memory per GPU falls from 16Ψ toward 4Ψ, 2Ψ and 16Ψ/<var>N</var>. Stages 1 and 2 have the same communication volume as plain DP; stage 3 pays extra communication to gather parameters on demand. That is lesson 2.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Does ZeRO-3 fix out-of-memory errors caused by long sequences?”</span>
+  </summary>
+  <p>Not by itself. ZeRO shards model states, not activations, and activations grow with batch and sequence length. You pair it with activation checkpointing, smaller micro-batches or gradient accumulation.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_zero_memory.py</code> and implement <code>model_state_bytes(psi, n_gpus, stage, k)</code>. It returns a tuple <code>(param_bytes, grad_bytes, optimizer_bytes)</code> for one GPU. The checker compares against every cell of the paper’s Table 1.</p>
+
+<pre>uv run python learnzone/LLM101/17-fsdp-zero/exercises/l0001_zero_memory.py</pre>
+
+<p>You’re done when all lines print <code>OK</code>, including 1.88 GB at 64 GPUs for stage 3.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Start from <code>p, g, o = 2 * psi, 2 * psi, k * psi</code>. Each stage divides one more of these by <code>n_gpus</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>The stages are cumulative: <code>stage &gt;= 1</code> shards <code>o</code>, <code>stage &gt;= 2</code> also shards <code>g</code>, <code>stage &gt;= 3</code> also shards <code>p</code>. Use three separate <code>if</code>s, not <code>elif</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>p, g, o = 2 * psi, 2 * psi, k * psi
+if stage &gt;= 1:
+    o /= n_gpus
+if stage &gt;= 2:
+    g /= n_gpus
+if stage &gt;= 3:
+    p /= n_gpus
+return p, g, o</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/1910.02054">Rajbhandari et al.: “ZeRO: Memory Optimizations Toward Training Trillion Parameter Models” (SC 2020)</a>
+  <span class="why">Read Sections 3 and 5 only: the memory model (3.1) and the three partitioning stages with Table 1 (5). About ten pages, and you already hold the key numbers.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the fp32 master copy needed?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Rajbhandari, S., Rasley, J., Ruwase, O., He, Y. (2020). <a href="https://arxiv.org/abs/1910.02054">“ZeRO: Memory Optimizations Toward Training Trillion Parameter Models.”</a> arXiv:1910.02054. Sections 3.1, 3.2, 5, Table 1.</li>
+    <li id="ref-2">Hugging Face. <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook: Training LLMs on GPU Clusters.”</a> ZeRO and activation-recomputation sections.</li>
+    <li id="ref-3">DeepSpeed. <a href="https://www.deepspeed.ai/tutorials/zero/">“Zero Redundancy Optimizer” tutorial.</a></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/fsdp-zero-cheatsheet.html">↗ FSDP &amp; ZeRO cheat sheet</a>
+  <a href="0002-how-fsdp-runs.html">02 How FSDP runs →</a>
+</nav>
+
+</main>
+
+<script src="../assets/zero-calc.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+ZeroCalc.mount(document.getElementById("calc"), { params: 7.5, gpus: 64, stage: 0, k: 12 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "fsdp-lesson-0001",
+  questions: [
+    {
+      q: "Mixed-precision Adam trains with fp16 weights. How many bytes of model state does each parameter need in total?",
+      options: ["About 4 bytes", "About 8 bytes", "About 16 bytes", "About 24 bytes"],
+      answer: 2,
+      explain: "2 (fp16 weights) + 2 (fp16 gradients) + 12 (fp32 master weights, momentum, variance) = 16 bytes per parameter, as in the ZeRO paper’s Section 3.1."
+    },
+    {
+      q: "Which single piece of model state is the biggest, per parameter?",
+      options: ["Optimizer states: 12 bytes", "Half gradients: 2 bytes", "Half parameters: 2 bytes", "Master activations: 4 bytes"],
+      answer: 0,
+      explain: "The optimizer states (fp32 master weights, momentum and variance) are 12 of the 16 bytes. That is why ZeRO-1, which shards only them, already cuts memory a lot."
+    },
+    {
+      q: "A 7.5B model is trained with ZeRO-3 on 64 GPUs. Model states per GPU are about?",
+      options: ["About 120 GB", "About 31 GB", "About 17 GB", "About 1.9 GB"],
+      answer: 3,
+      explain: "ZeRO-3 divides all 16Ψ bytes by N: 120 GB / 64 ≈ 1.88 GB. The other options are plain DP (120), ZeRO-1 (31.4) and ZeRO-2 (16.6)."
+    },
+    {
+      q: "At which ZeRO stage do gradients first become sharded across GPUs?",
+      options: ["ZeRO stage one", "ZeRO stage two", "ZeRO stage three", "Plain data parallelism"],
+      answer: 1,
+      explain: "Stage 1 shards optimizer states only; stage 2 adds gradients; stage 3 adds parameters. The stages are cumulative."
+    },
+    {
+      q: "Which memory does ZeRO-DP leave completely unsharded, and so remains a separate problem?",
+      options: ["Optimizer momentum and variance", "Fp32 master weight copies", "Activations from each batch", "Half precision gradient buffers"],
+      answer: 2,
+      explain: "Each data-parallel rank sees different data, so its activations differ and cannot be split across ranks. Use activation checkpointing or smaller micro-batches for them."
+    },
+    {
+      q: "As the GPU count N grows very large, ZeRO-1’s per-GPU model state approaches what?",
+      options: ["About 4Ψ bytes", "About 2Ψ bytes", "About 12Ψ bytes", "About 16Ψ bytes"],
+      answer: 0,
+      explain: "ZeRO-1 keeps full fp16 parameters (2Ψ) and fp16 gradients (2Ψ) on every GPU and only divides the optimizer term KΨ/N, so it floors at 4Ψ."
+    }
+  ]
+});
+</script>
+</body>
+</html>

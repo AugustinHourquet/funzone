@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RLHF: Three Stages and Bradley-Terry</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/rlhf-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">RLHF · Lesson 01 · ~30 min · <a href="../reference/rlhf-cheatsheet.html">cheat sheet</a></p>
+<h1>Three stages, and the loss that turns “A beats B” into a number</h1>
+<p class="subtitle">How human preferences become a reward model: the first half of RLHF.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> sketch the SFT → reward model → RL pipeline in 30 seconds, write the reward-model loss <em>−log σ(r<sub>chosen</sub> − r<sub>rejected</sub>)</em> from memory, and train a tiny reward model with it in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Labelers rank 6 responses to one prompt. How many (chosen, rejected) training pairs is that? And if you add 100 to every reward the model outputs, does the loss change?</span>
+  </summary>
+  <p>Hold your guesses. Section 2 answers the first, section 3 the second.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Three stages</h2>
+
+<p>A pretrained language model predicts web text. It does not reliably do what you <em>ask</em>. InstructGPT’s headline result: “outputs from the 1.3B parameter InstructGPT model are preferred to outputs from the 175B GPT-3, despite having 100x fewer parameters.”<sup class="cite"><a href="#ref-1">1</a></sup> The recipe has three steps.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Human data</th><th>You train</th><th>Output</th></tr>
+  <tr><td><b>1 · SFT</b></td><td>labeler demonstrations (prompt → good answer)</td><td>the LM, with ordinary supervised learning</td><td>a policy that imitates</td></tr>
+  <tr><td><b>2 · Reward model</b></td><td>labeler comparisons (which output is better)</td><td>a scorer, to predict the preferred output</td><td>a scalar reward <var>r</var>(prompt, response)</td></tr>
+  <tr><td><b>3 · RL</b></td><td>none: only prompts</td><td>the SFT policy, to maximise the reward with PPO</td><td>the final model</td></tr>
+</table>
+</div>
+
+<p>Steps 2 and 3 “can be iterated continuously”: collect new comparisons on the current best policy, train a new reward model, then a new policy.<sup class="cite"><a href="#ref-1">1</a></sup> The InstructGPT prompt sets were small: about 13k training prompts for SFT, 33k for the reward model and 31k for PPO.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">The idea predates language models. Christiano et al. trained Atari and robot-control agents from non-expert human preferences between pairs of trajectory segments, using feedback on “less than 1%” of the agent’s interactions.<sup class="cite"><a href="#ref-2">2</a></sup></span>
+
+<p>Why a reward model at all, rather than asking humans during RL? RL needs a score for every sample the policy generates, far more than labelers can rate, so the reward model is a learned stand-in for them. (My reasoning, not a quoted claim.)</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Preference data is pairs</h2>
+
+<p>The unit of data is a triple (<var>x</var>, <var>y</var><sub>chosen</sub>, <var>y</var><sub>rejected</sub>): a prompt and two completions, with a human label for which is better.<sup class="cite"><a href="#ref-3">3</a></sup> InstructGPT sped up collection by showing labelers between <var>K</var> = 4 and <var>K</var> = 9 responses to rank, which yields C(<var>K</var>, 2) comparisons per prompt.<sup class="cite"><a href="#ref-1">1</a></sup> That is 6 pairs for <var>K</var> = 4 and 36 for <var>K</var> = 9. Six ranked responses make 15 pairs.</p>
+
+<p>One subtlety interviewers like: those pairs are strongly correlated (they share responses). Shuffling all of them into one dataset made the model overfit in a single pass, so InstructGPT trains on all C(<var>K</var>, 2) comparisons of a prompt as <em>one batch element</em>. That also needs only one forward pass per completion rather than C(<var>K</var>, 2).<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The reward model itself is the SFT model with the final unembedding layer removed: it takes a prompt and a response and outputs <em>one scalar</em>.<sup class="cite"><a href="#ref-1">1</a></sup> Scoring is a single forward pass over the whole text, like the <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill</a> pass you met in the KV-caching course, with no token-by-token decoding.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>The Bradley-Terry loss</h2>
+
+<p>Give every response a scalar score <var>r</var>. Model the chance that the chosen one wins as the sigmoid of the <em>score gap</em>, then maximise the likelihood of the human labels. Taking the negative log gives the loss. In InstructGPT’s notation (eq. 1, written there with 1/C(<var>K</var>, 2) averaging):<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">loss(θ) = − log σ( <var>r</var><sub>θ</sub>(<var>x</var>, <var>y</var><sub>w</sub>) − <var>r</var><sub>θ</sub>(<var>x</var>, <var>y</var><sub>l</sub>) )   &nbsp;=&nbsp; log(1 + e<sup>−Δ</sup>)</p>
+
+<p>Here <var>y</var><sub>w</sub> is the preferred completion, <var>y</var><sub>l</sub> the other, and Δ the score gap. The paper says the reward difference “represents the log odds that one response will be preferred”; the softplus form on the right appears in Lambert’s book.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-3">3</a></sup> Slide the scores and watch three facts fall out.</p>
+
+<figure>
+  <div id="bt"></div>
+  <figcaption>Try: (1) drag <code>r_chosen</code> below <code>r_rejected</code>; (2) set a tie, then move both sliders together by the same amount; (3) push the gap to +4.</figcaption>
+</figure>
+
+<ol>
+  <li><b>Wrong order costs a lot, tie costs log 2 ≈ 0.693, right order costs little.</b></li>
+  <li><b>Only the gap matters.</b> Add 100 to every reward and nothing changes. InstructGPT notes the loss “is invariant to shifts in reward” and therefore adds a bias so labeler demonstrations score 0 on average before RL.<sup class="cite"><a href="#ref-1">1</a></sup> This answers the predict-first question: no change.</li>
+  <li><b>Gradient with respect to the gap is −(1 − σ(Δ)).</b> Pairs the model already gets right contribute almost nothing; surprising pairs dominate. (Derive it: it is two lines, and the exercise needs it.)</li>
+</ol>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  The reward is not a calibrated “quality in points.” It is only meaningful as <em>differences between responses to the same prompt</em>, because that is all the loss ever compared.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>A reward model you can hold in your head</h2>
+
+<p>Replace the language model with a linear scorer on a handful of features, <var>r</var> = <var>x</var>·<var>w</var>. The gap becomes Δ = (<var>x</var><sub>c</sub> − <var>x</var><sub>r</sub>)·<var>w</var>, and by the chain rule</p>
+
+<p class="math">∂loss/∂<var>w</var> = mean over pairs of  −(1 − σ(Δ)) · (<var>x</var><sub>c</sub> − <var>x</var><sub>r</sub>)</p>
+
+<p>Read it as: <em>move <var>w</var> toward whatever features distinguish chosen from rejected, in proportion to how wrong you currently are.</em> That is the whole of reward-model training, with a transformer in place of <var>x</var>·<var>w</var>. In the exercise the “human taste” is hidden weights over four features (helpful, accurate, rambling, rude), the labels are noisy, and your model must recover the taste from comparisons alone.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Walk me through how RLHF works.” Thirty seconds, no scrolling up.</span>
+  </summary>
+  <p><b>A strong answer:</b> Start from a pretrained model. First, supervised fine-tuning on human demonstrations gives a policy that follows instructions roughly. Second, humans compare pairs of outputs, and we train a reward model, the same network with a scalar head, to score the preferred one higher. Third, we optimise the policy with RL, usually PPO, to maximise that reward, with a KL penalty to the SFT model so it does not drift. Steps two and three can be iterated with fresh comparisons.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What loss trains the reward model, and why does it only need pairs?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Bradley-Terry: model P(chosen beats rejected) as σ(r<sub>c</sub> − r<sub>r</sub>) and minimise the negative log-likelihood, −log σ(r<sub>c</sub> − r<sub>r</sub>). It only needs the score <em>gap</em>, so labelers just say which is better; no absolute scores are required. A consequence is that the reward is shift-invariant.</p>
+  <p><b>Follow-up:</b> <em>“What happens with 9 ranked responses?”</em> 36 pairs, trained as one batch element per prompt, because treating them as independent examples overfits.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What is the reward model’s architecture and output?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Typically the SFT language model with the unembedding (vocabulary) layer swapped for a scalar head. It reads prompt plus response and returns one number. In InstructGPT the reward models were 6B parameters, and a 175B one was found unstable to train.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<div class="callout">
+  <span class="label">Exercise</span>
+  <p>Open <code>learnzone/LLM101/10-rlhf/exercises/l0001_bradley_terry.py</code>. Implement <code>bradley_terry_loss</code>, <code>loss_and_grad</code> and <code>fit</code>. Shapes are in the docstrings.</p>
+<pre>uv run python learnzone/LLM101/10-rlhf/exercises/l0001_bradley_terry.py</pre>
+  <p>Done when every line prints <code>OK</code>, including held-out ranking accuracy of at least 90%.</p>
+</div>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Stable form of the loss: <code>np.logaddexp(0.0, -delta)</code>, with <code>delta = r_c - r_r</code>, then <code>.mean()</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>With <code>dX = X_c - X_r</code> of shape <code>(N, D)</code> and <code>delta = dX @ w</code> of shape <code>(N,)</code>: <code>grad = dX.T @ (-(1 - sigmoid(delta))) / N</code> has shape <code>(D,)</code>. The checker compares it to finite differences.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def bradley_terry_loss(r_c, r_r):
+    return float(np.mean(np.logaddexp(0.0, -(r_c - r_r))))
+
+def loss_and_grad(w, X_c, X_r):
+    dX = X_c - X_r
+    delta = dX @ w
+    loss = bradley_terry_loss(X_c @ w, X_r @ w)
+    grad = dX.T @ (-(1 - sigmoid(delta))) / len(delta)
+    return loss, grad
+
+def fit(X_c, X_r, lr=0.5, steps=300):
+    w = np.zeros(X_c.shape[1])
+    for _ in range(steps):
+        w -= lr * loss_and_grad(w, X_c, X_r)[1]
+    return w</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Held-out accuracy is measured against the <em>true</em> ordering, yet training labels were noisy. Why can the model still reach high accuracy?</span>
+  </summary>
+  <p>Label noise is symmetric around the true preference: on average, more pairs point the right way than the wrong way, and the gradient averages over hundreds of pairs. Noise slows learning; it does not move the optimum. With very few pairs, it would.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2203.02155">Ouyang et al., “Training language models to follow instructions with human feedback” (InstructGPT, 2022)</a>
+  <span class="why">Read section 3.5 (“Models”): SFT, reward modelling with the K-choose-2 trick, and the RL objective in about two pages. Next lesson uses its eq. 2. For the textbook version, see <a href="https://rlhfbook.com/c/05-reward-models">Lambert’s RLHF book, chapter 5</a>.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why sigmoid and not another link function?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Ouyang, L. et al. (2022). <a href="https://arxiv.org/abs/2203.02155">“Training language models to follow instructions with human feedback.”</a> arXiv:2203.02155. Sections 3.1, 3.2, 3.5.</li>
+    <li id="ref-2">Christiano, P. et al. (2017). <a href="https://arxiv.org/abs/1706.03741">“Deep reinforcement learning from human preferences.”</a> arXiv:1706.03741 (abstract).</li>
+    <li id="ref-3">Lambert, N. <a href="https://rlhfbook.com/c/05-reward-models">“Reward Models.”</a> <i>RLHF Book</i>, ch. 5.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/rlhf-cheatsheet.html">↗ RLHF cheat sheet</a>
+  <a href="0002-the-rl-step-kl-and-ppo.html">02 The RL step: KL and PPO →</a>
+</nav>
+
+</main>
+
+<script src="../assets/rlhf-widgets.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+BTLoss.mount(document.getElementById("bt"));
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rlhf-lesson-0001",
+  questions: [
+    {
+      q: "In the three-stage pipeline, which stage consumes the human preference comparisons?",
+      options: [
+        "SFT demonstration stage",
+        "Policy gradient update",
+        "Base model pretraining",
+        "Reward model training"
+      ],
+      answer: 3,
+      explain: "Comparisons train the reward model (stage 2). SFT uses demonstrations, and the RL stage uses only prompts plus the reward model’s scores."
+    },
+    {
+      q: "A reward model gives the chosen and rejected responses exactly equal scores. What is the Bradley-Terry loss on that pair?",
+      options: [
+        "Log 2, roughly 0.69",
+        "Zero: the perfect score",
+        "One: the maximum loss",
+        "Infinite: the model failed"
+      ],
+      answer: 0,
+      explain: "Δ = 0, so σ(0) = 0.5 and −log 0.5 = log 2 ≈ 0.693. It is the loss of a model with no opinion, which is also the loss at w = 0 in the exercise."
+    },
+    {
+      q: "You add 10 to every reward the model outputs, for all responses. What happens to the Bradley-Terry loss?",
+      options: [
+        "Larger: scores grew bigger",
+        "Unchanged: only gaps matter",
+        "Smaller: margins grew wider",
+        "Undefined: sigmoid overflows"
+      ],
+      answer: 1,
+      explain: "The loss depends only on r_chosen − r_rejected, and a shift cancels in the difference. This is why InstructGPT adds a bias to centre rewards before RL."
+    },
+    {
+      q: "Labelers rank K = 5 responses to one prompt. How many pairwise comparisons does that give?",
+      options: [
+        "5 pairs",
+        "20 pairs",
+        "10 pairs",
+        "25 pairs"
+      ],
+      answer: 2,
+      explain: "C(5, 2) = 5·4/2 = 10. InstructGPT used K between 4 and 9, so 6 to 36 pairs per prompt."
+    },
+    {
+      q: "Why does InstructGPT treat all K-choose-2 comparisons of a prompt as one batch element?",
+      options: [
+        "Removes label noise between annotators",
+        "Prevents overfitting and saves compute",
+        "Forces rewards to stay positive",
+        "Makes pairs statistically fully independent"
+      ],
+      answer: 1,
+      explain: "The pairs share responses and are strongly correlated; shuffling them separately overfit within one epoch. One batch element also needs only K forward passes, not K-choose-2."
+    },
+    {
+      q: "What does a reward model output for a prompt plus a response?",
+      options: [
+        "A single scalar number",
+        "A token probability vector",
+        "A sorted response list",
+        "A binary safety label"
+      ],
+      answer: 0,
+      explain: "It is the SFT model with the unembedding layer removed and a scalar head on top: one number per (prompt, response)."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+Is this extraction correct? Answer PASS or FAIL.
+
+{{TRACE}}

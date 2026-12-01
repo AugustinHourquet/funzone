@@ -1,0 +1,8 @@
+{
+  "_note": "Correct memo fields for Acme Industrial SA. EUR figures = USD figures in the report x 0.92 EUR per USD (fictional FX rate). Headroom = covenant max net leverage (credit file) - net debt / EBITDA.",
+  "revenue_eur_m": 1150.0,
+  "ebitda_eur_m": 230.0,
+  "net_debt_eur_m": 460.0,
+  "covenant_max_net_leverage": 3.0,
+  "leverage_headroom": 1.0
+}

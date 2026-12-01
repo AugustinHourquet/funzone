@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KV Cache Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">KV Caching · Reference</p>
+<h1>KV cache cheat sheet</h1>
+<p class="subtitle">The compressed version. Grows as lessons are added.</p>
+
+<section class="card">
+  <h2>The core claim</h2>
+  <p>In a causal decoder, a past token’s <span class="k">k</span> and <span class="v">v</span>, at <em>every</em> layer, never change once computed. Cache them and append one new row per step. Past <span class="q">q</span>’s are never read again, so they are not cached.</p>
+  <p class="from">Lesson <a href="../lessons/0001-why-cache-k-and-v.html">01</a> · source: <a href="https://huggingface.co/docs/transformers/en/cache_explanation">HF Transformers, “Caching”</a></p>
+</section>
+
+<section class="card">
+  <h2>The one output you need per step</h2>
+  <p class="math">o<sub>t</sub> = softmax( <span class="q">q<sub>t</sub></span> · K<sub>1..t</sub><sup>⊤</sup> / √d ) · V<sub>1..t</sub></p>
+  <p>One query, all keys, all values. No mask needed during cached decoding: the cache contains no future tokens.</p>
+</section>
+
+<section class="card">
+  <h2>Decode step with a cache (one layer, one head)</h2>
+<pre>q      = x_new @ W_q
+k, v   = x_new @ W_k, x_new @ W_v      # project the NEW token only
+K      = append(K_cache, k)             # cache grows by one row
+V      = append(V_cache, v)
+o      = softmax(K @ q / sqrt(d)) @ V</pre>
+  <p class="from">Exercise: <code>exercises/l0001_cache_equivalence.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Why it is safe: the argument in three steps</h2>
+  <ol>
+    <li>Causal mask: token <var>i</var> attends only to tokens 1…<var>i</var>.</li>
+    <li>So token <var>i</var>’s hidden state at layer 1 is fixed, and by induction at every layer.</li>
+    <li>So its <span class="k">k</span>, <span class="v">v</span> (projections of that state) are fixed.</li>
+  </ol>
+  <p><b>Not</b> the reason: “weights are frozen.” A bidirectional model has frozen weights too, but its past keys and values change when a token is added.</p>
+</section>
+
+<section class="card">
+  <h2>Cost / benefit</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>No cache</th><th>KV cache</th></tr>
+    <tr><td>k,v projections, sequence grown to <var>n</var></td><td><var>n</var>(<var>n</var>+1)/2</td><td><var>n</var></td></tr>
+    <tr><td>Attention scores at step <var>t</var></td><td><var>t</var>(<var>t</var>+1)/2</td><td><var>t</var></td></tr>
+    <tr><td>Extra memory</td><td>none</td><td>linear in seq_len</td></tr>
+  </table>
+  </div>
+  <p>HF cache tensor shape, per layer, for K and for V: <code>[batch_size, num_heads, seq_len, head_dim]</code>.</p>
+  <p>Downsides: more memory, more code complexity, inference only (not training). Speed-up depends on hardware: ~5× on CPU for a 124M GPT, mostly gone on CUDA for that tiny model.</p>
+  <p class="from">source: <a href="https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms">Raschka (2025)</a></p>
+</section>
+
+<section class="card">
+  <h2>Prefill vs decode</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Prefill</th><th>Decode</th></tr>
+    <tr><td>Tokens per step</td><td>whole prompt, one pass</td><td>one</td></tr>
+    <tr><td>Work</td><td>matrix × matrix</td><td>matrix × vector</td></tr>
+    <tr><td>Bottleneck</td><td>compute</td><td>memory bandwidth</td></tr>
+    <tr><td>Causal mask</td><td>yes</td><td>no (single query is the latest position)</td></tr>
+    <tr><td>Cache</td><td>written for all prompt tokens</td><td>read fully, +1 row per layer</td></tr>
+    <tr><td>Metric</td><td>TTFT</td><td>TPOT</td></tr>
+  </table>
+  </div>
+  <p>Total latency for an <var>n</var>-token reply ≈ TTFT + (<var>n</var> − 1) × TPOT. One KV cache per layer, and each layer caches k,v computed from <em>its own</em> input.</p>
+<pre>prefill:  H = X_prompt
+          for each layer: Q,K,V = proj(H); cache[l] = (K,V); H = layer(H, causal_attn(Q,K,V))
+decode:   h = x_new
+          for each layer: q,k,v = proj(h); cache[l] += (k,v); h = layer(h, attn(q, cache[l]))</pre>
+  <p class="from">Lesson <a href="../lessons/0002-prefill-and-decode.html">02</a> · sources: <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA (2023)</a>, <a href="https://arxiv.org/abs/2401.09670">DistServe (2024)</a></p>
+</section>
+
+<section class="card">
+  <h2>Memory: the formula</h2>
+  <p class="math">bytes = 2 × layers × K/V heads × head_dim × bytes/number × seq_len × batch</p>
+  <p>2 = K and V (not the FP16 bytes, a separate factor). With MHA, K/V heads × head_dim = hidden size.</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Model (FP16)</th><th>Config</th><th>Per token</th><th>4k tokens</th></tr>
+    <tr><td>Llama 2 7B (MHA)</td><td>32 L · 32 KV heads · 128</td><td>0.5 MB</td><td>~2 GB</td></tr>
+    <tr><td>Mistral 7B (GQA)</td><td>32 L · 8 KV heads · 128</td><td>128 KiB</td><td>0.5 GiB</td></tr>
+  </table>
+  </div>
+  <p><b>Anchor:</b> ~0.5 MB per token for a 7B MHA model in FP16. Weights ≈ 14 GB. At batch 16 × 4k the cache (~32 GiB) is bigger than the weights, so the cache limits batch size and therefore throughput.</p>
+  <p class="from">Lesson <a href="../lessons/0003-kv-cache-memory.html">03</a> · sources: <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA (2023)</a>, <a href="https://arxiv.org/abs/2310.06825">Mistral 7B paper</a></p>
+</section>
+
+<section class="card">
+  <h2>Four levers</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Lever</th><th>Shrinks</th><th>Trade-off</th></tr>
+    <tr><td>MQA / GQA</td><td>K/V heads</td><td>model-level; MQA can lose quality, GQA ≈ MHA quality</td></tr>
+    <tr><td>FP8 KV cache</td><td>bytes/number</td><td>precision; calibrate</td></tr>
+    <tr><td>PagedAttention</td><td>reserved-but-unused memory</td><td>block allocator + kernels; vLLM: near-zero waste, 2–4× throughput</td></tr>
+    <tr><td>Prefix caching</td><td>recomputed shared prompts (TTFT)</td><td>needs identical prefix; outputs unchanged</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2305.13245">GQA</a>, <a href="https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache.html">vLLM FP8</a>, <a href="https://arxiv.org/abs/2309.06180">PagedAttention</a>, <a href="https://docs.vllm.ai/en/latest/design/prefix_caching.html">vLLM prefix caching</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Decoding adds one token per step and only needs the newest token’s output. Causal attention means earlier tokens’ keys and values never change, so we compute them once and append. Past queries are never read again, so caching them would waste memory.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

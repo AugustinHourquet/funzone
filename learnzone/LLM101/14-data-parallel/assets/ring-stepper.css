@@ -1,0 +1,16 @@
+/* ring-stepper.css: styles for ring-stepper.js (ring all-reduce visualiser). Uses course.css variables. */
+.ring { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem; background: var(--surface); }
+.ring-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.8rem; font-family: var(--mono); font-size: 0.75rem; }
+.ring-controls button { font: inherit; padding: 0.3rem 0.7rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--ink); cursor: pointer; }
+.ring-controls button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.ring-controls button:disabled { opacity: 0.4; cursor: default; }
+.ring-phase { font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+.ring-caption { font-size: 0.88rem; min-height: 2.6em; margin: 0 0 0.8rem; }
+.ring-grid { display: grid; gap: 4px; font-family: var(--mono); font-size: 0.72rem; overflow-x: auto; }
+.ring-head, .ring-w { color: var(--muted); display: flex; align-items: center; }
+.ring-cell { border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.2rem; text-align: center; background: var(--bg); min-width: 3.2rem; }
+.ring-cell.partial { background: var(--q-soft); }
+.ring-cell.done { background: var(--v-soft); border-color: var(--v); }
+.ring-cell.recv { outline: 2px solid var(--accent); }
+.ring-cell.send { border-style: dashed; border-color: var(--k); color: var(--k); }
+.ring-tally { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); margin: 0.8rem 0 0; }

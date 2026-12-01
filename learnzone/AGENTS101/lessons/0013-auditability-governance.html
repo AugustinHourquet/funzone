@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditability and governance</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 13 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Auditability, traceability, governance</h1>
+<p class="subtitle">A trace says what the system did. An audit trail also says with which version, on which evidence, and who decided.</p>
+
+<div class="win"><strong>Today's win:</strong> you map one agent run to an audit trail of 8 to 10 fields, each tied to an EU AI Act article and an ISO/IEC 42001 control title, with a retention period and an owner, and you say whether the system is high-risk under Annex III and why.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A bank's agent extracts line items from the annual reports of corporate borrowers. Is it high-risk under the EU AI Act? Do the model provider's stored traces cover the logging duty?</span>
+  </summary>
+  <p>Hold your guess. Sections 02 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>A trace is not an audit trail</h2>
+<p>NIST defines an audit trail as “A chronological record that reconstructs and examines the sequence of activities surrounding or leading to a specific operation, procedure, or event in a security-relevant transaction from inception to result.”<sup class="cite"><a href="#ref-1">1</a></sup> Traceability is “Discernible association among two or more logical entities, such as requirements, system elements, verifications, or tasks.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p>By this course's convention, an audit trail rebuilds one run from input to result, including who decided. Traceability links one output value to the document, page, version and decision behind it.</p>
+<p>A <a href="../reference/glossary.html#trace">trace</a> is the raw material. It records what the <a href="../reference/glossary.html#agent">agent</a> did, not which analyst approved the figure. Here, “logs” means the Act's term.</p>
+
+<h2><span class="num">02</span>Is the system high-risk?</h2>
+<p>The EU AI Act sets duties per role. A provider is a body “that develops an AI system” and places it on the market under its own name. A deployer is a body “using an AI system under its authority” (Article 3(3), 3(4)).<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p>Logging duties bind high-risk systems. For banks, the entry is Annex III point 5(b): systems that “evaluate the creditworthiness of natural persons or establish their credit score”, except fraud detection. Three rules decide edge cases:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<ul>
+  <li><strong>Article 6(3).</strong> An Annex III system is not high-risk if it poses no significant risk of harm and meets one of four conditions, such as “a narrow procedural task”. One that profiles natural persons “shall always be considered to be high-risk”.</li>
+  <li><strong>Article 6(4).</strong> A provider relying on that derogation “shall document its assessment” before placing the system on the market. That document belongs in the trail.</li>
+  <li><strong>Article 25(1).</strong> A deployer becomes a provider if it rebrands a high-risk system, modifies it substantially, or changes its purpose so that it becomes high-risk.</li>
+</ul>
+<p>Status follows the intended purpose, not the <a href="../reference/glossary.html#model">model</a>. After the amending Regulation (EU) 2026/1744, Articles 6 to 27 apply to Annex III systems from 2 December 2027.<sup class="cite"><a href="#ref-3">3</a></sup><sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<h2><span class="num">03</span>What the Act asks of the record</h2>
+<p>For high-risk systems:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<ul>
+  <li><strong>Logs.</strong> “High-risk AI systems shall technically allow for the automatic recording of events (logs) over the lifetime of the system” (Article 12(1)). They serve to identify risks and substantial modifications, post-market monitoring, and deployer monitoring (Article 12(2)).</li>
+  <li><strong>No field list.</strong> Article 12(3) lists fields only for remote biometric identification. The fields below are this course's design, derived from Article 12(2).</li>
+  <li><strong>Six-month clock.</strong> Providers and deployers keep logs “for a period appropriate to the intended purpose of the high-risk AI system, of at least six months” (Articles 19(1), 26(6)). Financial institutions keep them under Union financial services law.</li>
+  <li><strong>Ten-year clock.</strong> Provider documentation is kept “for a period ending 10 years after” the system is placed on the market (Article 18(1)). It includes “the validation and testing procedures used” (Annex IV 2(g)).</li>
+  <li><strong>Oversight.</strong> Deployers “assign human oversight to natural persons who have the necessary competence, training and authority” (Article 26(2)). Those people must be able to decide “not to use the high-risk AI system”, override it, or “interrupt the system through a 'stop' button” (Article 14(4)). <a href="../reference/glossary.html#hitl">HITL</a> is one way to implement this; lesson 15 covers the rest.</li>
+  <li><strong>Incidents.</strong> Serious incidents are reported “not later than 15 days after” the provider or deployer becomes aware (Article 73(2)).</li>
+</ul>
+
+<h2><span class="num">04</span>ISO/IEC 42001: the organisation, not the system</h2>
+<p>ISO/IEC 42001:2023 “specifies the requirements and provides guidance for establishing, implementing, maintaining and continually improving an AI (artificial intelligence) management system”, for any organisation that provides or uses AI.<sup class="cite"><a href="#ref-5">5</a></sup> An AI management system is the organisation-wide set of AI policies, roles and processes.</p>
+<p>Only the abstract was read. Titles and numbering come from a Microsoft crosswalk from NIST's voluntary AI RMF<sup class="cite"><a href="#ref-7">7</a></sup> to the 42001 final draft. NIST lists it, disclaiming endorsement of the mapped standard and complete coverage.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<p>No source opened maps 42001 to the Act; the mapping below is this course's own. 42001 governs the organisation; the Act governs each system and role.</p>
+
+<h2><span class="num">05</span>Where the raw data lives</h2>
+<ul>
+  <li><strong>OpenTelemetry.</strong> GenAI agent <a href="../reference/glossary.html#span">spans</a> carry <code>gen_ai.agent.id</code>, <code>gen_ai.conversation.id</code> and <code>gen_ai.request.model</code>. Message content is “Opt-In” and “is likely to contain sensitive information including user/PII data”. Status: “Development”.<sup class="cite"><a href="#ref-8">8</a></sup></li>
+  <li><strong>Mistral Studio Observability</strong> (Mistral docs, read 2026-11-12): “traces are kept for 30 days”; Enterprise tier only, Public Preview.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+  <li><strong>Mistral zero data retention</strong> (ZDR, read 2026-11-12) means supported stateless API inputs and outputs are not kept after the response. “ZDR does not apply to stateful APIs or products”: Agents, Conversations and Observability traces are outside it.<sup class="cite"><a href="#ref-10">10</a></sup></li>
+</ul>
+<p>Neither reaches six months. The <a href="../reference/glossary.html#harness">harness</a> writes the trail into the customer's own store (lesson 16 picks where). Store hashes, page references and snippets by default. This course recommends append-only storage; no source here requires it.</p>
+
+<h2><span class="num">06</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Volumes, ids and values in this section are illustrative. The article and control references are sourced.</p>
+</div>
+<p>An EU bank's credit team runs an extraction agent on the Mistral API. It calls OCR and a table-parsing <a href="../reference/glossary.html#tool">tool</a> on a borrower's annual report and extracts 25 line items with page references. An analyst approves or edits every value.</p>
+<p><strong>High-risk?</strong> Borrowers are companies, so 5(b) is not met. Change one fact: the ratios now feed a score for sole traders and guarantors. That is 5(b) plus profiling, the derogation closes, and the bank may become provider (Article 25(1)(c)). Course position: build the trail as if high-risk anyway; the bank's financial record-keeping rules already apply.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Field, per run</th><th>AI Act</th><th>ISO/IEC 42001 control</th><th>Clock</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Run id, timestamps, user</td><td>12(1)</td><td>B.6.2.8 AI system recording of event logs</td><td>6 mo</td></tr>
+    <tr><td>2</td><td>Input PDF and SHA-256 hash</td><td>12(2)(a)</td><td>B.7.5 Data provenance</td><td>6 mo</td></tr>
+    <tr><td>3</td><td>Model, harness, prompt, tool versions</td><td>12(2)(a); Annex IV</td><td>B.6.2.7 AI system technical documentation</td><td>6 mo; register 10 yr</td></tr>
+    <tr><td>4</td><td>Span tree: calls, tokens, latency, status</td><td>12(2)(b)(c); 26(5)</td><td>B.6.2.6 AI system operation and monitoring</td><td>6 mo</td></tr>
+    <tr><td>5</td><td>Page and snippet per value</td><td>14(4)</td><td>B.8.2 System documentation and information for users</td><td>6 mo</td></tr>
+    <tr><td>6</td><td>Values, <a href="../reference/glossary.html#abstention">abstention</a> flags, <a href="../reference/glossary.html#guardrail">guardrail</a> results</td><td>12(2)(a); 72</td><td>B.6.2.4 AI system verification and validation</td><td>6 mo</td></tr>
+    <tr><td>7</td><td>Reviewer id, decision per value, edit diff</td><td>14(4)(d)(e); 26(2)</td><td>B.3.2 AI roles and responsibilities</td><td>6 mo</td></tr>
+    <tr><td>8</td><td><a href="../reference/glossary.html#eval">Eval</a> suite and CI gate for this version</td><td>Annex IV 2(g)</td><td>B.6.2.4 AI system verification and validation</td><td>10 yr</td></tr>
+    <tr><td>9</td><td>Incident ticket id</td><td>73; 26(5)</td><td>B.8.4 Communication of incidents</td><td>incident</td></tr>
+    <tr><td>10</td><td>Annex III assessment (once per system)</td><td>6(4)</td><td>B.5.3 Documentation of AI system impact assessments</td><td>10 yr</td></tr>
+  </tbody>
+</table>
+</div>
+<p>“6 mo”: at least six months, longer if financial rules require. Fields 2 and 5 are traceability. Field 7 proves oversight happened, not only that it was designed.</p>
+<details class="recall">
+  <summary>Two numbers to check <span class="prompt">Estimate six months of storage first.</span></summary>
+  <ul>
+    <li><strong>Volume.</strong> 400 reports a month × about 60 KB per trace record without message content = about 24 MB a month, 144 MB for six months. Storage is not the constraint; personal data in message content is. All figures illustrative.</li>
+    <li><strong>Timeline.</strong> An analyst spots a wrong ratio on day 0; the cause is confirmed on day 9. If the system is high-risk and the event counts as a serious incident, the report is due within 15 days of awareness.<sup class="cite"><a href="#ref-3">3</a></sup> Filtering on fields 3 and 4 lists every affected run.</li>
+  </ul>
+</details>
+
+<h2><span class="num">07</span>Practice</h2>
+<p>Sort each field by the main AI Act ask it serves. Feedback names the ISO/IEC 42001 control.</p>
+<div id="practice"></div>
+<details class="recall">
+  <summary>Bonus <span class="prompt">Which of these eight go on the 10-year clock, not the six-month one?</span></summary>
+  <p>The eval-suite link and the Annex III assessment, plus the version register behind the per-run version stamp. They are provider documentation under Article 18(1), not logs.</p>
+</details>
+
+<h2><span class="num">08</span>Your audit-trail map (5 minutes)</h2>
+<p>Fill it for ARES or an agent you know. Copy it to your teacher for feedback.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. ARES at a bank, corporate borrowers; values illustrative.</span></summary>
+  <ul>
+    <li><strong>System and role.</strong> ARES extraction agent. The bank is deployer; the vendor that builds and sells ARES is provider.</li>
+    <li><strong>High-risk?</strong> Annex III 5(b) could apply. Not high-risk on the stated purpose, because borrowers are companies. Legal reviews the assessment once a year; Article 6(4) applies if the provider relies on a derogation.</li>
+    <li><strong>Rows 1 to 8.</strong> AI Act: 12(1); 12(2)(a); 12(2)(a) + Annex IV; 12(2)(b)(c) + 26(5); 14(4); 14(4)(d) + 26(2); Annex IV 2(g); 73 + 26(5). ISO: B.6.2.8; B.7.5; B.6.2.7; B.6.2.6; B.8.2; B.3.2; B.6.2.4; B.8.4.</li>
+    <li><strong>Retention.</strong> Six months minimum for logs, the bank's financial-services rule if longer. Ten years for the version register and the eval link.</li>
+    <li><strong>Owners.</strong> Platform team for rows 1 to 5, credit risk for 6, ML lead for 7, operational risk for 8.</li>
+    <li><strong>Where.</strong> Bank VPC object store, append-only. Provider-side: none (ZDR on chat completions and OCR). Ours: the bank's rule, at least six months.</li>
+    <li><strong>Not stored.</strong> Full prompt and response text. Hashes and snippets reconstruct the decision; full text multiplies personal-data exposure.</li>
+  </ul>
+  <p>Self-check. Could an auditor answer “which runs used prompt v14?” from your fields alone? Does every field name an article and a control? Is there one field that proves a person decided? Did you separate the six-month and 10-year clocks?</p>
+</details>
+
+<h2><span class="num">09</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Every figure the agent puts in a credit file can be traced to the page it came from, the version of the system that produced it and the analyst who approved it. We keep that record inside your environment for as long as the EU AI Act and your financial rules require, so auditors get answers from the record, not from reconstruction. If something goes wrong, we can name every affected file and meet the 15-day reporting window.</p>
+</div>
+<p class="sidenote">The 15-day window applies to serious incidents in high-risk systems (Article 73(2)).</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A bank runs your agent on the Mistral API with zero data retention. Their CISO asks: ZDR stores nothing, the AI Act wants six months of logs. Which is it, and where do the logs live?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Both, at different layers.</strong> ZDR is a provider-side setting: Mistral does not keep inputs and outputs of supported stateless calls.<sup class="cite"><a href="#ref-10">10</a></sup> The AI Act duty, if the system is high-risk, sits on the deployer for logs under its control, at least six months, and for a financial institution inside its financial-services documentation.<sup class="cite"><a href="#ref-3">3</a></sup> The bank keeps the trail; Mistral does not.</li>
+      <li><strong>Where.</strong> The harness writes one record per run into the bank's own store, in its VPC or on premises (lesson 16). Studio Observability is not the system of record: it is outside ZDR and keeps traces 30 days.<sup class="cite"><a href="#ref-9">9</a></sup><sup class="cite"><a href="#ref-10">10</a></sup></li>
+      <li><strong>What.</strong> Run id and timestamps, input hash, model and harness versions, the span tree with status, page reference per value, flags, and the reviewer's decision. Message content is opt-in in OpenTelemetry and likely personal data,<sup class="cite"><a href="#ref-8">8</a></sup> so store hashes and snippets by default and agree the content policy with the bank's DPO.</li>
+      <li><strong>Is it high-risk?</strong> For corporate borrowers, Annex III 5(b) does not apply on its face; for natural persons it does, and profiling closes the derogation.<sup class="cite"><a href="#ref-3">3</a></sup> The bank's own record-keeping rules apply either way, so the design does not change. Annex III duties start 2 December 2027.</li>
+      <li><strong>Integrity.</strong> Append-only storage with restricted write access. A course recommendation: no source opened here requires tamper evidence.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02024R1689-20260727">EU AI Act, consolidated text of 27 July 2026</a></span>
+  <span class="why">Ten minutes: Article 12, 26(5)–(6), 14(4), then Annex III point 5. Not legally binding; the Official Journal texts are. Optional.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">NIST CSRC, <a href="https://csrc.nist.gov/glossary/term/audit_trail">glossary, “audit trail”</a>, definition from SP 800-37 Rev. 2 and SP 800-53 Rev. 5, page undated, read 2026-11-12. Quote assembled from fragments as returned.</li>
+    <li id="ref-2">NIST CSRC, <a href="https://csrc.nist.gov/glossary/term/traceability">glossary, “traceability”</a>, definition from SP 800-160v1r1 (from ISO/IEC TR 29110-1:2016), page undated, read 2026-11-12.</li>
+    <li id="ref-3">European Union, <a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02024R1689-20260727">Regulation (EU) 2024/1689 (Artificial Intelligence Act), consolidated text 02024R1689 of 27.07.2026</a>, EUR-Lex, read 2026-11-12. Articles 3, 6, 11, 12, 14, 18, 19, 25, 26, 72, 73, 99, 113; Annexes III and IV. Quoted fragments as returned; the rest paraphrased. Documentation tool with no legal effect; base act: <a href="https://eur-lex.europa.eu/eli/reg/2024/1689/oj">OJ text</a>.</li>
+    <li id="ref-4">European Union, <a href="https://eur-lex.europa.eu/eli/reg/2026/1744/oj">Regulation (EU) 2026/1744</a>, amending act, Official Journal. Dates read via the consolidated text, Article 113. Read 2026-11-12.</li>
+    <li id="ref-5">ISO/IEC, <a href="https://webstore.iec.ch/en/publication/90574">“ISO/IEC 42001:2023 Information technology — Artificial intelligence — Management system”</a>, edition 1.0, 18 Dec 2023, IEC webstore, read 2026-11-12. Abstract only; the standard text was not read.</li>
+    <li id="ref-6">Microsoft (PDF author Gregory Montgomery), <a href="https://airc.nist.gov/docs/NIST_AI_RMF_to_ISO_IEC_42001_Crosswalk.pdf">“NIST AI RMF to ISO/IEC FDIS 42001 AI Management system Crosswalk”</a>, created 23 May 2023, listed on the <a href="https://airc.nist.gov/airmf-resources/crosswalks/">NIST AI Resource Center crosswalks page</a>, which disclaims endorsement and completeness. Vendor-provided; maps to the final draft; control titles only.</li>
+    <li id="ref-7">NIST, <a href="https://www.nist.gov/itl/ai-risk-management-framework">“Artificial Intelligence Risk Management Framework (AI RMF 1.0)”</a>, 26 Jan 2023, read 2026-11-12. Page: “intended for voluntary use”; under revision.</li>
+    <li id="ref-8">OpenTelemetry, <a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md">“Semantic conventions for GenAI agent spans”</a>, main branch, no release, read 2026-11-12. Attribute tables. Status: Development.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/studio/observability">“Observability”</a>, Studio docs, undated, read 2026-11-12. The page does not mention export, audit or compliance.</li>
+    <li id="ref-10">Mistral AI, <a href="https://docs.mistral.ai/admin/monitor-comply/zero-data-retention">“Zero data retention”</a>, Admin docs, undated, read 2026-11-12. Scope list paraphrased; requests are reviewed and may be denied.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0012-observability-monitoring.html">← Previous: observability and monitoring</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0014-security-prompt-injection.html">Next: security and prompt injection →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0013-classify",
+  categories: [
+    { key: "art12", label: "Art. 12 event log" },
+    { key: "art14", label: "Art. 14 oversight evidence" },
+    { key: "annex4", label: "Annex IV technical documentation" },
+    { key: "art73", label: "Art. 73 incident reporting" },
+    { key: "art64", label: "Art. 6(4) classification record" }
+  ],
+  items: [
+    { text: "SHA-256 hash of the input PDF", answer: "art12",
+      explain: "Art. 12(2)(a). ISO B.7.5 Data provenance. It proves which document produced the value." },
+    { text: "Reviewer id and approve, edit or reject decision per value", answer: "art14",
+      explain: "Art. 14(4)(d) and Art. 26(2). ISO B.3.2 AI roles and responsibilities. It shows a named, competent person exercised oversight." },
+    { text: "Id of the eval suite and CI gate that released this harness version", answer: "annex4",
+      explain: "Annex IV 2(g): validation and testing procedures. ISO B.6.2.4 AI system verification and validation. Test logs belong in the technical documentation, on the 10-year clock." },
+    { text: "Per-run stamp of model id, harness version and prompt version in the run log", answer: "art12",
+      explain: "Art. 12(2)(a): identify a substantial modification. ISO B.6.2.7 AI system technical documentation. Without versions you cannot say which runs a change affected. The version register behind it is Annex IV documentation." },
+    { text: "Dated assessment concluding the system is not high-risk under Annex III", answer: "art64",
+      explain: "Art. 6(4). ISO B.5.3 Documentation of AI system impact assessments. A not-high-risk conclusion must itself be documented." },
+    { text: "Page reference and source snippet for each extracted value", answer: "art14",
+      explain: "Art. 14(4): the overseer must be able to interpret and override the output. ISO B.8.2 System documentation and information for users. A reviewer can only override what they can check." },
+    { text: "Incident ticket id attached to each affected run", answer: "art73",
+      explain: "Art. 73(2): report within 15 days of awareness; Art. 26(5): inform the provider and suspend use. ISO B.8.4 Communication of incidents and 10.2 Nonconformity and corrective action. It links affected runs to the report." },
+    { text: "Span tree of the run, with status and latency per step", answer: "art12",
+      explain: "Art. 12(2)(b)(c) and Art. 26(5). ISO B.6.2.6 AI system operation and monitoring and B.6.2.8 AI system recording of event logs. Raw data for monitoring and post-market analysis." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0013-audit-trail-map",
+  title: "Audit-trail map",
+  fields: [
+    { key: "system", label: "System and role under the AI Act", hint: "Name the system. Provider, deployer or both.", rows: 1 },
+    { key: "risk", label: "High-risk?", hint: "Annex III point that could apply. Yes or no, because… If no under Art. 6(3): who documents the assessment, and where?", rows: 3 },
+    { key: "f1", label: "1. Run id + timestamps", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f2", label: "2. Input provenance", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f3", label: "3. Versions", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f4", label: "4. Trace (spans)", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f5", label: "5. Evidence per output", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f6", label: "6. Human decision", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f7", label: "7. Eval / release gate", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "f8", label: "8. Incident link", hint: "AI Act article · ISO 42001 control title · retention · owner", rows: 1 },
+    { key: "where", label: "Where the logs live", hint: "Store and location. Provider-side retention. Ours.", rows: 2 },
+    { key: "notstored", label: "One field we do not store, and why", hint: "Personal data, cost, or both.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0013",
+  questions: [
+    { q: "For a high-risk system, how long must a deployer keep the logs it controls, at minimum?",
+      options: [
+        "At least thirty days, the same as the provider's Studio trace window",
+        "Only until the next version of the model is released into production",
+        "At least ten years, on the same clock as the technical documentation",
+        "At least six months, longer if the purpose or sector law requires"
+      ],
+      answer: 3,
+      explain: "Article 26(6): at least six months, appropriate to the intended purpose. Financial institutions keep them inside their financial-services documentation. Ten years is the provider's documentation clock (Article 18)." },
+    { q: "An agent extracts line items from the annual reports of corporate borrowers for a bank's credit analysts. On that stated purpose, under Annex III it is:",
+      options: [
+        "High-risk: any system that reads financial documents is listed",
+        "Not listed: 5(b) is about creditworthiness of natural persons",
+        "High-risk: Annex III lists AI systems financial institutions use",
+        "Not listed: Annex III excludes every financial services firm"
+      ],
+      answer: 1,
+      explain: "Point 5(b) covers creditworthiness and credit scores of natural persons. Add sole traders or guarantors and score them, and it becomes high-risk: profiling closes the Article 6(3) derogation." },
+    { q: "Which field turns a trace into an audit trail for Article 14 purposes?",
+      options: [
+        "The cost per task, computed from input and output token counts",
+        "The token count and latency recorded for every single model request",
+        "The reviewer's id and approve, edit or reject decision per value",
+        "The span name of each step, from the OpenTelemetry GenAI conventions"
+      ],
+      answer: 2,
+      explain: "Article 14 and Article 26(2) are about people overseeing the system. Only the reviewer's decision shows that a named person exercised oversight. The others are trace data." },
+    { q: "Your customer has zero data retention enabled on the Mistral API. What follows for the audit trail?",
+      options: [
+        "ZDR replaces the logging duty, since nothing is stored to be audited",
+        "The provider keeps no inputs or outputs, so your harness must log",
+        "The provider keeps traces for six months, so your logs are optional",
+        "Studio Observability keeps the traces, so that store is all we need"
+      ],
+      answer: 1,
+      explain: "ZDR covers supported stateless calls: nothing is kept after the response. It does not cover Agents, Conversations or Observability traces, and Studio keeps traces 30 days. The deployer's own store holds the trail." },
+    { q: "Lesson 12. In the glossary, what is a span?",
+      options: [
+        "The full record of one agent run, start to end",
+        "A test you can repeat that scores outputs on data",
+        "One timed step inside a trace, like a model call",
+        "A check outside the model that can block its output"
+      ],
+      answer: 2,
+      explain: "A span is one timed step inside a trace; spans nest. The full record of a run is the trace. The other two are an eval and a guardrail." },
+    { q: "Lesson 7. What does error analysis do, and when?",
+      options: [
+        "Read traces by hand and group failures, before automated evals",
+        "Score production traces with a judge, after the first release",
+        "Compare the model to public benchmarks, before choosing a vendor",
+        "Replay production traffic on a new model, before each release"
+      ],
+      answer: 0,
+      explain: "Error analysis is reading traces by hand and grouping the notes into failure categories. It comes before any automated eval." }
+  ]
+});
+</script>
+</body>
+</html>

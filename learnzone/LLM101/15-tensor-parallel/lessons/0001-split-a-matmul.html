@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split a Matmul</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/tp-split.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Tensor Parallelism · Lesson 01 · ~30 min · <a href="../reference/tensor-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>Split a matmul: columns, rows, and one all-reduce</h1>
+<p class="subtitle">How Megatron shards a transformer MLP across GPUs with a single synchronisation.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain on a whiteboard why the first MLP matrix is split by <em>columns</em> and the second by <em>rows</em>, say where the one all-reduce goes, and prove it in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Two GPUs each hold half of the first MLP weight matrix. Split it by <em>rows</em> and apply GeLU on each GPU. Is the result the same as the unsharded MLP? What if you split by <em>columns</em>?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Two ways to cut one matmul</h2>
+
+<p><b>Tensor parallelism</b> (TP) splits individual weight matrices across GPUs, so each GPU stores and multiplies only a slice. Take <var>Y</var> = <var>XA</var>. There are two natural cuts, and the Megatron-LM paper uses both.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<ul>
+  <li><b>Column-parallel.</b> Split <var>A</var> into column blocks [<var>A</var><sub>1</sub>, <var>A</var><sub>2</sub>]. Every GPU gets the whole <var>X</var>. Device <var>i</var> computes <var>XA</var><sub><var>i</var></sub>, a slice of the output columns. Stitch the slices side by side: <b>concatenate</b>.</li>
+  <li><b>Row-parallel.</b> Split <var>A</var> into row blocks and <var>X</var> into matching column blocks. Device <var>i</var> computes <var>X</var><sub><var>i</var></sub><var>A</var><sub><var>i</var></sub>, a <em>full-size partial sum</em>. The true output is <var>X</var><sub>1</sub><var>A</var><sub>1</sub> + <var>X</var><sub>2</sub><var>A</var><sub>2</sub>, so the partials must be <b>summed across GPUs</b>.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+</ul>
+
+<p>That sum is an <b>all-reduce</b>: every device contributes an array and every device ends up with the elementwise total.<sup class="cite"><a href="#ref-2">2</a></sup> It is the one communication operation you must know today. Try both cuts below.</p>
+
+<figure>
+  <div id="split"></div>
+  <figcaption>A toy 2×4 times 4×4 matmul. Colours are devices, not Q/K/V. Switch between columns and rows, and between 2 and 4 devices, and watch what each device holds and what has to be communicated.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Why column first, then row</h2>
+
+<p>An MLP block is <var>Y</var> = GeLU(<var>XA</var>), then <var>Z</var> = <var>YB</var>. Megatron considers splitting <var>A</var> by rows first. Then <var>Y</var> = GeLU(<var>X</var><sub>1</sub><var>A</var><sub>1</sub> + <var>X</var><sub>2</sub><var>A</var><sub>2</sub>), and because GeLU is nonlinear, GeLU(<var>a</var> + <var>b</var>) ≠ GeLU(<var>a</var>) + GeLU(<var>b</var>). The paper’s conclusion: that route “will require a synchronization point before the GeLU function.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Splitting <var>A</var> by columns instead gives [<var>Y</var><sub>1</sub>, <var>Y</var><sub>2</sub>] = [GeLU(<var>XA</var><sub>1</sub>), GeLU(<var>XA</var><sub>2</sub>)]. Each GPU applies GeLU to its own finished slice, with no communication.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">Z = Σ<sub>i</sub> GeLU(X · A<sub>i</sub>) · B<sub>i</sub> &nbsp;&nbsp; (A<sub>i</sub>: column block, B<sub>i</sub>: matching row block)</p>
+
+<p>The second matrix <var>B</var> is then split by <em>rows</em>, because a row-parallel layer wants its input already split along its columns, and that is exactly the shape of each GPU’s GeLU output. So the second matmul consumes the first one’s output <em>in place</em>.<sup class="cite"><a href="#ref-1">1</a></sup> Each GPU ends with a partial <var>Z</var><sub><var>i</var></sub>, and one all-reduce adds them. In the paper’s words, this “requires only a single all-reduce operation in the forward pass (<var>g</var> operator) and a single all-reduce in the backward pass (<var>f</var> operator).”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Reversed order costs you</span>
+  Row-then-column would need an all-reduce <em>between</em> the two matmuls (before GeLU) and another after: two synchronisations instead of one. The Ultra-Scale Playbook says the same: column-then-row “is more efficient than starting with a row-linear followed by column-linear split, as we can skip the intermediate all-reduce.”<sup class="cite"><a href="#ref-2">2</a></sup>
+</div>
+
+<span class="sidenote">The operators <var>f</var> and <var>g</var> are <em>conjugates</em>: <var>f</var> is identity forward and all-reduce backward, <var>g</var> is all-reduce forward and identity backward.<sup class="cite"><a href="#ref-1">1</a></sup> Gradients of a replicated input must be summed on the way back, which is why the all-reduce moves to the other pass.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>What each device holds</h2>
+
+<p>With <var>t</var> devices, input <var>X</var> of shape (<var>B</var>, <var>D</var>), hidden size <var>F</var> (usually 4<var>D</var>):</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Tensor</th><th>Shape on one device</th><th>Communicated?</th></tr>
+  <tr><td><var>X</var></td><td>(<var>B</var>, <var>D</var>), full copy</td><td>no, already replicated</td></tr>
+  <tr><td><var>A</var><sub><var>i</var></sub> (column block)</td><td>(<var>D</var>, <var>F</var>/<var>t</var>)</td><td>never, weights stay put</td></tr>
+  <tr><td>GeLU(<var>XA</var><sub><var>i</var></sub>)</td><td>(<var>B</var>, <var>F</var>/<var>t</var>)</td><td>no</td></tr>
+  <tr><td><var>B</var><sub><var>i</var></sub> (row block)</td><td>(<var>F</var>/<var>t</var>, <var>D</var>)</td><td>never</td></tr>
+  <tr><td>partial <var>Z</var><sub><var>i</var></sub></td><td>(<var>B</var>, <var>D</var>), full size</td><td><b>all-reduce (sum)</b></td></tr>
+</table>
+</div>
+
+<p>Two consequences. Weights and the big (<var>B</var>, <var>F</var>/<var>t</var>) intermediate shrink by <var>t</var>. But the all-reduce moves a full (<var>B</var>, <var>D</var>) tensor, whatever <var>t</var> is. Operations that are cheap, such as LayerNorm, dropout and residual adds, are simply <em>duplicated</em> on every GPU: Megatron keeps copies of the LayerNorm parameters on each GPU rather than communicate their results.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Explain how tensor parallelism splits a transformer MLP.” Aim for four sentences.</span>
+  </summary>
+  <p><b>A strong answer:</b> The MLP is two matmuls with a GeLU between. I split the first weight matrix by columns, so each GPU computes a slice of the hidden activations and applies GeLU locally with no communication. I split the second by rows, so it takes that slice directly and produces a full-size partial sum. One all-reduce adds the partial sums across GPUs. So it is one all-reduce in the forward pass, and its conjugate in the backward pass.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Why not split the first matrix by rows?”</span>
+  </summary>
+  <p>The output would be a partial sum, and GeLU is nonlinear: GeLU of a sum is not the sum of GeLUs. You would need an all-reduce before the activation, then another after the second matmul: two synchronisations per MLP instead of one.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What do you gain, and what does it cost?”</span>
+  </summary>
+  <p>Gain: weights, and activations inside the block, shrink by the TP degree, so models that do not fit on one GPU can be trained or served. Cost: a blocking all-reduce of a (batch, seq, hidden) tensor in every layer, which is why the TP degree is kept small (lesson 2).</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_shard_mlp.py</code>. It has the unsharded MLP, a fake interconnect <code>Comm</code> that counts all-reduces, and a checker. You write two functions: <code>shard_mlp</code> (split <var>W</var><sub>1</sub> by columns, <var>W</var><sub>2</sub> by rows) and <code>tp_mlp_forward</code> (local compute per device, then one all-reduce). Shapes are in the docstrings.</p>
+
+<pre>uv run python learnzone/LLM101/15-tensor-parallel/exercises/l0001_shard_mlp.py</pre>
+
+<p>You’re done when <var>n</var> = 1, 2, 4, 8 all print <code>OK</code> with <b>all-reduces = 1</b>. The script also shows how wrong a row-split first layer would be.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>np.split(W1, n, axis=1)</code> cuts columns; <code>axis=0</code> cuts rows. Both return a Python list of arrays.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Per device: <code>H = gelu(X @ W1_i)</code> has shape (B, F/n); then <code>H @ W2_i</code> has shape (B, D). Collect those into a list and pass the whole list to <code>comm.all_reduce</code> once, after the loop.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def shard_mlp(W1, W2, n):
+    return np.split(W1, n, axis=1), np.split(W2, n, axis=0)
+
+def tp_mlp_forward(X, W1_shards, W2_shards, comm):
+    partials = []
+    for W1_i, W2_i in zip(W1_shards, W2_shards):
+        partials.append(gelu(X @ W1_i) @ W2_i)
+    return comm.all_reduce(partials)</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Where would the all-reduce go if you also had to sync before dropout and LayerNorm?</span>
+  </summary>
+  <p>Nowhere extra: after the all-reduce every device holds the full output, so dropout, the residual add and the next LayerNorm run identically on each device. Megatron duplicates that cheap work on every GPU instead of communicating.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/1909.08053">Shoeybi et al.: “Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism” (2019)</a>
+  <span class="why">Read Section 3 only (about one page and Figures 3 and 4). It is the whole idea in a few paragraphs, and it is the text interviewers have in mind.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the backward all-reduce on the input gradient?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Shoeybi, M. et al. (2019). <a href="https://arxiv.org/abs/1909.08053">“Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism.”</a> Section 3.</li>
+    <li id="ref-2">Hugging Face nanotron. <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook,”</a> Tensor Parallelism section.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/tensor-parallel-cheatsheet.html">↗ Tensor parallel cheat sheet</a>
+  <a href="0002-attention-and-communication.html">02 Attention and communication →</a>
+</nav>
+
+</main>
+
+<script src="../assets/tp-split.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+TPSplit.mount(document.getElementById("split"), { n: 2, mode: "column" });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "tp-lesson-0001",
+  questions: [
+    {
+      q: "Weight matrix <var>W</var> is split by columns across <var>N</var> devices, each given the full input. How is the full output formed?",
+      options: [
+        "Sum the partial outputs together",
+        "Average the per-device output slices",
+        "Concatenate the per-device output slices",
+        "Broadcast device zero’s output slice"
+      ],
+      answer: 2,
+      explain: "Each device produces different output columns, so you place them side by side. No summing is needed. Summing is what row-parallel layers need, because each device there produces a full-size partial."
+    },
+    {
+      q: "Why can’t the first MLP matrix be split by rows with GeLU applied locally?",
+      options: [
+        "GeLU is nonlinear, so partial sums need combining first",
+        "GeLU only runs on full-precision tensors, never on shards",
+        "Row splits cannot be multiplied with input slices correctly",
+        "Row splits double the weight memory on every device"
+      ],
+      answer: 0,
+      explain: "A row split gives partial sums, and GeLU(a + b) ≠ GeLU(a) + GeLU(b). You would need a synchronisation before the activation. Column splitting gives each device finished output columns, so GeLU can run locally."
+    },
+    {
+      q: "In the Megatron MLP block, how many all-reduces happen in the forward pass?",
+      options: [
+        "Zero, since shards stay fully independent",
+        "Two, one after every single matmul",
+        "One right before the GeLU nonlinearity",
+        "One, after the second matmul only"
+      ],
+      answer: 3,
+      explain: "Column-parallel first layer, local GeLU, row-parallel second layer: the only sum needed is of the second layer’s partial outputs. Zero is wrong because those partials really do need adding."
+    },
+    {
+      q: "Input is (<var>B</var>, <var>D</var>) and hidden size is <var>F</var>. What is the shape of one device’s partial output just before the all-reduce?",
+      options: [
+        "(B, D/N): a slice",
+        "(B, D): full size",
+        "(B, F): full hidden",
+        "(B/N, D): batch slice"
+      ],
+      answer: 1,
+      explain: "Row-parallel produces a full-shape partial sum: (B, D) on every device. The sharded (B, F/N) tensor is the intermediate <em>inside</em> the block; it is never communicated."
+    },
+    {
+      q: "With <var>N</var> = 4 devices, what fraction of the two MLP weight matrices does each device store?",
+      options: [
+        "A full copy of both",
+        "One half of each matrix",
+        "One quarter of each matrix",
+        "One quarter of W1 only"
+      ],
+      answer: 2,
+      explain: "Both matrices are sharded: W1 by columns, W2 by rows, each into N pieces. That is the memory benefit of TP. LayerNorm and similar small parameters are duplicated, but they are tiny."
+    },
+    {
+      q: "In Megatron’s notation <var>g</var> is an all-reduce in the forward pass. What is its conjugate <var>f</var>?",
+      options: [
+        "Identity forward, all-reduce backward",
+        "All-reduce forward, identity backward",
+        "All-gather forward, scatter backward",
+        "Identity forward, identity backward"
+      ],
+      answer: 0,
+      explain: "f and g are conjugates: when one is an all-reduce the other is a no-op, and they swap between forward and backward. f sits at the block input, where backward must sum the gradients coming from every device."
+    }
+  ]
+});
+</script>
+</body>
+</html>

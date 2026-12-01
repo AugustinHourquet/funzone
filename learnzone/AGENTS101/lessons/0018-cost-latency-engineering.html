@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cost and latency engineering</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 18 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Cost and latency engineering</h1>
+<p class="subtitle">Three levers, three terms of one formula. Pull them one at a time and write the maths.</p>
+
+<div class="win"><strong>Today's win:</strong> you take one extraction task from its baseline cost per task to at least 50% lower with prefix caching, an output cap and routing to a small model, applied one at a time, and you write the arithmetic for each step (cost per call, cost per task, % change) with every price sourced and dated.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">You turn on prefix caching on Mistral Large 4 and 90% of the static prefix hits. Does cost per task fall by 90%? Does the report come back much faster?</span>
+  </summary>
+  <p>Hold your guess. Sections 02 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Check the token share first</h2>
+<p>In lesson 3's worked example, tokens were 1.3% of <a href="../reference/glossary.html#cost-per-task">cost per task</a>; review and errors were the rest (<a href="0003-roi-value-realization.html">lesson 3</a>). Cutting that line saves almost nothing. Compute the token share first. This lesson is for when it is large: high volume, long documents, many calls per task.</p>
+<p class="math">call (USD) = [ S × (h × p_cached + (1 − h) × p_in) + V × p_in + O × p_out ] ÷ 1,000,000</p>
+<p>S is the static prefix (system prompt, schema, examples), V the variable input, O the output, h the cache hit share, each p a price per million tokens. Caching cuts the S term. An output cap cuts the O term. Routing cuts every price.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr></thead>
+  <tbody>
+    <tr><td>Mistral Large 4</td><td>0.7</td><td>0.07</td><td>2.1</td></tr>
+    <tr><td>Mistral Small 4</td><td>0.15</td><td>0.015</td><td>0.6</td></tr>
+    <tr><td>Ministral 3 8B</td><td>0.15</td><td>0.015</td><td>0.15</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="sidenote">USD per million tokens as displayed on Mistral's docs pricing page, read 2026-11-12.<sup class="cite"><a href="#ref-1">1</a></sup> Prices change; re-read them. Output costs 3× input on Large 4 and 4× on Small 4.</p>
+
+<h2><span class="num">02</span>Lever 1: prefix caching</h2>
+<p>A <a href="../reference/glossary.html#prefix-cache">prefix cache</a> reuses the <a href="../reference/glossary.html#kv-cache">KV cache</a> of a prefix that earlier requests already prefilled. This course says prefix caching (Mistral: prompt caching). Mistral's billing rules:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<ul>
+  <li>“Cached prompt tokens are billed at 10% of the standard input token price.”</li>
+  <li>“Cache blocks contain 64 tokens.” “Prompts with fewer than 64 prompt tokens do not have cache hits.”</li>
+  <li>“<code>prompt_cache_key</code> increases the chance of a cache hit, but it doesn't guarantee one.” Keep secrets and sensitive user data out of the key.</li>
+</ul>
+<p>The page states no TTL and no cache-write premium (read 2026-11-12). In this course, cache hit share is cached prompt tokens divided by the prompt tokens eligible for caching. Read it from <code>usage.prompt_tokens_details.cached_tokens</code>;<sup class="cite"><a href="#ref-2">2</a></sup> do not assume it.</p>
+<p>A hit needs an identical prefix. Anthropic's docs: “Place static content (tool definitions, system instructions, context, examples) at the beginning of your prompt.”<sup class="cite"><a href="#ref-3">3</a></sup> A timestamp, request ID or the document placed early breaks the match.</p>
+<p>Caching saves prefill, not decode. vLLM: “APC only reduces the time of processing the queries (the prefilling phase)” and “does not reduce the time of generating new tokens (the decoding phase).”<sup class="cite"><a href="#ref-4">4</a></sup> It lowers <a href="../reference/glossary.html#ttft">TTFT</a>, not <a href="../reference/glossary.html#tpot">TPOT</a>.</p>
+
+<h2><span class="num">03</span>Lever 2: an output cap</h2>
+<p>OpenAI's latency guide (undated, read 2026-11-12): “Generating tokens is almost always the highest latency step when using an LLM.” It estimates that “cutting 50% of your output tokens may cut ~50% of your latency”, while “cutting 50% of your prompt may only result in a 1–5% latency improvement”.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p>In this course, an output cap is the maximum number of tokens a call may generate, set together with the prompt's output format. On Mistral it is <code>max_tokens</code>: “The maximum number of tokens to generate in the completion.”<sup class="cite"><a href="#ref-6">6</a></sup> Ask for JSON only, without explanations. A cap below the real output length truncates the JSON and loses fields, so set it from the measured output-length distribution and count truncations.</p>
+
+<h2><span class="num">04</span>Lever 3: routing and cascades</h2>
+<p>Model routing is choosing, per call, which model handles it, usually sending easy calls to a cheaper model. In extraction it is a <a href="../reference/glossary.html#workflow">workflow</a> decision fixed in code: simple tables go to Small 4; the notes and the auditor's opinion stay on Large 4. A cascade tries the cheaper model first and re-runs on a stronger one when a check fails. Here the check is schema validation.</p>
+<p>The evidence is research on older model pairs. RouteLLM (Ong et al., 2024) proposes “router models that dynamically select between a stronger and a weaker LLM during inference” and reports it “significantly reduces costs-by over 2 times in certain cases”, on the authors' benchmarks.<sup class="cite"><a href="#ref-7">7</a></sup> FrugalGPT (Chen, Zaharia and Zou, 2023) names the LLM cascade as one of three cost strategies, next to prompt adaptation and LLM approximation.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+<p>Two rules. A failed small call is paid, then paid again on the large model. Routing changes quality, so report an <a href="../reference/glossary.html#eval">eval</a> pass rate next to the cost (<a href="0008-evals-binary-judges.html">lesson 8</a>).</p>
+
+<h2><span class="num">05</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Only the prices are sourced: Mistral list prices, read 2026-11-12.<sup class="cite"><a href="#ref-1">1</a></sup> Every token count, hit share, routing share and failure is an illustrative assumption. Latencies are simulated design values, not measurements.</p>
+</div>
+<p>An ARES-like workflow extracts 6 fields from each of 10 annual-report sections: 60 fields, one Large 4 call per section, in sequence. Per call: static prefix 6,000 tokens, section text 4,000, verbose output 1,500. µ$ means millionths of a dollar.</p>
+<ol>
+  <li><strong>Baseline.</strong> 10,000 × 0.7 + 1,500 × 2.1 = 7,000 + 3,150 = 10,150 µ$ per call. × 10 = <strong>$0.1015 per report</strong>.</li>
+  <li><strong>+ Prefix caching, 90% hit share.</strong> Prefix 6,000 × (0.9 × 0.07 + 0.1 × 0.7) = 798 µ$, was 4,200. Call 798 + 2,800 + 3,150 = 6,748. Report <strong>$0.06748, −33.5%</strong>.</li>
+  <li><strong>+ Output cap.</strong> JSON only, <code>max_tokens</code> 1,200, average output 600. Output 600 × 2.1 = 1,260, was 3,150. Call 798 + 2,800 + 1,260 = 4,858. Report <strong>$0.04858, −52.1%</strong>. The 50% target is met here.</li>
+  <li><strong>+ Routing with escalation.</strong> 7 simple sections go to Small 4: 6,000 × (0.9 × 0.015 + 0.1 × 0.15) + 4,000 × 0.15 + 600 × 0.6 = 171 + 600 + 360 = 1,131 µ$. One fails validation and re-runs on Large 4. 3 × 4,858 + 7 × 1,131 + 4,858 = 27,349 µ$. Report <strong>$0.027349, −73.1%</strong>.</li>
+</ol>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Step</th><th>Cost per report</th><th>vs baseline</th><th>Latency per report (simulated)</th></tr></thead>
+  <tbody>
+    <tr><td>0 Baseline</td><td>$0.101500</td><td>—</td><td>158.0 s</td></tr>
+    <tr><td>1 + prefix caching</td><td>$0.067480</td><td>−33.5%</td><td>155.0 s</td></tr>
+    <tr><td>2 + output cap</td><td>$0.048580</td><td>−52.1%</td><td>65.0 s</td></tr>
+    <tr><td>3 + routing with escalation</td><td>$0.027349</td><td>−73.1%</td><td>48.75 s</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Caching cut a third of the cost but only 3 seconds: decode dominates. The cap cut 90 seconds. At an illustrative 100,000 reports a month, $10,150 becomes $2,734.90.</p>
+
+<h2><span class="num">06</span>Batch and priority</h2>
+<p>Mistral's batch processing runs “large workloads at a 50% discount”, for “high throughput requirements but low latency sensitivity or priority”.<sup class="cite"><a href="#ref-9">9</a></sup> In this course, batch inference is submitting many requests as an asynchronous job, trading latency for a discount; server-side batching (lesson 17) is different and raises <a href="../reference/glossary.html#throughput">throughput</a>. No Mistral page read says whether the batch discount combines with the cached-input price, so do not stack them.</p>
+<p>Priority Tier goes the other way: “The 1.75x multiplier applies after the prompt cache discount is applied.”<sup class="cite"><a href="#ref-10">10</a></sup></p>
+
+<h2><span class="num">07</span>Practice</h2>
+<p><strong>Turn the levers.</strong> Defaults reproduce section 05. To switch a lever off: hit share 0; after-cap output equal to before-cap; routed and escalated calls 0. Prices are Mistral list prices, read 2026-11-12;<sup class="cite"><a href="#ref-1">1</a></sup> type 0.15 / 0.015 / 0.15 as small-model prices to try Ministral 3 8B.</p>
+<div id="calc"></div>
+
+<p><strong>Then by hand.</strong> Covenant extraction from loan agreements on Large 4. All inputs illustrative except prices. Per agreement: 4 calls; static prefix 3,000 tokens; agreement text 8,000 tokens per call; verbose output 800 tokens per call. Levers, in order: cache hit share 80%; JSON-only output averaging 300 tokens; route 2 of the 4 calls to Small 4, with no failures. Write each step's arithmetic before you pick an answer.</p>
+<div id="practice"></div>
+
+<h2><span class="num">08</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><a href="../labs/18-cost-knobs/">labs/18-cost-knobs</a>: <code>cd labs/18-cost-knobs &amp;&amp; uv run lab.py</code>. Turn <code>--cache</code>, <code>--cap N</code>, <code>--route</code> and <code>--escalate</code> one at a time; watch cost per task, fields correct and latency (simulated fixture values).</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Today each report costs about 10 cents in model usage; three engineering changes bring that to under 3 cents with the same 60 fields correct. At 100,000 reports a month that is about $7,400 saved monthly, and the report also comes back three times faster. We will confirm the accuracy on your own documents before switching any traffic to the smaller model.</p>
+</div>
+<p class="sidenote">All figures are the illustrative assumptions of section 05; latency is simulated. Prices are Mistral list prices read 2026-11-12.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">You enabled prompt caching for a customer's extraction workflow and the bill dropped 5%, not the 30% you projected. How do you diagnose and fix it?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Measure first.</strong> Read <code>usage.prompt_tokens_details.cached_tokens</code> per call.<sup class="cite"><a href="#ref-2">2</a></sup> Effective hit share = cached tokens ÷ static prefix tokens. The projection assumed a share; the logs give the real one.</li>
+      <li><strong>Check prefix stability.</strong> A hit needs an identical prefix. Anything variable placed early (timestamp, request ID, user name, the document before the instructions) breaks it. Reorder: tools, system prompt, schema, examples first; document and question last.<sup class="cite"><a href="#ref-3">3</a></sup> Caching works in 64-token blocks, so only whole matching blocks count.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Check the prefix is worth caching.</strong> If the variable part dominates input (practice task: 73%), even a 100% hit share cuts little. Then the bigger levers are the output cap and routing.</li>
+      <li><strong>Raise the hit chance.</strong> Use <code>prompt_cache_key</code> for calls that share a prefix, knowing it is not a guarantee, and keep secrets out of it.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Check routing and traffic shape.</strong> Whether calls spread across models or deployments share a cache is not stated by Mistral: check it. Low traffic may let entries expire. Mistral states no TTL; Anthropic's docs say “By default, the cache has a 5-minute lifetime”, and charge cache writes at “1.25 times the base input tokens price” for that TTL.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+      <li><strong>Self-hosted on vLLM.</strong> Confirm <code>enable_prefix_caching=True</code>, and remember it shortens prefill only.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+      <li><strong>Report</strong> cost per task and hit share side by side, before and after.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://developers.openai.com/api/docs/guides/latency-optimization">“Latency optimization”</a>, OpenAI API docs (undated, read 2026-11-12)</span>
+  <span class="why">About 10 minutes. Seven provider-neutral principles that map onto this lesson's levers, and its one quantitative rule: output tokens dominate latency. Vendor docs. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your three steps of arithmetic and ask which assumption a customer would challenge first. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, read 2026-11-12. Model price table. The page has a USD/EUR toggle; confirm the currency by eye. Prices change.</li>
+    <li id="ref-2">Mistral AI, <a href="https://docs.mistral.ai/studio/conversations/advanced/prompt-caching">“Prompt caching”</a>, docs, read 2026-11-12. Billing; cache blocks; <code>prompt_cache_key</code> (key guidance paraphrased).</li>
+    <li id="ref-3">Anthropic, <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">“Prompt caching”</a>, Claude docs, read 2026-11-12. Pricing note; TTL. Vendor docs, used for prompt ordering and as a contrast.</li>
+    <li id="ref-4">vLLM project, <a href="https://docs.vllm.ai/en/stable/features/automatic_prefix_caching.html">“Automatic Prefix Caching”</a>, stable docs, undated, read 2026-11-12.</li>
+    <li id="ref-5">OpenAI, <a href="https://developers.openai.com/api/docs/guides/latency-optimization">“Latency optimization”</a>, API docs, undated, read 2026-11-12. “Generate fewer tokens”; “Use fewer input tokens”; “Process tokens faster”. Vendor docs, used for engineering guidance.</li>
+    <li id="ref-6">Mistral AI, <a href="https://docs.mistral.ai/api/endpoint/chat">“Chat Completion” API reference</a>, read 2026-11-12. Request body.</li>
+    <li id="ref-7">Ong et al., <a href="https://arxiv.org/abs/2406.18665">“RouteLLM”</a>, arXiv, v1 26 Jun 2024, v4 23 Feb 2025. Abstract only was read.</li>
+    <li id="ref-8">Chen, Zaharia and Zou, <a href="https://arxiv.org/abs/2305.05176">“FrugalGPT: How to Use Large Language Models While Reducing Cost and Improving Performance”</a>, arXiv, 9 May 2023. Abstract only was read; list paraphrased.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/studio/batch-processing">“Batch processing”</a>, docs, read 2026-11-12.</li>
+    <li id="ref-10">Mistral AI, <a href="https://docs.mistral.ai/inference/priority-tier">“Priority Tier”</a>, docs, read 2026-11-12. Pricing section; access paraphrased.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0017-capacity-planning-scaling.html">← Previous: capacity planning and scaling</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0019-customization-decision-tree.html">Next: customization decision tree →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+/* Section 01 formula. Prices in USD per million tokens. Returns cost per task for each step, or an error string. */
+function costSteps(v) {
+  if (v.k > v.n) return { err: "routed calls must be ≤ calls per task" };
+  if (v.esc > v.k) return { err: "escalated calls must be ≤ routed calls" };
+  if (v.o1 > v.o0) return { err: "after-cap output must be ≤ before-cap output" };
+  var h = v.h / 100;
+  var big = { pin: v.big_in, pc: v.big_cached, pout: v.big_out };
+  var small = { pin: v.small_in, pc: v.small_cached, pout: v.small_out };
+  function call(m, cached, o) {
+    var prefix = cached ? v.s * (h * m.pc + (1 - h) * m.pin) : v.s * m.pin;
+    return { prefix: prefix / 1e6, variable: v.v * m.pin / 1e6, output: o * m.pout / 1e6,
+             total: (prefix + v.v * m.pin + o * m.pout) / 1e6 };
+  }
+  var base = v.n * call(big, false, v.o0).total;
+  var s1 = v.n * call(big, true, v.o0).total;
+  var bigCall = call(big, true, v.o1);
+  var smallCall = call(small, true, v.o1);
+  var nBig = v.n - v.k + v.esc;
+  var s3 = nBig * bigCall.total + v.k * smallCall.total;
+  var steps = [base, s1, v.n * bigCall.total, s3];
+  var terms = ["prefix", "variable", "output"].map(function (t) {
+    return nBig * bigCall[t] + v.k * smallCall[t];
+  });
+  return { steps: steps, terms: terms };
+}
+function stepFormat(i) {
+  return function (r) {
+    if (r.err) return r.err;
+    var x = r.steps[i], b = r.steps[0];
+    var line = "$" + x.toFixed(6);
+    if (i > 0) line += " (" + (b > 0 ? ((x / b - 1) * 100).toFixed(1) + "%" : "n/a") + ")";
+    return line;
+  };
+}
+function stepOutput(i, label) {
+  return { label: label, compute: costSteps, format: stepFormat(i),
+    state: function (r) { return r.err ? "bad" : (i > 0 && r.steps[0] > 0 && r.steps[i] <= 0.5 * r.steps[0] ? "good" : null); } };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "n", label: "Model calls per task", value: 10, min: 1, step: 1, unit: "calls · assumption" },
+    { key: "s", label: "Static prefix per call", value: 6000, min: 0, step: 500, unit: "tokens · assumption" },
+    { key: "v", label: "Variable input per call", value: 4000, min: 0, step: 500, unit: "tokens · assumption" },
+    { key: "o0", label: "Output per call, before cap", value: 1500, min: 0, step: 100, unit: "tokens · assumption" },
+    { key: "o1", label: "Output per call, after cap", value: 600, min: 0, step: 100, unit: "tokens · assumption" },
+    { key: "h", label: "Cache hit share on prefix", value: 90, min: 0, max: 100, step: 5, unit: "% · assumption" },
+    { key: "k", label: "Calls routed to small model", value: 7, min: 0, step: 1, unit: "calls · assumption" },
+    { key: "esc", label: "Escalated calls per task", value: 1, min: 0, step: 1, unit: "calls · assumption" },
+    { key: "big_in", label: "Large model: input price", value: 0.7, min: 0, step: 0.01, unit: "USD/M · Mistral Large 4 list price, read 2026-11-12" },
+    { key: "big_cached", label: "Large model: cached input price", value: 0.07, min: 0, step: 0.001, unit: "USD/M · Mistral list price, read 2026-11-12" },
+    { key: "big_out", label: "Large model: output price", value: 2.1, min: 0, step: 0.01, unit: "USD/M · Mistral list price, read 2026-11-12" },
+    { key: "small_in", label: "Small model: input price", value: 0.15, min: 0, step: 0.01, unit: "USD/M · Mistral Small 4 list price, read 2026-11-12" },
+    { key: "small_cached", label: "Small model: cached input price", value: 0.015, min: 0, step: 0.001, unit: "USD/M · Mistral list price, read 2026-11-12" },
+    { key: "small_out", label: "Small model: output price", value: 0.6, min: 0, step: 0.01, unit: "USD/M · Mistral list price, read 2026-11-12" }
+  ],
+  outputs: [
+    stepOutput(0, "Step 0 · baseline, cost per task"),
+    stepOutput(1, "Step 1 · + prefix caching"),
+    stepOutput(2, "Step 2 · + output cap"),
+    stepOutput(3, "Step 3 · + routing with escalation"),
+    { label: "50% target",
+      compute: costSteps,
+      format: function (r) {
+        if (r.err) return r.err;
+        if (!(r.steps[0] > 0)) return "n/a";
+        for (var i = 1; i < 4; i++) if (r.steps[i] <= 0.5 * r.steps[0]) return "met at step " + i;
+        return "not met";
+      },
+      state: function (r) { if (!r.err && !(r.steps[0] > 0)) return null; return !r.err && r.steps[3] <= 0.5 * r.steps[0] ? "good" : "bad"; } },
+    { label: "Step 3 split: prefix / variable input / output",
+      compute: costSteps,
+      format: function (r) {
+        if (r.err) return r.err;
+        var t = r.terms[0] + r.terms[1] + r.terms[2];
+        if (!(t > 0)) return "n/a";
+        return r.terms.map(function (x) { return (x / t * 100).toFixed(0) + "%"; }).join(" / ");
+      } }
+  ]
+});
+
+Quiz.mount(document.getElementById("practice"), {
+  id: "lesson-0018-practice",
+  questions: [
+    { q: "1. Baseline cost per agreement (Large 4, no cache, verbose)?",
+      options: ["$0.037520", "$0.033040", "$0.030800", "$0.009380"],
+      answer: 0,
+      explain: "Per call 11,000 &times; 0.7 + 800 &times; 2.1 = 7,700 + 1,680 = 9,380 &micro;$. &times; 4 calls = 37,520 &micro;$." },
+    { q: "2. After prefix caching at an 80% hit share: cost per agreement and change?",
+      options: ["$0.015344, −59.1%", "$0.033768, −10.0%", "$0.031472, −16.1%", "$0.029960, −20.1%"],
+      answer: 2,
+      explain: "Prefix 3,000 &times; (0.8 &times; 0.07 + 0.2 &times; 0.7) = 588 &micro;$, was 2,100. Call 588 + 5,600 + 1,680 = 7,868; &times; 4 = 31,472. Only the prefix is discounted, not the 8,000-token agreement text." },
+    { q: "3. Then the output cap (JSON only, 300 tokens on average)?",
+      options: ["$0.033320, −11.2%", "$0.027272, −27.3%", "$0.025592, −31.8%", "$0.030422, −18.9%"],
+      answer: 1,
+      explain: "Output 300 &times; 2.1 = 630, was 1,680. Call 588 + 5,600 + 630 = 6,818; &times; 4 = 27,272 &micro;$." },
+    { q: "4. Then route 2 of the 4 calls to Small 4, no failures?",
+      options: ["$0.006024, −83.9%", "$0.021960, −41.5%", "$0.017296, −53.9%", "$0.016648, −55.6%"],
+      answer: 3,
+      explain: "Small call: 3,000 &times; (0.8 &times; 0.015 + 0.2 &times; 0.15) + 8,000 &times; 0.15 + 300 &times; 0.6 = 126 + 1,200 + 180 = 1,506 &micro;$. 2 &times; 6,818 + 2 &times; 1,506 = 16,648. The 50% target is met only at this step." },
+    { q: "5. Which lever cut most here, and why is caching weak?",
+      options: [
+        "Caching; the prefix is a large input share",
+        "Output cap; output tokens cost the most here",
+        "Routing; the prefix is a small input share",
+        "Routing; the small model caches more of it"
+      ],
+      answer: 2,
+      explain: "Routing saved 10,624 &micro;$, caching 6,048, the cap 4,200. The agreement text is 8,000 of 11,000 input tokens (73%), and caching only discounts the 3,000-token prefix." },
+    { q: "6. What must you measure before shipping step 4?",
+      options: [
+        "Response latency of routed calls vs Large 4",
+        "Field accuracy on routed calls vs Large 4",
+        "Output tokens of routed calls vs Large 4",
+        "Cached tokens on routed calls vs Large 4"
+      ],
+      answer: 1,
+      explain: "Run the same eval set on both models (lesson 8). Routing one call saves 6,818 &minus; 1,506 = 5,312 &micro;$, but each failure adds a Large re-run of 6,818 &micro;$: one failure wipes out more than one call's saving." },
+    { q: "7. The agreements are processed overnight. Which further lever fits?",
+      options: [
+        "Priority tier at a 1.75x multiplier",
+        "Prefix caching at a 90% discount",
+        "Model routing at a 75% discount",
+        "Batch processing at a 50% discount"
+      ],
+      answer: 3,
+      explain: "Batch processing suits low latency sensitivity, at a 50% discount (Mistral, read 2026-11-12). No Mistral page read says whether it stacks with the cached-input price, so do not stack them." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0018",
+  questions: [
+    { q: "Mistral bills cached prompt tokens at what share of the input price?",
+      options: [
+        "25% of the standard input token price",
+        "10% of the standard input token price",
+        "50% of the standard input token price",
+        "90% of the standard input token price"
+      ],
+      answer: 1,
+      explain: "Large 4: $0.07 against $0.7 per million. Only cached prefix tokens get it, only on a hit, so the worked example's bill fell 33.5%, not 90%." },
+    { q: "You halve the output tokens of each call. What does OpenAI's latency guide say happens to latency?",
+      options: [
+        "It may fall by less than five percent",
+        "It stays flat, as decode time is fixed",
+        "It may fall by roughly half as well",
+        "It rises as the prefill must run again"
+      ],
+      answer: 2,
+      explain: "Generating tokens is the slowest step. The 1&ndash;5% figure is for halving the prompt, not the output." },
+    { q: "Which phase does automatic prefix caching in vLLM shorten?",
+      options: [
+        "Prefill of the shared prompt prefix only",
+        "Decode of each newly generated token only",
+        "Both prefill and decode in equal parts",
+        "Neither; it only saves the GPU memory"
+      ],
+      answer: 0,
+      explain: "It reuses the KV cache of the prefix, so prefill is skipped for it. Decode is unchanged, which is why caching moved simulated latency from 158 s only to 155 s." },
+    { q: "Seven of ten calls go to Small 4; one fails validation and is re-run on Large 4. What must the cost per task count?",
+      options: [
+        "Six small calls plus one extra large call",
+        "Seven small calls and no other extra cost",
+        "Ten large calls, since one retry restarts all",
+        "Seven small calls plus one extra large call"
+      ],
+      answer: 3,
+      explain: "The failed small call is still paid. 3 &times; 4,858 + 7 &times; 1,131 + 4,858 = 27,349 &micro;$ in the worked example." },
+    { q: "Lesson 3. Which list matches the glossary's cost per task?",
+      options: [
+        "Tokens, infrastructure, build budget and licence renewals",
+        "Input tokens, output tokens, cached tokens, discounts",
+        "Tokens, infrastructure, human review and error handling",
+        "Salaries, software tools, rework and downstream errors"
+      ],
+      answer: 2,
+      explain: "That is why you check the token share before engineering it: in lesson 3's example, tokens were 1.3% of cost per task." },
+    { q: "Lesson 17. In the glossary, what dominates TTFT?",
+      options: ["Decode and sampling", "Queueing and prefill", "Networking and parsing", "Batching and output"],
+      answer: 1,
+      explain: "TPOT is dominated by decode. Prefix caching shortens prefill, so it acts on TTFT." }
+  ]
+});
+</script>
+</body>
+</html>

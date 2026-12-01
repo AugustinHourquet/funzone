@@ -1,0 +1,22 @@
+/* tp-split.css: styles for TPSplit (matmul splitter) and TPComm (communication calculator). */
+.tp-widget { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; background: var(--surface); font-size: 0.85rem; }
+.tp-controls { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin-bottom: 0.9rem; align-items: center; }
+.tp-controls label { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.tp-btn { font: inherit; font-family: var(--mono); font-size: 0.75rem; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); padding: 0.2rem 0.6rem; border-radius: 4px; cursor: pointer; margin-left: 0.3rem; }
+.tp-btn[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.tp-row { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; align-items: flex-start; margin: 0.6rem 0; }
+.tp-block .tp-title { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); margin-bottom: 0.25rem; }
+.tp-grid { display: grid; gap: 2px; }
+.tp-cell { min-width: 1.7rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 0.72rem; border-radius: 2px; background: var(--code-bg); color: var(--ink); padding: 0 0.15rem; }
+.tp-d0 { background: var(--d0s); color: var(--d0); } .tp-d1 { background: var(--d1s); color: var(--d1); }
+.tp-d2 { background: var(--d2s); color: var(--d2); } .tp-d3 { background: var(--d3s); color: var(--d3); }
+.tp-note { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.8rem; }
+.tp-note b { color: var(--ink); }
+.tp-ok { color: var(--good); font-family: var(--mono); font-size: 0.75rem; }
+.tp-widget input[type="number"], .tp-widget select { font-family: var(--mono); font-size: 0.78rem; width: 6rem; background: var(--bg); color: var(--ink); border: 1px solid var(--rule); border-radius: 4px; padding: 0.15rem 0.3rem; margin-left: 0.3rem; }
+.tp-widget select { width: auto; }
+.tp-out { width: 100%; margin: 0.4rem 0 0; }
+.tp-out td:last-child { font-family: var(--mono); text-align: right; white-space: nowrap; }
+:root { --d0: #6f4ba3; --d0s: #e5dcf2; --d1: #1c7c7c; --d1s: #d3ecec; --d2: #b8426d; --d2s: #f5d9e3; --d3: #5b6068; --d3s: #e3e4e7; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --d0: #b79be6; --d0s: #2d2340; --d1: #6fcfcf; --d1s: #17302f; --d2: #ee8fb0; --d2s: #3c1f2b; --d3: #b4b8c0; --d3s: #2a2c30; } }
+:root[data-theme="dark"] { --d0: #b79be6; --d0s: #2d2340; --d1: #6fcfcf; --d1s: #17302f; --d2: #ee8fb0; --d2s: #3c1f2b; --d3: #b4b8c0; --d3s: #2a2c30; }

@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finetuning and LoRA</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/finetune-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Pretraining vs Finetuning · Lesson 02 · ~30 min · <a href="../reference/pretraining-vs-finetuning-cheatsheet.html">cheat sheet</a></p>
+<h1>Finetuning: teach the answer format, train almost nothing</h1>
+<p class="subtitle">SFT, loss masking, LoRA and QLoRA, and what you risk forgetting.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain in an interview how a base model becomes an assistant (SFT with a masked loss), write the LoRA update <var>W</var> + <var>BA</var> and count its trainable parameters, and implement both in about ten lines of NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A LoRA layer computes <var>W</var><var>x</var> + <var>B</var><var>A</var><var>x</var>, and <var>B</var> starts as all zeros. What does the model output on the very first training step, and why might that be a good idea?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Where finetuning sits</h2>
+
+<p><a href="0001-pretraining.html">Lesson 1</a> ended with a base model that continues text. InstructGPT, the paper that popularised the recipe, then runs three steps on top of a pretrained GPT-3: <b>(1)</b> supervised fine-tuning on labeler demonstrations, <b>(2)</b> a reward model trained on labeler rankings, <b>(3)</b> reinforcement learning against that reward.<sup class="cite"><a href="#ref-1">1</a></sup>
+Step 1 is <b>SFT</b> (supervised fine-tuning, also called instruction tuning). Steps 2–3 are preference tuning, a separate topic: SFT comes first and gives preference tuning something sensible to start from.</p>
+
+<p>Mind the scale. Pretraining read 1.4 trillion tokens (Chinchilla).<sup class="cite"><a href="#ref-2">2</a></sup> InstructGPT’s SFT set had “about 13k training prompts.”<sup class="cite"><a href="#ref-1">1</a></sup>
+SFT does not add much knowledge. It teaches the <em>format of behaviour</em>: when a user asks, answer, then stop.</p>
+
+<div class="callout">
+  <span class="label">A detail worth remembering</span>
+  The InstructGPT SFT models “overfit on validation loss after 1 epoch,” yet the authors trained for 16 epochs anyway, because more epochs improved reward-model score and human preference ratings.<sup class="cite"><a href="#ref-1">1</a></sup> Validation loss is not the whole story for chat quality.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>SFT: the same loss, on the answer only</h2>
+
+<p>SFT uses the <em>same</em> cross-entropy as pretraining. Two things change: how the text is formatted, and which tokens count.</p>
+
+<p><b>Chat template.</b> Chat models are still plain next-token predictors. The list of messages is turned into one token sequence with control tokens that mark each role, and, as the Hugging Face docs warn, different models use different formats: “with the wrong control tokens, these models would have drastically worse performance.”<sup class="cite"><a href="#ref-3">3</a></sup>
+Train with the template the model will be served with. During training you do <em>not</em> add the generation prompt (the opening of an empty assistant turn), because the real answer follows it.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p><b>Loss masking.</b> The sequence contains the user’s prompt followed by the assistant’s response. TRL, the Hugging Face SFT library, can compute the loss “only on the assistant responses, ignoring user or system messages,” and for prompt–completion data it does so by default.<sup class="cite"><a href="#ref-4">4</a></sup>
+Masked positions get the label <code>-100</code>, the ignore index.<sup class="cite"><a href="#ref-4">4</a></sup> Why mask the prompt? We want the model to learn <em>how to answer</em>, not to spend capacity reproducing user text.</p>
+
+<p class="math">L<sub>SFT</sub> = − (1/|<var>R</var>|) Σ<sub><var>t</var>: <var>x</var><sub><var>t</var>+1</sub> ∈ response</sub> log <var>p</var><sub>θ</sub>( <var>x</var><sub><var>t</var>+1</sub> | <var>x</var><sub>≤<var>t</var></sub> )</p>
+
+<p>Toggle the mask below. Remember the next-token shift: row <var>t</var> of the logits is graded against token <var>t</var>+1, so the last prompt token (the assistant marker) is the position that predicts the first answer word.</p>
+
+<figure>
+  <div id="mask"></div>
+  <figcaption>Blue = prompt tokens, green = response tokens. The last token has no next token, so it never carries loss. The end-of-turn token is part of the response: it teaches the model when to stop.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>LoRA: train a low-rank nudge, freeze the rest</h2>
+
+<p>Full fine-tuning updates every weight, and the optimizer needs extra state for each one. LoRA freezes the pretrained <var>W</var><sub>0</sub> and learns the update as a product of two thin matrices.<sup class="cite"><a href="#ref-5">5</a></sup>
+The forward pass is</p>
+
+<p class="math"><var>h</var> = <var>W</var><sub>0</sub><var>x</var> + Δ<var>W</var><var>x</var> = <var>W</var><sub>0</sub><var>x</var> + <var>B</var><var>A</var><var>x</var>, &nbsp;&nbsp; <var>B</var> ∈ ℝ<sup><var>d</var>×<var>r</var></sup>, <var>A</var> ∈ ℝ<sup><var>r</var>×<var>k</var></sup>, <var>r</var> ≪ min(<var>d</var>, <var>k</var>)</p>
+
+<ul>
+  <li><b>Init:</b> “a random Gaussian initialization for <var>A</var> and zero for <var>B</var>, so Δ<var>W</var> = <var>BA</var> is zero at the beginning of training.”<sup class="cite"><a href="#ref-5">5</a></sup> That answers the prediction: step 0 equals the base model exactly, so training starts from the pretrained behaviour, not from noise.</li>
+  <li><b>Scale:</b> Δ<var>W</var><var>x</var> is multiplied by α/<var>r</var>, with α a constant; this reduces the need to retune hyperparameters when <var>r</var> changes.<sup class="cite"><a href="#ref-5">5</a></sup></li>
+  <li><b>Parameters:</b> one <var>d</var>×<var>k</var> matrix has <var>dk</var> weights; its adapter has <var>r</var>(<var>d</var>+<var>k</var>).</li>
+  <li><b>No extra latency:</b> after training, <var>BA</var> can be added into <var>W</var><sub>0</sub>, which is why the paper stresses “no additional inference latency.”<sup class="cite"><a href="#ref-5">5</a></sup></li>
+</ul>
+
+<span class="sidenote">Why <var>B</var> = 0 still trains: the gradient with respect to <var>B</var> depends on <var>A</var>, which is random and non-zero, so <var>B</var> moves first; once <var>B</var> is non-zero, <var>A</var> gets gradient too. (My own one-line derivation, not a claim from the paper.)</span>
+
+<p>Try the counter. Presets are illustrative shapes, not a specific model.</p>
+<figure>
+  <div id="lora"></div>
+  <figcaption>Trainable parameters = adapted matrices × <var>r</var>(<var>d</var><sub>in</sub> + <var>d</var><sub>out</sub>). Only the adapted matrices are compared.</figcaption>
+</figure>
+
+<p><b>Real numbers.</b> On GPT-3 175B the paper reports up to 10,000× fewer trainable parameters and 3× less GPU memory than full fine-tuning with Adam; one table row lists 175,255.8M trainable parameters for full fine-tuning against 4.7M for LoRA (and 37.7M for a larger setting), with comparable or better accuracy on WikiSQL, MNLI and SAMSum (it is a hair lower on WikiSQL at 4.7M).<sup class="cite"><a href="#ref-5">5</a></sup>
+Swapping tasks means swapping small adapter files, not whole checkpoints.<sup class="cite"><a href="#ref-5">5</a></sup>
+How small a rank? On WikiSQL and MultiNLI, a rank as low as 1 was enough when adapting both <var>W</var><sub>q</sub> and <var>W</var><sub>v</sub>.<sup class="cite"><a href="#ref-5">5</a></sup> Later work adds a caveat: with LoRA on only the query and value projections, QLoRA’s authors could not match full fine-tuning on large base models, and found that adapting <em>all</em> linear layers was what mattered, while rank did not.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<h3>QLoRA in one paragraph</h3>
+<p>QLoRA keeps the base model frozen <em>and quantized to 4 bits</em>, and backpropagates through it into LoRA adapters. Its three memory tricks are a 4-bit NormalFloat (NF4) data type, double quantization (quantizing the quantization constants) and paged optimizers for memory spikes. Whenever a 4-bit weight is used it is dequantized to BFloat16 and the matrix multiply runs in 16 bits. The headline: finetuning a 65B model drops from over 780 GB of GPU memory to under 48 GB, without degrading performance versus 16-bit fine-tuning.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Trains</th><th>Base weights</th><th>Pick it when</th></tr>
+  <tr><td>Full finetune</td><td>every weight</td><td>updated, 16-bit</td><td>you have the GPUs and need maximum learning</td></tr>
+  <tr><td>LoRA</td><td>adapters only</td><td>frozen, 16-bit</td><td>many tasks, small checkpoints, less forgetting</td></tr>
+  <tr><td>QLoRA</td><td>adapters only</td><td>frozen, 4-bit</td><td>the model barely fits on one GPU</td></tr>
+</table>
+</div>
+
+<p><b>Link back to KV caching.</b> A <em>merged</em> adapter leaves the inference path unchanged, so the cache works as before. An <em>unmerged</em> adapter on <span class="k">W<sub>k</sub></span> or <span class="v">W<sub>v</sub></span> changes the keys and values themselves; by the <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">lesson-1 argument</a> that “past k and v never change” only holds for fixed weights, so cached entries belong to one specific adapter. (My inference from that argument, not a quote.)</p>
+
+<h3>Forgetting</h3>
+<p><b>Catastrophic forgetting</b> means that tuning on a narrow dataset degrades abilities the model had before. InstructGPT saw it as an “alignment tax”: regressions on public NLP datasets such as SQuAD, DROP, HellaSwag and a translation task, which they largely removed by mixing pretraining-distribution log-likelihood updates into the RL step (“PPO-ptx”).<sup class="cite"><a href="#ref-1">1</a></sup>
+For LoRA the trade is explicit. Biderman et al. report that in standard settings “LoRA substantially underperforms full finetuning,” yet “better maintains the base model’s performance on tasks outside the target domain”: it <em>learns less and forgets less</em>.<sup class="cite"><a href="#ref-7">7</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Seven questions; two revisit lesson 1 on purpose, since retrieval after a gap is what makes it stick.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“How do you turn a base model into a chat assistant, and what is loss masking?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Supervised fine-tuning: format conversations with the model’s chat template and train with the usual next-token cross-entropy, but only on the assistant’s tokens. Prompt tokens are masked (label −100) so the model learns to produce answers, not to reproduce user text. The end-of-turn token stays in the loss so it learns to stop. The dataset is small, around 13k demonstrations in InstructGPT, because SFT teaches behaviour format rather than new knowledge.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Explain LoRA. Why does it save parameters and memory?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Freeze the pretrained weight <var>W</var> and learn the update as <var>BA</var>, with <var>B</var> of shape <var>d</var>×<var>r</var> and <var>A</var> of shape <var>r</var>×<var>k</var>, rank <var>r</var> tiny. The adapter has <var>r</var>(<var>d</var>+<var>k</var>) parameters instead of <var>dk</var>, and no gradients or optimizer state are kept for the frozen weights. <var>B</var> starts at zero so the model starts identical to the base, and <var>BA</var> can be merged into <var>W</var> after training, so there is no inference latency.</p>
+  <p><b>Likely follow-up:</b> <em>“Any downside?”</em> It tends to learn less than full fine-tuning, and applying it to only the attention projections may not match full fine-tuning on large models; the flip side is that it forgets less.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Full finetune, LoRA or QLoRA? And what is QLoRA?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Full fine-tuning when I have the memory and need the most learning; LoRA when I want cheap per-task adapters and less forgetting; QLoRA when the model barely fits. QLoRA freezes the base model in 4-bit NF4 and backpropagates through it into LoRA adapters, dequantizing to bf16 for each matmul. It took 65B fine-tuning from over 780 GB to under 48 GB of GPU memory.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Where does SFT sit in the pipeline, and what is catastrophic forgetting?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Pretraining on trillions of tokens, then SFT on demonstrations, then preference tuning (reward model plus RL, in InstructGPT). Forgetting is when narrow fine-tuning degrades general abilities; InstructGPT called its version an alignment tax and reduced it by mixing in pretraining-style updates. LoRA reduces forgetting at the cost of learning less.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/09-pretraining-vs-finetuning/exercises/l0002_lora_sft.py</code>. Three stubs, all shapes spelled out in the docstring: <code>lora_forward(x, W, A, B, alpha)</code> with <code>x</code> <code>(T, d_in)</code>, <code>W</code> <code>(d_out, d_in)</code>, <code>A</code> <code>(r, d_in)</code>, <code>B</code> <code>(d_out, r)</code>; <code>count_trainable(d_in, d_out, r)</code>; and <code>sft_loss(logits, token_ids, prompt_len)</code>.</p>
+
+<pre>uv run python learnzone/LLM101/09-pretraining-vs-finetuning/exercises/l0002_lora_sft.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>, including “B = 0 ⇒ identical to the base layer” and “prompt rows cannot affect the loss.”</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>LoRA: <code>r = A.shape[0]</code>. Compute <code>(x @ A.T)</code> first, shape <code>(T, r)</code>, then <code>@ B.T</code> to reach <code>(T, d_out)</code>, scale by <code>alpha / r</code> and add <code>x @ W.T</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Loss: row <var>t</var> predicts token <var>t</var>+1, so the response targets are <code>token_ids[prompt_len:]</code> and the rows that predict them are <code>logits[prompt_len - 1 : -1]</code>. Both have length <code>T - prompt_len</code>. Use the given <code>log_softmax</code> and pick one entry per row with <code>np.arange</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>r = A.shape[0]
+return x @ W.T + (alpha / r) * (x @ A.T) @ B.T
+
+return d_in * d_out, r * (d_in + d_out)
+
+lp = log_softmax(logits[prompt_len - 1 : -1])
+tgt = token_ids[prompt_len:]
+return float(-lp[np.arange(len(tgt)), tgt].mean())</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Your LoRA forward never builds the <var>d</var><sub>out</sub>×<var>d</var><sub>in</sub> matrix <var>BA</var>. Why does the order of the matrix products matter?</span>
+  </summary>
+  <p>(<var>x</var><var>A</var><sup>⊤</sup>)<var>B</var><sup>⊤</sup> only ever makes a <code>(T, r)</code> intermediate, costing about <var>T</var>·<var>r</var>·(<var>d</var><sub>in</sub>+<var>d</var><sub>out</sub>) multiply-adds. Forming <var>BA</var> first costs a full <var>d</var><sub>out</sub>·<var>r</var>·<var>d</var><sub>in</sub> and a dense matrix, which throws away the saving. (Merging once after training is the only time you want the dense update.)</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2106.09685">Hu et al.: “LoRA: Low-Rank Adaptation of Large Language Models” (2021)</a>
+  <span class="why">Short and readable. Read Section 4 (the method and the <var>W</var><sub>0</sub> + <var>BA</var> equation) and Section 7.2 (what rank is enough). Then skim the QLoRA abstract and its “Default LoRA hyperparameters do not match 16-bit performance” paragraph.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does LoRA put adapters on W_q and W_v?” or “mock-interview me on the whole course.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Ouyang, L. et al. (2022). <a href="https://arxiv.org/abs/2203.02155">“Training language models to follow instructions with human feedback.”</a> <i>arXiv:2203.02155.</i></li>
+    <li id="ref-2">Hoffmann, J. et al. (2022). <a href="https://arxiv.org/abs/2203.15556">“Training Compute-Optimal Large Language Models.”</a> <i>arXiv:2203.15556.</i></li>
+    <li id="ref-3">Hugging Face. <a href="https://huggingface.co/docs/transformers/en/chat_templating">“Chat templates.”</a> <i>Transformers documentation.</i></li>
+    <li id="ref-4">Hugging Face. <a href="https://huggingface.co/docs/trl/en/sft_trainer">“SFT Trainer.”</a> <i>TRL documentation.</i></li>
+    <li id="ref-5">Hu, E. et al. (2021). <a href="https://arxiv.org/abs/2106.09685">“LoRA: Low-Rank Adaptation of Large Language Models.”</a> <i>arXiv:2106.09685.</i></li>
+    <li id="ref-6">Dettmers, T. et al. (2023). <a href="https://arxiv.org/abs/2305.14314">“QLoRA: Efficient Finetuning of Quantized LLMs.”</a> <i>arXiv:2305.14314.</i></li>
+    <li id="ref-7">Biderman, D. et al. (2024). <a href="https://arxiv.org/abs/2405.09673">“LoRA Learns Less and Forgets Less.”</a> <i>TMLR; arXiv:2405.09673.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-pretraining.html">← 01 Pretraining</a>
+  <a href="../reference/pretraining-vs-finetuning-cheatsheet.html">↗ Cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/finetune-widgets.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+FT.mountMask(document.getElementById("mask"), {
+  prompt: ["&lt;user&gt;", "What", "is", "2+2", "?", "&lt;assistant&gt;"],
+  response: ["It", "is", "4", "&lt;end&gt;"]
+});
+FT.mountLoRA(document.getElementById("lora"), {
+  presets: [
+    { name: "4096×4096, r=8, Wq+Wv, 32 layers", dIn: 4096, dOut: 4096, r: 8, mats: 2, layers: 32 },
+    { name: "same, r=64", dIn: 4096, dOut: 4096, r: 64, mats: 2, layers: 32 },
+    { name: "all 7 linear layers (illustrative)", dIn: 4096, dOut: 4096, r: 16, mats: 7, layers: 32 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "pft-lesson-0002",
+  questions: [
+    {
+      q: "In SFT with loss masking, which tokens contribute to the loss?",
+      options: [
+        "Ignores response tokens, trains on prompts",
+        "Ignores prompt tokens, trains on responses",
+        "Ignores long examples, trains on short",
+        "Ignores punctuation tokens, trains on words"
+      ],
+      answer: 1,
+      explain: "Prompt positions get the ignore label (−100), so only the assistant’s tokens, including its end-of-turn token, are graded. The model learns to answer rather than to reproduce user text."
+    },
+    {
+      q: "A LoRA layer’s <var>B</var> matrix starts at zero. What does the layer output at training step 0?",
+      options: [
+        "Random noise added to every activation",
+        "Exactly zero for every output unit",
+        "Slightly worse than the base model",
+        "Identical to the frozen base layer"
+      ],
+      answer: 3,
+      explain: "With <var>B</var> = 0, Δ<var>W</var> = <var>BA</var> = 0, so h = W<sub>0</sub>x exactly. Training therefore starts from the pretrained model’s behaviour. Your exercise checks this equality."
+    },
+    {
+      q: "How many trainable parameters does a rank-8 adapter have for one 4096×4096 matrix, and what share of the full matrix is that?",
+      options: [
+        "65,536 parameters, about 0.4% of full",
+        "131,072 parameters, about 0.8% of full",
+        "32,768 parameters, about 0.2% of full",
+        "16,777,216 parameters, all of the matrix"
+      ],
+      answer: 0,
+      explain: "<var>r</var>(<var>d</var>+<var>k</var>) = 8 × 8192 = 65,536, against 4096² = 16,777,216 for the full matrix: about 0.39%."
+    },
+    {
+      q: "Lesson 1 recap: with C = 4.8 × 10<sup>22</sup> FLOPs, which pair is Chinchilla-optimal (<var>N</var> params, <var>D</var> tokens)?",
+      options: [
+        "N = 2B, D = 40B",
+        "N = 200B, D = 4T",
+        "N = 20B, D = 400B",
+        "N = 40B, D = 200B"
+      ],
+      answer: 2,
+      explain: "N = √(C/120) = √(4 × 10<sup>20</sup>) = 20B and D = 20N = 400B. The last option also spends 4.8e22 FLOPs, but with only 5 tokens per parameter."
+    },
+    {
+      q: "What does QLoRA freeze and quantize, and what does it train?",
+      options: [
+        "Trains the 4-bit base, freezes adapters",
+        "Freezes a 4-bit base, trains adapters",
+        "Freezes the adapters, trains scale factors",
+        "Trains everything in 4-bit precision throughout"
+      ],
+      answer: 1,
+      explain: "The base model is frozen in 4-bit NF4 and gradients flow through it into the LoRA adapters; weights are dequantized to bf16 for each matrix multiply."
+    },
+    {
+      q: "Lesson 1 recap: why does a base model fail to follow instructions?",
+      options: [
+        "Its vocabulary lacks the instruction tokens",
+        "Its attention heads cannot see prompts",
+        "Its loss ignored the next token",
+        "Its objective was continuation, not obedience"
+      ],
+      answer: 3,
+      explain: "Pretraining optimises next-token prediction on web text, an objective the InstructGPT authors call “misaligned” with following instructions helpfully and safely. SFT supplies the missing behaviour."
+    },
+    {
+      q: "What did Biderman et al. find when comparing LoRA with full finetuning?",
+      options: [
+        "LoRA learns less but forgets less",
+        "LoRA learns more and forgets less",
+        "LoRA learns less and forgets more",
+        "LoRA learns equally and forgets equally"
+      ],
+      answer: 0,
+      explain: "In standard low-rank settings LoRA underperforms full fine-tuning on the target task, but better preserves the base model’s performance outside the target domain."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoPE and Stretching RoPE</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/rope-viz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Positional Encoding · Lesson 02 · ~30 min · <a href="../reference/rope-nope-cheatsheet.html">cheat sheet</a></p>
+<h1>No positions at all, and how to stretch the ones you have</h1>
+<p class="subtitle">NoPE and hybrid layers, then position interpolation, NTK-aware scaling and YaRN: the context-extension toolbox.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> answer “how do you extend the context window of a RoPE model?” with three named methods and one trade-off each, and explain why a causal decoder can work with no positional encoding. Then show in NumPy that a rescaled position stays inside the trained angle range.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A model was trained on 4,096 positions. At position 16,000, which RoPE pairs hold angles the model has <em>never</em> seen: the fast-spinning ones, the slow-spinning ones, or both?</span>
+  </summary>
+  <p>Hold your guess. The table in section 03 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>NoPE: the mask leaks position</h2>
+
+<p><a href="0001-rope-rotate-q-and-k.html">Lesson 1</a> said attention is blind to order. That is true of a bidirectional encoder, but a <em>causal decoder</em> is different: “decoder-only Transformers with causal attention mask are not permutation invariant and can model sequences even without explicit position information.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>The mechanism is simple. Token <var>t</var> attends to only <var>t</var> tokens, so every row of the attention matrix has a different length. Play with the toy below: all tokens are identical, attention is uniform, and the first token is a <code>&lt;bos&gt;</code> marker. Under the causal mask the share of attention on <code>&lt;bos&gt;</code> is 1/<var>t</var>, a number that <em>is</em> the position. Switch the mask off and every row is identical.</p>
+
+<figure>
+  <div id="leak"></div>
+  <figcaption>A toy of the idea, not the paper’s construction. Kazemnejad et al. prove that a first layer can recover absolute positions using the causal mask and softmax, with a <code>&lt;bos&gt;</code> token as anchor, “the lengths of the attended sequence are always <var>t</var>.”<sup class="cite"><a href="#ref-2">2</a></sup></figcaption>
+</figure>
+
+<p>They call a model with no positional encoding <b>NoPE</b>. In their experiments (decoder-only models trained from scratch on algorithmic and reasoning tasks, tested on longer inputs) NoPE “outperforms other explicit positional encoding methods” (ALiBi, Rotary, APE) at length generalisation “while requiring no additional computation.”<sup class="cite"><a href="#ref-2">2</a></sup>
+They also show it <em>can</em> represent both absolute and relative position, and that trained with SGD it mostly resembles T5’s relative bias.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="callout">
+  <span class="label">Do not oversell it</span>
+  The authors note they “could not study how large-scale pretraining affects different PEs.”<sup class="cite"><a href="#ref-2">2</a></sup> And in Cohere’s 8B comparison, an all-NoPE model lagged RoPE on standard benchmarks (MMLU, HellaSwag and others) while doing decently on needle-in-a-haystack retrieval.<sup class="cite"><a href="#ref-5">5</a></sup> That is the opening for hybrids.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Hybrids: interleave RoPE and NoPE layers</h2>
+
+<p>If RoPE is good at local order and NoPE behaves well at long range, use both: most layers with RoPE, some without. The research behind several production models is Yang et al., “RoPE to NoPE and Back Again,” which analyses RoPE, NoPE and QK-Norm and proposes “a hybrid attention mechanism” that beats conventional RoPE models on long-context tasks.<sup class="cite"><a href="#ref-5">5</a></sup>
+I checked each claim below against the model’s own report or announcement.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Model</th><th>What the primary source says</th></tr>
+  <tr><td>Llama 4 (Meta)</td><td>“interleaved attention layers without positional embeddings,” called iRoPE, with “rotary position embeddings employed in most layers.”<sup class="cite"><a href="#ref-6">6</a></sup> The announcement passage does not give the ratio.</td></tr>
+  <tr><td>Command A (Cohere)</td><td>Sliding-window and full-attention layers interleaved 3:1; each sliding-window layer uses RoPE, every full-attention layer uses NoPE.<sup class="cite"><a href="#ref-7">7</a></sup></td></tr>
+  <tr><td>SmolLM3 (Hugging Face)</td><td>NoPE adopted from Yang et al.; rotary embeddings removed from “every 4th layer.” Trained to 64k with NoPE and a higher RoPE theta; YaRN used to extrapolate to 128k.<sup class="cite"><a href="#ref-8">8</a></sup></td></tr>
+</table>
+</div>
+
+<p>Notice the Command A layout: the layers that look over the <em>whole</em> context carry no rotation at all, and the layers that carry rotations only look at a window. One reading: the layers that must reach far never meet an angle they were not trained on. That is an interpretation, not a quote; the reports state the layout, and Meta states long-context generalisation as the goal of iRoPE.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<p>If you cannot say which layers a model uses NoPE in, say so; do not guess. The three above are the ones verified for this course.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Stretching RoPE past its trained length</h2>
+
+<p>Most open models are plain RoPE, trained at some length <var>L</var>. Run them past <var>L</var> and quality collapses: the PI authors report perplexity can “shoot up to very high numbers (i.e., &gt; 10<sup>3</sup>), comparable to untrained models.”<sup class="cite"><a href="#ref-3">3</a></sup>
+Why? Recall that pair <var>i</var> rotates <var>m</var>θ<sub>i</sub>. YaRN defines the wavelength λ<sub>i</sub> = 2π/θ<sub>i</sub>, the number of tokens for a full turn.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<ul>
+  <li><b>Short wavelength</b> (λ ≪ <var>L</var>): the pair has already spun many full turns in training, so every phase has been seen. Longer positions just keep wrapping. These pairs encode <em>relative</em> order.</li>
+  <li><b>Long wavelength</b> (λ ≥ <var>L</var>): the pair never completes a turn in training, so each position gives a distinct angle the model can use as absolute position. Beyond <var>L</var> the angles are genuinely new.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+</ul>
+
+<p>Try it. Pick a target length and a method; the table counts full turns each pair makes in the trained context versus at the target.</p>
+
+<figure>
+  <div id="ranges"></div>
+  <figcaption>Toy head with <var>d</var> = 16 (8 pairs), base 10000, trained length <var>L</var> = 4096. “Unseen angles” means the pair has under one trained turn and the target needs more. Turn counts follow YaRN’s ratio <var>r</var> = <var>L</var>/λ.<sup class="cite"><a href="#ref-4">4</a></sup></figcaption>
+</figure>
+
+<span class="sidenote">The answer to the prediction: the <em>slow</em> pairs (the last two here). Fast pairs only wrap around.</span>
+
+<h3>Fix 1: Position Interpolation (PI)</h3>
+<p>Do not extrapolate; squeeze. Replace position <var>m</var> by <var>m</var>·<var>L</var>/<var>L</var>′ so the largest position lands back inside the trained range.<sup class="cite"><a href="#ref-3">3</a></sup>
+With scale <var>s</var> = <var>L</var>′/<var>L</var>, that is <var>m</var>/<var>s</var>. The paper extends LLaMA 7B to 65B from 2048 to up to 32768 with “minimal fine-tuning (within 1000 steps).”<sup class="cite"><a href="#ref-3">3</a></sup>
+RoPE accepts fractional positions, so nothing else changes.
+<b>Cost:</b> every pair is slowed by the same factor, so two adjacent tokens now look <var>s</var> times closer. YaRN argues this removes high-frequency information and reports PI-style fine-tunes reaching only about <var>s</var>&nbsp;=&nbsp;8 before output degrades.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<h3>Fix 2: NTK-aware scaling (change the base)</h3>
+<p>Instead of dividing all frequencies by <var>s</var>, change the base: <var>b</var>′ = <var>b</var>·<var>s</var><sup><var>d</var>/(<var>d</var>−2)</sup>. The derivation fixes the lowest frequency to be scaled exactly as much as PI and the highest to stay constant, spreading the squeeze across pairs.<sup class="cite"><a href="#ref-4">4</a></sup>
+It works well on models without fine-tuning, but some dimensions end up slightly extrapolated (at 16k the widget flags pair 6), which is why fine-tuning with it does worse than PI.<sup class="cite"><a href="#ref-4">4</a></sup> Code Llama set its base to 1M, which the YaRN paper counts as this idea.<sup class="cite"><a href="#ref-4">4</a></sup> You will implement the base formula in the exercise.</p>
+
+<h3>Fix 3: YaRN</h3>
+<p>PI multiplies <em>every</em> wavelength by <var>s</var>. NTK-aware stretches each pair by a different amount, but the amount is set by the base, not by what the pair actually saw in training. YaRN decides per pair, from how many turns that pair made in the trained context. It has two parts: a per-pair rule for the wavelengths (“NTK-by-parts”) and an attention temperature.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p><b>Step 1: measure each pair.</b> Start from the wavelength defined above and count the turns pair <var>i</var> completes in <var>L</var> tokens:</p>
+<p class="math">λ<sub><var>i</var></sub> = 2π / θ<sub><var>i</var></sub> = 2π · <var>b</var><sup>2<var>i</var>/<var>d</var></sup>, &nbsp;&nbsp;&nbsp; <var>r</var><sub><var>i</var></sub> = <var>L</var> / λ<sub><var>i</var></sub></p>
+
+<p><b>Step 2: choose how much to interpolate.</b> A ramp γ maps the turn count to a number between 0 (fully interpolate, like PI) and 1 (leave alone):</p>
+<p class="math">γ(<var>r</var>) = 0 &nbsp;if <var>r</var> &lt; α, &nbsp;&nbsp;&nbsp; γ(<var>r</var>) = (<var>r</var> − α) / (β − α) &nbsp;if α ≤ <var>r</var> ≤ β, &nbsp;&nbsp;&nbsp; γ(<var>r</var>) = 1 &nbsp;if <var>r</var> &gt; β</p>
+<p>For Llama the paper found α&nbsp;=&nbsp;1 and β&nbsp;=&nbsp;32.<sup class="cite"><a href="#ref-4">4</a></sup> Read in tokens, <var>r</var> &gt; β means λ<sub><var>i</var></sub> &lt; <var>L</var>/β and <var>r</var> &lt; α means λ<sub><var>i</var></sub> &gt; <var>L</var>/α. At <var>L</var> = 4096: pairs with a wavelength under 128 tokens are untouched, and pairs with a wavelength over 4096 tokens get the full PI treatment.</p>
+
+<p><b>Step 3: blend the frequency.</b> Each new frequency is a γ-weighted mix of the PI frequency θ<sub><var>i</var></sub>/<var>s</var> and the original θ<sub><var>i</var></sub>:<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p class="math">θ′<sub><var>i</var></sub> = (1 − γ<sub><var>i</var></sub>) · θ<sub><var>i</var></sub> / <var>s</var> &nbsp;+&nbsp; γ<sub><var>i</var></sub> · θ<sub><var>i</var></sub>, &nbsp;&nbsp;&nbsp; γ<sub><var>i</var></sub> = γ(<var>r</var><sub><var>i</var></sub>)</p>
+<p>Inverting gives what happens to the wavelength:</p>
+<p class="math">λ′<sub><var>i</var></sub> = 2π / θ′<sub><var>i</var></sub> = λ<sub><var>i</var></sub> · <var>s</var> / (1 + γ<sub><var>i</var></sub>(<var>s</var> − 1))</p>
+<p>The two ends: γ<sub><var>i</var></sub> = 1 gives λ′<sub><var>i</var></sub> = λ<sub><var>i</var></sub> (unchanged, no blur between neighbours), and γ<sub><var>i</var></sub> = 0 gives λ′<sub><var>i</var></sub> = <var>s</var>·λ<sub><var>i</var></sub> (exactly PI). Pairs in between are stretched by a factor between 1 and <var>s</var>.</p>
+
+<p><b>Worked example.</b> The widget’s toy head (<var>d</var> = 16, <var>b</var> = 10000, <var>L</var> = 4096), extended to <var>L</var>′ = 16384, so <var>s</var> = 4:</p>
+<div class="table-wrap">
+<table>
+  <tr><th>pair <var>i</var></th><th>λ<sub><var>i</var></sub></th><th><var>r</var><sub><var>i</var></sub> = <var>L</var>/λ<sub><var>i</var></sub></th><th>γ<sub><var>i</var></sub></th><th>λ′<sub><var>i</var></sub>/λ<sub><var>i</var></sub></th><th>λ′<sub><var>i</var></sub></th><th>turns in <var>L</var>′</th></tr>
+  <tr><td>0</td><td>6.3</td><td>652</td><td>1</td><td>1.00</td><td>6.3</td><td>2608</td></tr>
+  <tr><td>1</td><td>19.9</td><td>206</td><td>1</td><td>1.00</td><td>19.9</td><td>825</td></tr>
+  <tr><td>2</td><td>62.8</td><td>65.2</td><td>1</td><td>1.00</td><td>62.8</td><td>261</td></tr>
+  <tr><td>3</td><td>199</td><td>20.6</td><td>0.633</td><td>1.38</td><td>274</td><td>59.8</td></tr>
+  <tr><td>4</td><td>628</td><td>6.52</td><td>0.178</td><td>2.61</td><td>1638</td><td>10.0</td></tr>
+  <tr><td>5</td><td>1987</td><td>2.06</td><td>0.034</td><td>3.63</td><td>7207</td><td>2.27</td></tr>
+  <tr><td>6</td><td>6283</td><td>0.65</td><td>0</td><td>4.00</td><td>25133</td><td>0.65</td></tr>
+  <tr><td>7</td><td>19869</td><td>0.21</td><td>0</td><td>4.00</td><td>79477</td><td>0.21</td></tr>
+</table>
+</div>
+<p>Pairs 6 and 7, the ones that saw new angles under plain extrapolation, now make exactly the fraction of a turn they made in training (0.65 and 0.21), so every angle they produce was seen. Pairs 0 to 2 keep their full resolution. Pair 5 makes 2.27 turns instead of 2.06; it already wrapped in training, so it meets no new phase.</p>
+
+<p><b>Step 4: temperature.</b> Stretching the wavelengths changes the attention logits, so YaRN divides them by a temperature <var>t</var>:<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p class="math">softmax( <var>q</var><sub><var>m</var></sub><sup>⊤</sup><var>k</var><sub><var>n</var></sub> / (<var>t</var>√<var>d</var>) ), &nbsp;&nbsp;&nbsp; √(1/<var>t</var>) = 0.1 · ln <var>s</var> + 1</p>
+<p>The recommendation √(1/<var>t</var>) = 0.1·ln(<var>s</var>) + 1 is for LLaMA models. The paper implements it by scaling both <var>q</var><sub><var>m</var></sub> and <var>k</var><sub><var>n</var></sub> by √(1/<var>t</var>), which can be folded into the precomputed cos/sin tables at zero runtime cost.<sup class="cite"><a href="#ref-4">4</a></sup> At <var>s</var> = 4: √(1/<var>t</var>) = 1.139, so the logits are multiplied by 1/<var>t</var> = 1.139² ≈ 1.30.</p>
+
+<p>It reaches state of the art after fine-tuning on under about 0.1% of the pretraining data; Llama 2 7B and 13B were extended to 128k with 400 steps at <var>s</var> = 16 and 200 more at <var>s</var> = 32.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Method</th><th>What changes</th><th>Main trade-off</th></tr>
+  <tr><td>Position Interpolation</td><td>position <var>m</var> → <var>m</var>/<var>s</var></td><td>needs fine-tuning; blurs nearby tokens as <var>s</var> grows</td></tr>
+  <tr><td>NTK-aware</td><td>base <var>b</var> → <var>b</var>·<var>s</var><sup>d/(d−2)</sup></td><td>good without fine-tuning; slightly extrapolates some pairs</td></tr>
+  <tr><td>YaRN</td><td>λ<sub><var>i</var></sub> → λ<sub><var>i</var></sub>·<var>s</var>/(1 + γ<sub><var>i</var></sub>(<var>s</var>−1)), logits × 1/<var>t</var></td><td>more knobs (α, β, <var>t</var>); best results with a short fine-tune</td></tr>
+</table>
+</div>
+
+<h3>Dynamic scaling, and the KV-cache catch</h3>
+<p>You can also set <var>s</var> = max(1, <var>l</var>′/<var>L</var>) from the <em>current</em> sequence length <var>l</var>′, so quality degrades gracefully instead of breaking at a fixed limit. With NTK-aware scaling this is “Dynamic NTK.”<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p>Here is the link back to lesson 1 and to <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">KV caching</a>: if <var>s</var> changes, “the RoPE of every token changes.” The YaRN authors’ advice is that the correct implementation “should cache the kv-embeddings before applying rotary position embeddings.”<sup class="cite"><a href="#ref-4">4</a></sup>
+So the cache-rotated-keys shortcut from lesson 1 holds only for a fixed <var>s</var>.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Two questions come back from lesson 1. Answer from memory.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“A model has no positional encoding at all. Can it still know word order?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Yes, if it is a causal decoder. The mask gives each token a different number of visible tokens, which leaks position: for example, attention on the first token falls as 1/<var>t</var>. Kazemnejad et al. prove the first layer can recover absolute positions this way, and in small from-scratch experiments NoPE generalised to longer inputs better than RoPE, ALiBi and learned absolute embeddings. Caveat: nobody has shown that at large pretraining scale, and Cohere found an all-NoPE 8B model weaker on standard benchmarks, which is why production models mix NoPE and RoPE layers.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How would you extend the context window of a RoPE model, and what are the trade-offs?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Plain extrapolation fails because slow RoPE pairs see angles never seen in training. Position Interpolation divides every position by <var>s</var>, so angles stay in range; it needs a short fine-tune and blurs nearby tokens at large <var>s</var>. NTK-aware scaling changes the base so high frequencies stay and low ones are stretched; it works without fine-tuning but slightly extrapolates some pairs. YaRN blends per pair by wavelength and adds an attention temperature, and gets the best results with about 0.1% of pretraining data. Dynamic scaling adjusts <var>s</var> with sequence length, and then you must cache keys before RoPE.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Which production models mix NoPE and RoPE layers?”</span>
+  </summary>
+  <p>Say only what you can source: Llama 4 describes its iRoPE design as interleaved attention layers without positional embeddings, RoPE in most layers; Cohere’s Command A interleaves sliding-window RoPE layers and full-attention NoPE layers 3:1; SmolLM3 drops RoPE from every fourth layer. If asked for the Llama 4 ratio, say you have not verified it.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Why does Position Interpolation work better than extrapolation?”</span>
+  </summary>
+  <p>Extrapolating asks the model to handle positions and angles it never trained on, and attention scores can blow up; the PI paper reports perplexity above 10<sup>3</sup> and a theoretical bound on interpolation about 600× smaller than on extrapolation in the LLaMA 7B setting.<sup class="cite"><a href="#ref-3">3</a></sup> Interpolation keeps every position inside the trained range; the model only has to adapt to a finer grid of positions, which a short fine-tune handles.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_position_interpolation.py</code>. A model trained at <var>L</var> = 4096 must serve <var>L</var>′ = 16384. You implement <code>interpolate_positions</code> (PI) and <code>ntk_base</code> (the base change). The checker first confirms that plain extrapolation leaves the trained range, then that your scaled positions stay inside it, then that the NTK base leaves the fastest pair alone and slows the slowest by exactly 1/<var>s</var>.</p>
+
+<pre>uv run python learnzone/LLM101/07-rope-nope-embeddings/exercises/l0002_position_interpolation.py</pre>
+
+<p>You’re done when every line prints <code>OK</code> and you see the table of frequency scales: constant <code>0.25</code> for PI, <code>1.00</code> falling to <code>0.25</code> for NTK-aware.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>PI is one line: multiply the positions (as floats) by <code>trained_len / new_len</code>. The result has the same shape <code>(T,)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>For the base change, the exponent is <code>d / (d - 2)</code>. Beware integer habits: <code>s</code> is a float, and in Python 3 <code>/</code> already returns a float.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def interpolate_positions(positions, trained_len, new_len):
+    return np.asarray(positions, dtype=float) * trained_len / new_len
+
+def ntk_base(base, s, d):
+    return base * s ** (d / (d - 2))</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">PI keeps every angle inside the trained range. Why does YaRN still bother to leave the fast pairs alone?</span>
+  </summary>
+  <p>Fast pairs already wrap many times in training, so their angles were never “out of range.” Squeezing them only makes neighbouring tokens harder to tell apart, which is the high-frequency loss the YaRN authors blame for PI’s limit on how far <var>s</var> can go.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2309.00071">Peng et al.: “YaRN: Efficient Context Window Extension of Large Language Models” (2023)</a>
+  <span class="why">Read section 3 (3.1 to 3.4, about three pages). It explains PI, NTK-aware, NTK-by-parts, YaRN and dynamic scaling in one consistent notation, including the KV-cache remark. Then, if you want NoPE in practice, skim the Command A architecture paragraph.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does NTK-aware change the base instead of the positions?” or “quiz me again on lesson 2, or mock-interview me on positional encodings.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Su, J., Lu, Y., Pan, S., Murtadha, A., Wen, B., Liu, Y. (2021). <a href="https://arxiv.org/abs/2104.09864">“RoFormer: Enhanced Transformer with Rotary Position Embedding.”</a> arXiv:2104.09864.</li>
+    <li id="ref-2">Kazemnejad, A., Padhi, I., Natesan Ramamurthy, K., Das, P., Reddy, S. (2023). <a href="https://arxiv.org/abs/2305.19466">“The Impact of Positional Encoding on Length Generalization in Transformers.”</a> NeurIPS 2023. arXiv:2305.19466.</li>
+    <li id="ref-3">Chen, S., Wong, S., Chen, L., Tian, Y. (2023). <a href="https://arxiv.org/abs/2306.15595">“Extending Context Window of Large Language Models via Position Interpolation.”</a> arXiv:2306.15595.</li>
+    <li id="ref-4">Peng, B., Quesnelle, J., Fan, H., Shippole, E. (2023). <a href="https://arxiv.org/abs/2309.00071">“YaRN: Efficient Context Window Extension of Large Language Models.”</a> arXiv:2309.00071.</li>
+    <li id="ref-5">Yang, B., Venkitesh, B., Talupuru, D., Lin, H., Cairuz, D., Blunsom, P., Locatelli, A. (2025). <a href="https://arxiv.org/abs/2501.18795">“Rope to Nope and Back Again: A New Hybrid Attention Strategy.”</a> arXiv:2501.18795.</li>
+    <li id="ref-6">Meta AI (2025). <a href="https://ai.meta.com/blog/llama-4-multimodal-intelligence/">“The Llama 4 herd: The beginning of a new era of natively multimodal AI innovation.”</a></li>
+    <li id="ref-7">Cohere (2025). <a href="https://arxiv.org/abs/2504.00698">“Command A: An Enterprise-Ready Large Language Model.”</a> arXiv:2504.00698, section 2.3.</li>
+    <li id="ref-8">Hugging Face (2025). <a href="https://huggingface.co/blog/smollm3">“SmolLM3: smol, multilingual, long-context reasoner.”</a></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-rope-rotate-q-and-k.html">← 01 RoPE: rotate Q and K</a>
+  <a href="../reference/rope-nope-cheatsheet.html">↗ RoPE / NoPE cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/rope-viz.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+RopeViz.leak(document.getElementById("leak"), { n: 8 });
+RopeViz.ranges(document.getElementById("ranges"), { d: 16, base: 10000, trained: 4096, target: 16384, method: "extrapolate" });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rope-lesson-0002",
+  questions: [
+    {
+      q: "<b>From lesson 1.</b> Why does a RoPE score between a query at position m and a key at position n depend only on m − n?",
+      options: [
+        "Softmax normalisation cancels out absolute positions",
+        "Keys and queries share identical weights",
+        "Rotations compose, leaving only their difference",
+        "Positions are clipped to the window"
+      ],
+      answer: 2,
+      explain: "(R<sub>m</sub>q)<sup>⊤</sup>(R<sub>n</sub>k) = q<sup>⊤</sup>R<sub>m</sub><sup>⊤</sup>R<sub>n</sub>k = q<sup>⊤</sup>R<sub>n−m</sub>k. Rotating by m and un-rotating by n leaves a rotation by the offset."
+    },
+    {
+      q: "<b>From lesson 1.</b> Which tensors does RoPE rotate inside an attention layer?",
+      options: [
+        "Queries and keys only",
+        "Queries, keys and values",
+        "Values and outputs only",
+        "Embeddings before layer one"
+      ],
+      answer: 0,
+      explain: "Position only has to change the scores q·k, so RoPE rotates queries and keys in every layer. Values stay unrotated, and nothing is added to the embeddings."
+    },
+    {
+      q: "Why can a causal decoder with no positional encoding still learn about order?",
+      options: [
+        "Softmax quietly adds hidden sinusoidal signals",
+        "Causal masking gives rows different lengths",
+        "Inputs are re-sorted before every layer",
+        "Embeddings secretly store the absolute indices"
+      ],
+      answer: 1,
+      explain: "Token t attends to exactly t tokens, so quantities like “share of attention on the first token” depend on t. Kazemnejad et al. show a first layer can recover absolute positions this way."
+    },
+    {
+      q: "In Kazemnejad et al.’s small from-scratch experiments, how did NoPE’s length generalisation compare?",
+      options: [
+        "Worse than every explicit method",
+        "Equal to Rotary on everything",
+        "Better than Rotary, ALiBi, APE",
+        "Impossible to train at all"
+      ],
+      answer: 2,
+      explain: "NoPE outperformed the explicit methods on their algorithmic and reasoning tasks. The scope matters: small models trained from scratch, not large-scale pretraining, and Cohere’s 8B study found all-NoPE weaker on standard benchmarks."
+    },
+    {
+      q: "A model trained at L = 4096 must run at L′ = 16384. What does Position Interpolation do to a position index?",
+      options: [
+        "Wraps every position index modulo 4096",
+        "Multiplies every position index by four",
+        "Clips every position index at 4096",
+        "Divides every position index by four"
+      ],
+      answer: 3,
+      explain: "m becomes m·L/L′ = m/4, so the largest position, 16383, maps to about 4096. Angles stay inside the trained range; a short fine-tune lets the model adapt to the finer position grid."
+    },
+    {
+      q: "Compared with Position Interpolation, what does the NTK-aware base change do to the RoPE frequencies?",
+      options: [
+        "Slows all frequencies by equal factor",
+        "Keeps fast pairs, slows slow pairs",
+        "Speeds up slow pairs, keeps fast",
+        "Removes rotation from the slow pairs"
+      ],
+      answer: 1,
+      explain: "Raising the base to b·s<sup>d/(d−2)</sup> leaves the highest frequency unchanged and slows the lowest by exactly 1/s, with a smooth blend between. PI slows every pair by the same 1/s."
+    },
+    {
+      q: "A server uses dynamic scaling, so the scale factor s changes as the sequence grows. What should its KV cache hold for keys?",
+      options: [
+        "Keys before RoPE is applied",
+        "Keys after RoPE, never changed",
+        "Only queries, since keys vary",
+        "Keys rotated at maximum scale"
+      ],
+      answer: 0,
+      explain: "When s changes, “the RoPE of every token changes,” so already-rotated keys would be stale. The YaRN authors say the correct implementation caches keys before rotary embeddings and rotates at attention time."
+    }
+  ]
+});
+</script>
+</body>
+</html>

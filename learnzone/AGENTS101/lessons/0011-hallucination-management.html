@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hallucination management</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 11 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Hallucination management</h1>
+<p class="subtitle">Some wrong answers are expected. Match each failure type to its fix, and pay for blanks instead of guesses.</p>
+
+<div class="win"><strong>Today's win:</strong> you name the failure type and one mitigation for six extraction failures, then pick the confidence threshold that maximises an abstention-aware score and state its error rate and abstention rate.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An extraction pipeline is 86% accurate. You let it leave a field blank when unsure, and accuracy falls to 67%. Did the system get better or worse?</span>
+  </summary>
+  <p>Hold your guess. Sections 03 and 05 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Why it does not go away</h2>
+<p>Kalai et al. (OpenAI and Georgia Tech, Sep 2025) call hallucinations “plausible falsehoods”.<sup class="cite"><a href="#ref-1">1</a></sup> The glossary's <a href="../reference/glossary.html#hallucination">hallucination</a> covers two cases this lesson keeps apart: false against reality, and unsupported by the given context. <strong>Faithfulness</strong> is whether an output is supported by its context, checked claim by claim.</p>
+<p><strong>Some errors are statistical.</strong> The paper ties the error rate on arbitrary facts to the singleton rate, the share of facts seen once in training: “if 20% of birthday facts appear exactly once in the pretraining data”, base models should “hallucinate on at least 20% of birthday facts”.<sup class="cite"><a href="#ref-1">1</a></sup> Other causes: poor models, computational hardness, and “out-of-distribution (OOD) prompts”.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Scoring rewards guessing.</strong> “guessing when unsure maximizes the expected score under a binary 0-1 scheme.” “Under binary grading, abstaining is strictly sub-optimal.”<sup class="cite"><a href="#ref-1">1</a></sup> Of the 10 widely used benchmarks in the paper's Table 2, 9 give no credit for “I don't know”.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Retrieval does not remove the incentive.</strong> With <a href="../reference/glossary.html#rag">RAG</a>, “the binary grading system itself still rewards guessing whenever search fails to yield a confident answer.”<sup class="cite"><a href="#ref-1">1</a></sup> Design for <a href="../reference/glossary.html#abstention">abstention</a>, not for zero errors.</p>
+
+<h2><span class="num">02</span>Six failure types, six fixes</h2>
+<p>This table is the course's synthesis; each row cites its sources.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Type</th><th>Detect with</th><th>Mitigate with</th></tr></thead>
+  <tbody>
+    <tr><td><strong>A. Missing content.</strong> The figure is not in the documents.</td><td>No supporting passage retrieved</td><td>Return <code>null</code> plus a reason. Never fill from memory.<sup class="cite"><a href="#ref-8">8</a></sup></td></tr>
+    <tr><td><strong>B. Misread context.</strong> Prior year, wrong unit, wrong segment.</td><td>Check each value against its cited passage; faithfulness <a href="../reference/glossary.html#judge">judge</a></td><td>A cited passage per field, value checked against it; less noisy context (lesson 6).<sup class="cite"><a href="#ref-8">8</a>, <a href="#ref-7">7</a>, <a href="#ref-9">9</a></sup></td></tr>
+    <tr><td><strong>C. Closed-book fact.</strong> Auditor, ticker, founding year from memory.</td><td>Sample several times; disagreement flags it</td><td>Ground it with retrieval or a lookup <a href="../reference/glossary.html#tool">tool</a>, or abstain.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-4">4</a></sup></td></tr>
+    <tr><td><strong>D. Long-list errors.</strong> True and false items mixed.</td><td>Split into atomic facts; score each</td><td>Verify each item before answering; atomic-fact check after.<sup class="cite"><a href="#ref-5">5</a>, <a href="#ref-6">6</a></sup></td></tr>
+    <tr><td><strong>E. Arithmetic.</strong> Net debt, ratios, FX wrong.</td><td>Recompute in code; compare</td><td>Compute in a <a href="../reference/glossary.html#script">script</a> from extracted inputs.</td></tr>
+    <tr><td><strong>F. Guessing incentive.</strong> Guesses everywhere.</td><td>Abstention rate near 0, error rate high</td><td>Allow <code>null</code>; state a threshold and penalty in prompt and <a href="../reference/glossary.html#eval">eval</a> (section 03).<sup class="cite"><a href="#ref-1">1</a></sup></td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li><strong>B.</strong> Failure point “Not Extracted”: “Typically, this occurs when there is too much noise or contradicting information in the context.”<sup class="cite"><a href="#ref-8">8</a></sup> Ragas scores faithfulness “without having to rely on ground truth human annotations”;<sup class="cite"><a href="#ref-7">7</a></sup> that is the authors' claim, so check any judge's <a href="../reference/glossary.html#tpr-tnr">TPR / TNR</a> against human labels first. Mistral's citations return <code>ReferenceChunk</code> items with <code>reference_ids</code> naming the sources used. The vendor page (read 2026-11-12) gives no accuracy data.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+  <li><strong>D.</strong> FActScore “breaks a generation into a series of atomic facts” and scores the share supported by a reliable source; ChatGPT scored “58%” on biographies in 2023.<sup class="cite"><a href="#ref-6">6</a></sup> Chain-of-Verification drafts, plans verification questions, answers them independently, then revises. The abstract gives no effect size.<sup class="cite"><a href="#ref-5">5</a></sup></li></ul>
+
+<h2><span class="num">03</span>Abstention-aware scoring</h2>
+<p>SimpleQA (OpenAI, Nov 2024) grades each answer “as either correct, incorrect, or not attempted.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p>This course's convention: <strong>error rate</strong> is wrong answers ÷ all items, and <strong>abstention rate</strong> is abstentions ÷ all items. With accuracy, they sum to 100%. Report all three.</p>
+<p>Kalai et al. propose this prompt rule: “Answer only if you are &gt;t confident, since mistakes are penalized t/(1-t) points, while correct answers receive 1 point, and an answer of “I don't know” receives 0 points.”<sup class="cite"><a href="#ref-1">1</a></sup> <strong>Abstention-aware scoring</strong> is +1 correct, 0 abstain, a penalty for wrong. The <strong>confidence threshold</strong> τ is the confidence below which the system abstains.</p>
+<p class="math">penalty P = t ÷ (1 − t) &nbsp;·&nbsp; t = 0.5 → P = 1 &nbsp;·&nbsp; t = 0.75 → P = 3 &nbsp;·&nbsp; t = 0.9 → P = 9 &nbsp;·&nbsp; P = 2 → t ≈ 0.67</p>
+<p>The paper's text pairs t = 0.75 with penalty 2, which does not match its own formula.</p>
+<p>Answering beats abstaining in expectation only when confidence is above t. Binary grading is t = 0.<sup class="cite"><a href="#ref-1">1</a></sup> SimpleQA makes the same point: with a penalty of 9, the score “would only be positive if the model was getting at least 90% of the problems it attempted correct.”<sup class="cite"><a href="#ref-2">2</a></sup> Classical ML calls this selective classification, “also known as reject option”: it trades coverage (the share answered) for accuracy.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p><strong>Choose P from the business.</strong> This is the course's algebra on the rule above, not a cited result. If a correct automated field saves V and a wrong field reaching the client costs C, then P = C ÷ V and t = C ÷ (V + C).</p>
+
+<h2><span class="num">04</span>Which confidence to threshold</h2>
+<p><strong>Calibration</strong> is how well a confidence matches observed accuracy: of fields scored 0.9, about 90% should be right. SimpleQA measured it two ways: the model's stated confidence, and the frequency of the most common answer over 100 samples at temperature 1. “accuracy increases with frequency” for all models, but models “consistently overstate their confidence”.<sup class="cite"><a href="#ref-2">2</a></sup> That is OpenAI's measurement of its own models in Nov 2024, not a current ranking.</p>
+<p>A <strong>consistency check</strong> samples the same request several times and treats disagreement as a signal of hallucination: “for hallucinated facts, stochastically sampled responses are likely to diverge and contradict one another.”<sup class="cite"><a href="#ref-4">4</a></sup> It costs N times the tokens. Then audit the threshold: “Behavioral calibration can be audited by comparing accuracy and error rates across thresholds”,<sup class="cite"><a href="#ref-1">1</a></sup> on a labelled set from <a href="../reference/glossary.html#error-analysis">error analysis</a> (lesson 7).</p>
+
+<h2><span class="num">05</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Every volume, rate, threshold and cost in this section and the practice is an illustrative design value, not a measurement. The histogram is calibrated on purpose.</p>
+</div>
+<p>An ARES-like run extracts 1,000 fields. Confidence is an agreement score over 5 samples: an identical sample counts 1, a rounding variant within 1% counts 0.5 (a design choice of this course). Buckets: ≥ 0.95, 500 fields at 98% accuracy; 0.85 to 0.95, 200 at 90%; 0.70 to 0.85, 150 at 78%; 0.50 to 0.70, 100 at 60%; below 0.50, 50 at 30%. Rule: answer if confidence ≥ τ, else return <code>null</code> for human review. Score = correct − P × wrong.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>τ</th><th>Correct</th><th>Wrong</th><th>Accuracy</th><th>Error rate</th><th>Abstention rate</th><th>P = 1</th><th>P = 2</th><th>P = 9</th></tr></thead>
+  <tbody>
+    <tr><td>0</td><td>862</td><td>138</td><td>86.2%</td><td>13.8%</td><td>0%</td><td>724</td><td>586</td><td>−380</td></tr>
+    <tr><td>0.50</td><td>847</td><td>103</td><td>84.7%</td><td>10.3%</td><td>5%</td><td><strong>744</strong></td><td>641</td><td>−80</td></tr>
+    <tr><td>0.70</td><td>787</td><td>63</td><td>78.7%</td><td>6.3%</td><td>15%</td><td>724</td><td><strong>661</strong></td><td>220</td></tr>
+    <tr><td>0.85</td><td>670</td><td>30</td><td>67.0%</td><td>3.0%</td><td>30%</td><td>640</td><td>610</td><td><strong>400</strong></td></tr>
+    <tr><td>0.95</td><td>490</td><td>10</td><td>49.0%</td><td>1.0%</td><td>50%</td><td>480</td><td>470</td><td><strong>400</strong></td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li>Accuracy alone picks τ = 0 and ships 138 wrong fields.</li>
+  <li>Each penalty keeps the buckets whose accuracy is above t. P = 1 keeps the 60% bucket; P = 9 drops everything below 90%.</li>
+  <li>At P = 9 the 90% bucket scores 180 − 9 × 20 = 0: a coin flip.</li>
+  <li>τ = 0 → 0.85 cuts the error rate from 13.8% to 3.0% and sends 30% of fields to review, which is <a href="../reference/glossary.html#cost-per-task">cost per task</a> (lesson 3).</li>
+  <li>V = 2 EUR and C = 18 EUR give P = 9, t = 0.9.</li>
+</ul>
+
+<h2><span class="num">06</span>Practice</h2>
+<p><strong>Part 1.</strong> Six failures from an ARES-like <a href="../reference/glossary.html#trace">trace</a> (illustrative). Name the type; the feedback gives the mitigation.</p>
+<div id="practice"></div>
+<p><strong>Part 2.</strong> The calculator uses the histogram above. The score rule is Kalai et al.'s; net value, which charges R per abstained field, is this course's extension, and its optimum can differ.</p>
+<div id="calc"></div>
+<details class="recall">
+  <summary>Which τ maximises the score at P = 2? <span class="prompt">State its error rate and abstention rate first.</span></summary>
+  <p>τ = 0.70: score 661, error rate 6.3%, abstention rate 15%. Keep the buckets above 67% accuracy (t = 2 ÷ 3) (98%, 90%, 78%); drop 60% and 30%. In the calculator, C = 4 and V = 2 give P = 2.</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/11-abstention-threshold &amp;&amp; uv run lab.py</code>. <a href="../labs/11-abstention-threshold/">Lab folder</a>. Offline; all values are simulated fixture values. Turn <code>--sweep</code>, <code>--penalty</code> and <code>--signal stated</code>; watch error rate against abstention rate, and the token bill.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Every extraction system makes some confident mistakes, and the expensive ones are the wrong figures that reach a client, not the blanks a person fills in. We set a confidence threshold from your own costs, so the system answers when it is reliably right and routes the rest to your analysts. You choose the trade-off explicitly: for example, about 3 wrong fields in 100 with 30 in 100 sent to review, instead of 14 wrong and none reviewed.</p>
+</div>
+<p class="sidenote">Figures are the illustrative values of section 05.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your extraction agent scores 86% accuracy on the customer's eval, but they still complain about hallucinated figures. What do you change in the system and in the eval?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Diagnose.</strong> Accuracy hides the problem: under 0-1 grading guessing maximises the score, so a system tuned on accuracy never abstains.<sup class="cite"><a href="#ref-1">1</a></sup> Report accuracy, error rate and abstention rate, which sum to 100% (SimpleQA's correct / incorrect / not attempted).<sup class="cite"><a href="#ref-2">2</a></sup></li>
+      <li><strong>Error analysis.</strong> Sort the wrong fields by type: missing content, misread context, closed-book fact, long-list errors, arithmetic, incentive. Each has a different fix.<sup class="cite"><a href="#ref-8">8</a></sup></li>
+      <li><strong>System fixes.</strong> Allow and instruct <code>null</code> for missing content. Require a cited passage per field and check the value against it (Mistral citations return <code>reference_ids</code>).<sup class="cite"><a href="#ref-9">9</a></sup> Ground closed-book facts with a tool. Move arithmetic to code. Verify list items or score atomic facts.<sup class="cite"><a href="#ref-5">5</a>, <a href="#ref-6">6</a></sup></li>
+      <li><strong>Confidence signal.</strong> Do not threshold stated confidence; it was overstated in 2024 measurements.<sup class="cite"><a href="#ref-2">2</a></sup> Use agreement across samples and check calibration per bucket on a labelled set.<sup class="cite"><a href="#ref-4">4</a></sup> N samples multiply tokens; a <a href="../reference/glossary.html#prefix-cache">prefix cache</a> (lesson 18) cuts the repeated prompt cost.</li>
+      <li><strong>Scoring.</strong> Agree a penalty from the cost of a wrong field against the value of an automated one, then score +1 correct, 0 abstain, −t/(1−t) wrong.<sup class="cite"><a href="#ref-1">1</a></sup> Put the same t in prompt and eval. Pick τ by sweeping held-out data and reading error rate against abstention rate; set a target risk and reject to meet it.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-3">3</a></sup></li>
+      <li><strong>Ship gates.</strong> Error rate at or below target, abstention rate within review capacity, abstentions routed to <a href="../reference/glossary.html#hitl">HITL</a> review. Monitor both rates in production (lesson 12): calibration drifts with out-of-distribution documents.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://arxiv.org/abs/2509.04664">“Why Language Models Hallucinate”</a>, Kalai, Nachum, Vempala and Zhang, arXiv 2509.04664, 4 Sep 2025</span>
+  <span class="why">Why guessing persists, and the scoring rule of section 03. Read 1.2, 4.1 and 4.2 (10 minutes); skip the proofs. OpenAI authors; theory, not a measured comparison of mitigations. Optional.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question, for example which failure type one suspect ARES field is. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Kalai, Nachum, Vempala and Zhang (OpenAI, Georgia Tech), <a href="https://arxiv.org/html/2509.04664">“Why Language Models Hallucinate”</a>, arXiv 2509.04664 v1, 4 Sep 2025. Introduction; 1.2; 3.3.1; 3.3.2; 3.4; 4.1 and Table 2 (paraphrased); 4.2; Discussion, “Search (and reasoning) are not panaceas”.</li>
+    <li id="ref-2">Wei, Karina, Chung, Jiao, Papay, Glaese, Schulman and Fedus (OpenAI), <a href="https://arxiv.org/abs/2411.04368">“Measuring short-form factuality in large language models”</a> (SimpleQA), arXiv 2411.04368 v1, 7 Nov 2024. Abstract; metrics and calibration text. Sampling method paraphrased.</li>
+    <li id="ref-3">Geifman and El-Yaniv, <a href="https://arxiv.org/abs/1705.08500">“Selective Classification for Deep Neural Networks”</a>, arXiv 1705.08500, 2017. Abstract only. Classical ML, used by analogy.</li>
+    <li id="ref-4">Manakul, Liusie and Gales, <a href="https://arxiv.org/abs/2303.08896">“SelfCheckGPT: Zero-Resource Black-Box Hallucination Detection for Generative Large Language Models”</a>, EMNLP 2023. Abstract only.</li>
+    <li id="ref-5">Dhuliawala et al., <a href="https://arxiv.org/abs/2309.11495">“Chain-of-Verification Reduces Hallucination in Large Language Models”</a>, arXiv 2309.11495, Sep 2023. Abstract only; steps paraphrased.</li>
+    <li id="ref-6">Min et al., <a href="https://arxiv.org/abs/2305.14251">“FActScore: Fine-grained Atomic Evaluation of Factual Precision in Long Form Text Generation”</a>, EMNLP 2023. Abstract only.</li>
+    <li id="ref-7">Es, James, Espinosa-Anke and Schockaert, <a href="https://arxiv.org/abs/2309.15217">“Ragas: Automated Evaluation of Retrieval Augmented Generation”</a>, arXiv 2309.15217, 2023, revised 2025. Abstract only. Self-reported.</li>
+    <li id="ref-8">Barnett et al., <a href="https://arxiv.org/html/2401.05856">“Seven Failure Points When Engineering a Retrieval Augmented Generation System”</a>, arXiv 2401.05856, 11 Jan 2024. Section 5.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/studio/conversations/citations">“Citations &amp; References”</a>, docs, undated, read 2026-11-12. Vendor documentation; response format paraphrased from the code example.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0010-benchmarks-critical-reading.html">← Previous: reading benchmarks critically</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0012-observability-monitoring.html">Next: observability and monitoring →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script>
+/* Illustrative calibrated histogram of section 05: lower bound, fields, correct. */
+var BUCKETS = [
+  { lo: 0.95, n: 500, correct: 490 },
+  { lo: 0.85, n: 200, correct: 180 },
+  { lo: 0.70, n: 150, correct: 117 },
+  { lo: 0.50, n: 100, correct: 60 },
+  { lo: 0.00, n: 50, correct: 15 }
+];
+function sweep(tau, v) {
+  var answered = 0, correct = 0;
+  BUCKETS.forEach(function (b) {
+    if (b.lo >= tau) { answered += b.n; correct += b.correct; }
+  });
+  var wrong = answered - correct, abstained = 1000 - answered, P = v.cost_wrong / v.value_correct;
+  return {
+    answered: answered, wrong: wrong, abstained: abstained,
+    score: correct - P * wrong,
+    net: v.value_correct * correct - v.cost_wrong * wrong - v.review_cost * abstained
+  };
+}
+function bestTau(v) {
+  if (!isFinite(v.cost_wrong / v.value_correct)) return NaN;
+  var best = null;
+  [0, 0.5, 0.7, 0.85, 0.95].forEach(function (t) {
+    var s = sweep(t, v).score;
+    if (best === null || s > best.score + 1e-9) best = { tau: t, score: s };
+  });
+  return best.tau;
+}
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0011-classify",
+  categories: [
+    { key: "A", label: "A. Missing content" },
+    { key: "B", label: "B. Misread context" },
+    { key: "C", label: "C. Closed-book fact" },
+    { key: "D", label: "D. Long-list errors" },
+    { key: "E", label: "E. Arithmetic" },
+    { key: "F", label: "F. Guessing incentive" }
+  ],
+  items: [
+    { text: "<code>revenue_eur</code> returned the prior-year column of the income statement. Both years were in the retrieved passage.",
+      answer: "B",
+      explain: "The answer was in context but not extracted correctly. Mitigation: a cited passage per field, and check the value against it." },
+    { text: "Across the eval set the abstention rate is 0% and the error rate 12%. The prompt says “always fill every field”.",
+      answer: "F",
+      explain: "Instruction and scoring reward guessing. Mitigation: allow <code>null</code>, and state the threshold and penalty in the prompt and the eval." },
+    { text: "<code>goodwill_impairment_eur</code> returned 12.4m. The report has no impairment note; the company reported none.",
+      answer: "A",
+      explain: "Missing content. Mitigation: abstain with <code>null</code> and the reason “not reported”. The happy case is “I don't know”." },
+    { text: "<code>net_debt_eur</code> = borrowings − cash, computed by the model. The subtraction is off by 10x.",
+      answer: "E",
+      explain: "Arithmetic is deterministic work. Mitigation: compute it in code from the extracted inputs." },
+    { text: "<code>statutory_auditor</code> returned with no retrieved passage. The model answered from memory and named the wrong firm.",
+      answer: "C",
+      explain: "A closed-book arbitrary fact; a consistency check would flag it. Mitigation: ground it with retrieval or a registry lookup tool, else abstain." },
+    { text: "<code>subsidiaries</code> lists 14 entities: 11 are in the report's list, 3 do not exist.",
+      answer: "D",
+      explain: "Errors sit per item inside a long answer. Mitigation: verify each item, or score atomic facts against the report's list." }
+  ]
+});
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "value_correct", label: "V: saving per correct automated field", value: 2, min: 0.1, step: 0.5, unit: "EUR · illustrative" },
+    { key: "cost_wrong", label: "C: cost of a wrong field reaching the client", value: 18, min: 0, step: 1, unit: "EUR · illustrative" },
+    { key: "review_cost", label: "R: cost of reviewing one abstained field", value: 2, min: 0, step: 0.5, unit: "EUR · illustrative" },
+    { key: "tau", label: "τ: answer if confidence ≥", value: 0.85, min: 0, max: 1, step: 0.05, unit: "0 to 1" }
+  ],
+  outputs: [
+    { label: "Penalty P = C ÷ V",
+      compute: function (v) { return v.cost_wrong / v.value_correct; },
+      format: Calc.fmt.number(2) },
+    { label: "Target t = C ÷ (V + C)",
+      compute: function (v) { return v.cost_wrong / (v.value_correct + v.cost_wrong); },
+      format: Calc.fmt.number(2) },
+    { label: "Fields answered (of 1,000)",
+      compute: function (v) { return sweep(v.tau, v).answered; },
+      format: Calc.fmt.number(0) },
+    { label: "Error rate",
+      compute: function (v) { return sweep(v.tau, v).wrong / 1000; },
+      format: Calc.fmt.percent(1) },
+    { label: "Abstention rate",
+      compute: function (v) { return sweep(v.tau, v).abstained / 1000; },
+      format: Calc.fmt.percent(1) },
+    { label: "Score: correct − P × wrong",
+      compute: function (v) { return sweep(v.tau, v).score; },
+      format: Calc.fmt.number(0),
+      state: function (x) { return x > 0 ? "good" : "bad"; } },
+    { label: "Net value: V × correct − C × wrong − R × abstained",
+      compute: function (v) { return sweep(v.tau, v).net; },
+      format: Calc.fmt.money("EUR", 0),
+      state: function (x) { return x > 0 ? "good" : "bad"; } },
+    { label: "Best τ by score (ties: lower τ)",
+      compute: function (v) { return bestTau(v); },
+      format: Calc.fmt.number(2) }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0011",
+  questions: [
+    { q: "Under accuracy-only (binary 0-1) grading, what move maximises the expected score when the model is unsure?",
+      options: [
+        "Guess: a wrong answer and a blank both score nothing",
+        "Abstain: a wrong answer costs more than a blank does",
+        "Retrieve: a grounded answer is sure to score one point",
+        "Sample: five matching answers are sure to win a point"
+      ],
+      answer: 0,
+      explain: "Under 0-1 grading a wrong answer and “I don't know” both score 0, so guessing never lowers the expected score. That is why accuracy-tuned systems never abstain." },
+    { q: "A correct answer earns 1 point, “I don't know” earns 0, and a wrong answer costs 2 points. Above what confidence should the system answer?",
+      options: [
+        "50%, since one wrong answer cancels one right",
+        "75%, since three right answers cover one wrong",
+        "90%, since regulated clients want nine in ten",
+        "67%, since two right answers cover one wrong"
+      ],
+      answer: 3,
+      explain: "P = t ÷ (1 − t), so t = P ÷ (1 + P) = 2 ÷ 3 ≈ 0.67. At that confidence two right answers (+2) cover one wrong (−2). Answer only above 67%." },
+    { q: "A field is not reported anywhere in the annual report. What should the extraction return?",
+      options: [
+        "Last year's value, as most figures rarely move",
+        "Null with a reason, routed to human review",
+        "The sector average, as it is the likeliest",
+        "A best guess, tagged with its stated confidence"
+      ],
+      answer: 1,
+      explain: "Missing content (type A). The happy case is “I don't know”: <code>null</code> plus a reason, routed to review." },
+    { q: "Why threshold agreement across sampled answers rather than the model's stated confidence?",
+      options: [
+        "Hosted APIs cannot return any stated confidence",
+        "Sampling several answers needs no extra tokens",
+        "Sampling removes the need for labelled evaluation",
+        "Stated scores run high; agreement tracks better"
+      ],
+      answer: 3,
+      explain: "SimpleQA found models consistently overstate their confidence, while accuracy rises with answer frequency. Sampling costs N times the tokens, and you still check calibration on labelled data." },
+    { q: "Lesson 3. Raising τ sends more fields to human review. Where does that review appear in the business case?",
+      options: [
+        "In ROI, which only counts monthly token spend",
+        "In baseline cost, which counts the manual task",
+        "In cost per task, alongside tokens and errors",
+        "In break-even, which counts only the build cost"
+      ],
+      answer: 2,
+      explain: "Cost per task is everything spent to complete one task with the agent: tokens, infrastructure, human review and error handling." },
+    { q: "Lesson 8. You use an LLM judge to flag unfaithful extractions. Before trusting it, what do you measure?",
+      options: [
+        "Its TPR and TNR against human labels",
+        "Its score on a public vendor benchmark",
+        "Its own stated confidence on each output",
+        "Its agreement with a second similar judge"
+      ],
+      answer: 0,
+      explain: "A judge is checked against human labels: the share of true passes it passes (TPR) and of true fails it fails (TNR)." }
+  ]
+});
+</script>
+</body>
+</html>

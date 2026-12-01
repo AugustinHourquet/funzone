@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Discovery and PoV scoping</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 02 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Use-case discovery and proof-of-value scoping</h1>
+<p class="subtitle">Agree on what success is, and on when to stop, before anything is built.</p>
+
+<div class="win"><strong>Today's win:</strong> you write, for one PoV, three to five success criteria (metric, threshold, measurement method) and one kill criterion (a state and a date), all fixed before the build starts.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A customer says: “Build it first. We will define success once we see what the model can do.” Name two things that go wrong.</span>
+  </summary>
+  <p>Hold your guess. Sections 03 and 04 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>The job</h2>
+<p>The Mistral role description asks for four things this lesson covers: leading executive-level workshops that find business challenges and opportunities, building business cases and quantifying <a href="../reference/glossary.html#roi">ROI</a> with account executives, owning the execution of pilot projects and proofs of value, and monitoring KPIs tied to business outcomes for executive sponsors.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>This course says <a href="../reference/glossary.html#pov">PoV</a>: a time-boxed trial on the customer's real data that tests whether a <a href="../reference/glossary.html#use-case">use case</a> reaches agreed business thresholds. By this course's convention, a PoC shows it can work and a PoV shows it is worth paying for. You will hear “pilot” as well; the posting uses it.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<h2><span class="num">02</span>Choose the use case</h2>
+<p>A use case is one task, one named role, one measurable output. In sponsored content from Mistral, published in MIT Technology Review, the company describes four tests for a first use case: strategic, urgent, impactful, feasible.<sup class="cite"><a href="#ref-2">2</a></sup> Strategic means “addressing a core business process or a transformative new capability”. Urgent means solving “a business-critical problem that people care about right now”.<sup class="cite"><a href="#ref-2">2</a></sup> As the article describes them, impactful means deployable to real users in production, and feasible means a prototype within weeks and production within about three months.<sup class="cite"><a href="#ref-2">2</a></sup> This is Mistral's stated method, not neutral evidence that it works.</p>
+<p>Then ask what the simplest system is. Anthropic: “we recommend finding the simplest solution possible, and only increasing complexity when needed.”<sup class="cite"><a href="#ref-3">3</a></sup> <a href="../reference/glossary.html#agent">Agents</a> “often trade latency and cost for better task performance”.<sup class="cite"><a href="#ref-3">3</a></sup> So the customer asking for an agent does not mean the PoV tests only an agent. Two baselines come first:</p>
+<ul>
+  <li><strong>Today's process, measured.</strong> Google's Rule #2: “First, design and implement metrics.” “Before formalizing what your machine learning system will do, track as much as possible in your current system.”<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><strong>A <a href="../reference/glossary.html#script">script</a>.</strong> Rule #1: “Don't be afraid to launch a product without machine learning.”<sup class="cite"><a href="#ref-4">4</a></sup> The rules were written for classical ML; the course applies them by analogy.</li>
+</ul>
+
+<h2><span class="num">03</span>Success criteria</h2>
+<p>A <a href="../reference/glossary.html#success-criterion">success criterion</a> is a metric, a threshold and a measurement method, agreed before the PoV starts. Anthropic's docs ask for criteria that are Specific, Measurable, Achievable and Relevant, and give this pair:<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<ul>
+  <li>Bad: “The model should classify sentiments well”.</li>
+  <li>Good: “an F1 score of at least 0.85” on a held-out set of “10,000 diverse Twitter posts”, “a 5% improvement over the current baseline”.</li>
+</ul>
+<p>The good version names a metric, a threshold, a dataset and a baseline. Five rules complete the picture.</p>
+<ul>
+  <li><strong>Several criteria.</strong> “Most use cases need multidimensional evaluation along several success criteria.”<sup class="cite"><a href="#ref-5">5</a></sup> One accuracy number is not enough.</li>
+  <li><strong>Experts must agree.</strong> “A good task is one where two domain experts would independently reach the same pass/fail verdict.”<sup class="cite"><a href="#ref-6">6</a></sup></li>
+  <li><strong>Pass or fail.</strong> “Binary evaluations force clearer thinking and more consistent labeling.”<sup class="cite"><a href="#ref-7">7</a></sup> Anthropic's docs also allow “well-defined qualitative scales”;<sup class="cite"><a href="#ref-5">5</a></sup> this course follows the binary advice.</li>
+  <li><strong>One quality owner.</strong> “appointing a single domain expert as a ‘benevolent dictator’ is the most effective approach” for most small and medium-sized companies.<sup class="cite"><a href="#ref-7">7</a></sup></li>
+  <li><strong>Several runs.</strong> An agent's output varies between runs. pass^k “measures the probability that <em>all k</em> trials succeed.”<sup class="cite"><a href="#ref-6">6</a></sup></li>
+</ul>
+<p>Criteria come from the customer's task, not from a library: “Generic evaluations waste time and create false confidence when you use them as quality measures.”<sup class="cite"><a href="#ref-7">7</a></sup> And they come early: <a href="../reference/glossary.html#eval">evals</a> “force product teams to specify what success means for the agent.”<sup class="cite"><a href="#ref-6">6</a></sup> That is the first answer to the prediction. With no criteria fixed, nobody can say whether the result is a pass.</p>
+
+<h2><span class="num">04</span>Time box and kill criterion</h2>
+<p>A <a href="../reference/glossary.html#kill-criterion">kill criterion</a> is a pre-agreed result that stops the PoV. This course writes it as a state and a date: “if X is true by date D, we stop.”</p>
+<p>Annie Duke's advice is to set kill criteria when the goal is set, so there is a reason to walk away that was defined in advance; her example is stopping a project that misses its benchmarks within a set period. Without that, a goal can cause escalation of commitment.<sup class="cite"><a href="#ref-9">9</a></sup> That is the second answer to the prediction: the trial drifts, two more weeks at a time.</p>
+<p>A kill criterion does not signal low confidence. Hamel Husain tells teams to “time-box your exploration, establish clear decision points”, and quotes Eugene Yan: “I try to reassure leadership with timeboxes.” “At the end of three months, if it works out, then we move it to production.”<sup class="cite"><a href="#ref-8">8</a></sup></p>
+
+<h2><span class="num">05</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Every number in this example (thresholds, sample sizes, weeks, minutes) is an illustrative threshold chosen for the lesson, not a benchmark. Only the structure is sourced.</p>
+</div>
+<p>A regulated asset manager. Use case: extract 25 standard financial line items per annual report for equity analysts, each value with its unit, fiscal period and source page.</p>
+<ul>
+  <li><strong>Baselines.</strong> Manual keying, timed in week 1. A script (regex and table parser, no model) on the same reports. If the script meets the thresholds, there is no case for a <a href="../reference/glossary.html#model">model</a>.</li>
+  <li><strong>Oversight.</strong> An analyst approves every value before it enters the database (<a href="../reference/glossary.html#hitl">human-in-the-loop</a>). Anthropic lists “meaningful human oversight” among the traits of promising agent applications.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+  <li><strong>Data.</strong> 60 reports chosen by the lead analyst to mirror the real mix, edge cases included.<sup class="cite"><a href="#ref-5">5</a></sup> 1,500 gold values keyed by two analysts; the lead analyst settles disagreements. 20 reports for development, 40 held out and opened once.</li>
+  <li><strong>Time box.</strong> 6 weeks. Week 5: frozen run. Week 6: decision meeting with the sponsor.</li>
+</ul>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Metric</th><th>Threshold (40 held-out reports, 3 runs each)</th><th>Measurement method</th></tr></thead>
+  <tbody>
+    <tr><td>Field accuracy</td><td>≥ 95% of 1,000 values correct (value, unit, period)</td><td>Code comparison with gold labels, pass/fail per field</td></tr>
+    <tr><td>Silent errors</td><td>≤ 1% of values wrong and not flagged for review</td><td>Same comparison, counting wrong values delivered without an <a href="../reference/glossary.html#abstention">abstention</a> flag</td></tr>
+    <tr><td>Traceability</td><td>100% of values carry a page reference; ≥ 98% point to a page containing the value</td><td>Code check of the cited page; lead analyst hand-checks 50</td></tr>
+    <tr><td>Consistency</td><td>≥ 90% of reports pass in all 3 runs (pass^3; a report passes with ≥ 24 of 25 fields)</td><td>3 trials per report, same configuration</td></tr>
+    <tr><td>Analyst time</td><td>Median review time ≤ 20 min per report, against the week-1 baseline (assume 60 min)</td><td>Timed sessions, 4 analysts, 10 reports each side</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Kill criterion, signed in week 0.</strong> Stop at the end of week 2 if the gold-labelled reports have not been delivered. Stop at the end of week 4 if development-set field accuracy is below 85% or silent errors are above 5%. Stop at any point if the script meets the first two criteria: recommend the script.</p>
+<p><strong>Decision rule for week 6.</strong> All five met: production planning. First three met, one or both of the last two missed: one two-week extension, once. Anything else: stop and write up what was learned.</p>
+<p>Why this shape: for a regulated firm an unflagged wrong number is the costly failure, and accuracy alone hides it. Analyst time is the business threshold that makes this a PoV and not a technical demo.</p>
+
+<h2><span class="num">06</span>Practice</h2>
+<p><strong>Warm-up.</strong> Is each statement usable as written in a charter? Thresholds are illustrative.</p>
+<div id="practice"></div>
+
+<p><strong>Your charter (5 minutes).</strong> Fill it for a use case you know. ARES is a good one. Copy it to your teacher for feedback.</p>
+<div id="charter"></div>
+
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. This is the section 05 example; its numbers are illustrative.</span></summary>
+  <ol>
+    <li><strong>Use case.</strong> Extract 25 standard line items per annual report for equity analysts, each with unit, fiscal period and source page.</li>
+    <li><strong>Baseline today.</strong> Analysts key the values by hand. Time per report measured in week 1, not assumed.</li>
+    <li><strong>Simplest alternative.</strong> A script: regex and table parser, no model call.</li>
+    <li><strong>Data.</strong> 60 real reports, labelled by two analysts with the lead analyst as quality owner, 40 held out until the final run.</li>
+    <li><strong>Success criteria.</strong> The five rows of the table in section 05.</li>
+    <li><strong>Time box.</strong> 6 weeks. Decision meeting in week 6 with the executive sponsor.</li>
+    <li><strong>Kill criterion.</strong> “If development-set field accuracy is below 85% by the end of week 4, we stop.”</li>
+    <li><strong>Next step.</strong> Production planning.</li>
+  </ol>
+  <p>Self-check. Could two analysts apply each criterion and reach the same verdict? Does every criterion have a number, a dataset and a method? Is at least one criterion a business measure (time, cost, risk)? Would you have written the kill criterion the same way if you already knew the results?</p>
+</details>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Before we start, we agree in writing on four or five numbers that would make this worth paying for, and on how each is measured on your own documents. We also agree on a date and a result at which we stop, so the trial cannot drift. In six weeks you get a decision you can defend to your board: go to production, or stop with a clear account of why.</p>
+</div>
+<p class="sidenote">Six weeks is the illustrative time box from section 05. Use the customer's.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your PoV criterion is “≥ 95% field accuracy on 1,000 held-out values”. The agent scores 95.4% on one run. The customer's CTO asks whether that is a pass. What do you check before you answer, and what would you change in the charter next time?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>One run is one sample.</strong> Output varies between runs. I run several trials per report and report a consistency metric such as pass^k, the probability that all k trials succeed.<sup class="cite"><a href="#ref-6">6</a></sup> If the three runs were 93.8, 95.4 and 94.9, the criterion is not met reliably.</li>
+      <li><strong>The margin is small.</strong> By this course's own binomial arithmetic, not a cited figure, the sampling error on 1,000 values is of the order of a point, and wider because values from one report share failure causes. I would say “at the threshold, not clearly above it”.</li>
+      <li><strong>The test set.</strong> Was it truly held out? Does it mirror the real mix, edge cases included?<sup class="cite"><a href="#ref-5">5</a></sup> Would two analysts reach the same verdict on each gold value?<sup class="cite"><a href="#ref-6">6</a></sup></li>
+      <li><strong>The errors.</strong> 46 wrong values spread evenly differ from 46 concentrated in scanned PDFs, and an unflagged wrong number matters more than a flagged one. Accuracy was never meant to stand alone.<sup class="cite"><a href="#ref-5">5</a></sup></li>
+      <li><strong>Next charter.</strong> It states the number of trials, the rule for a result inside the margin (for example one fixed extension), and a separate criterion for silent errors. All agreed before the run, not negotiated after it.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://platform.claude.com/docs/en/test-and-evaluate/define-success">“Define success criteria and build evaluations”</a>, Anthropic, Claude platform docs</span>
+  <span class="why">The shortest page that turns a vague goal into a metric, threshold, dataset and baseline. Read “Define your success criteria” and “Eval design principles”; skip the code. Caveats: vendor documentation, undated, and one example uses an LLM-scored Likert scale, which this course advises against. Optional, outside the 15 minutes. For the interview, also read Mistral's sponsored article (reference 2) as the vendor's own position.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your charter and ask for a critique. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://jobs.ashbyhq.com/mistral.ai/22fee4f2-f6c9-4516-a0cd-92d6aeb21a52">job posting “AI Deployment Strategist - USA”</a>, published 10 Jul 2026. Paraphrased; the text was read from a job-board feed.</li>
+    <li id="ref-2">Corentin Petit and Sarah Beldo, <a href="https://www.technologyreview.com/2026/02/02/1131822/the-crucial-first-step-for-designing-a-successful-enterprise-ai-system/">“The crucial first step for designing a successful enterprise AI system”</a>, MIT Technology Review, 2 Feb 2026. Sponsored content, provided by Mistral AI. The “impactful” and “feasible” definitions are paraphrased.</li>
+    <li id="ref-3">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “When (and when not) to use agents”; “Appendix 1: Agents in practice”.</li>
+    <li id="ref-4">Martin Zinkevich, Google, <a href="https://developers.google.com/machine-learning/guides/rules-of-ml/">“Rules of Machine Learning: Best Practices for ML Engineering”</a>, undated. “Before Machine Learning”, Rules #1 and #2.</li>
+    <li id="ref-5">Anthropic, <a href="https://platform.claude.com/docs/en/test-and-evaluate/define-success">“Define success criteria and build evaluations”</a>, Claude platform docs, undated. “Define your success criteria”; “Common success criteria”; “Eval design principles”.</li>
+    <li id="ref-6">Grace, Hadfield, Olivares and De Jonghe, Anthropic, <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, 9 Jan 2026.</li>
+    <li id="ref-7">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, 18 Sep 2026. Questions on binary evaluations, on how many people should annotate, and on ready-to-use metrics.</li>
+    <li id="ref-8">Hamel Husain, <a href="https://hamel.dev/blog/posts/field-guide/">“A Field Guide to Rapidly Improving AI Products”</a>, 24 Mar 2025. Section 6.</li>
+    <li id="ref-9">Annie Duke, <a href="https://knowledge.wharton.upenn.edu/article/its-not-you-its-your-goals-knowing-when-to-quit/">“It's Not You — It's Your Goals: Knowing When to Quit”</a>, Knowledge at Wharton, 30 May 2023. Paraphrased.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0001-agent-model-harness.html">← Previous: agent = model + harness</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0003-roi-value-realization.html">Next: ROI and value realization →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0002-usable",
+  categories: [
+    { key: "yes", label: "Usable as written" },
+    { key: "no", label: "Not usable" }
+  ],
+  items: [
+    { text: "Success criterion: &ldquo;Analysts should save a meaningful amount of time on every report.&rdquo;", answer: "no",
+      explain: "No threshold, no baseline, no method. Rewrite: &ldquo;Median analyst time per report &le; 20 min, against a baseline timed in week 1 on the same report set.&rdquo;" },
+    { text: "Kill criterion: &ldquo;We stop if development-set field accuracy is under 85% after week 4.&rdquo;", answer: "yes",
+      explain: "A measurable state and a date." },
+    { text: "Success criterion: &ldquo;No hallucinated numbers in any value delivered to the analysts.&rdquo;", answer: "no",
+      explain: "An absolute &ldquo;no&rdquo; cannot be measured; a rate on a fixed set can. Rewrite: &ldquo;&le; 1% of delivered values are wrong and unflagged; 100% carry a page reference checked by code.&rdquo;" },
+    { text: "Kill criterion: &ldquo;We stop if the results look disappointing to the executive sponsor.&rdquo;", answer: "no",
+      explain: "No state, no date, nothing to measure." },
+    { text: "Success criterion: &ldquo;Lead analyst marks each report pass/fail against written rules; &ge; 90% pass.&rdquo;", answer: "yes",
+      explain: "A metric, a threshold and a method, with binary verdicts and one named owner." },
+    { text: "Kill criterion: &ldquo;We stop if the gold-labelled reports are missing after week 2.&rdquo;", answer: "yes",
+      explain: "Data readiness is a legitimate stop condition. Without labels, no criterion can be measured." },
+    { text: "Kill criterion: &ldquo;We extend two weeks whenever we are within 5 points of target.&rdquo;", answer: "no",
+      explain: "An open-ended extension is the escalation of commitment the kill criterion exists to prevent." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("charter"), {
+  id: "lesson-0002-pov-charter",
+  title: "PoV charter",
+  fields: [
+    { key: "usecase", label: "1. Use case", hint: "One task, one named role, one measurable output.", rows: 2 },
+    { key: "baseline", label: "2. Baseline today", hint: "Who does it, time per task, error rate. Measured or assumed?", rows: 2 },
+    { key: "simplest", label: "3. Simplest alternative to beat", hint: "A script or a workflow.", rows: 1 },
+    { key: "data", label: "4. Data", hint: "How many real documents, labelled by which named quality owner, how many held out until the final run.", rows: 2 },
+    { key: "criteria", label: "5. Success criteria (3 to 5)", hint: "One per line: metric | threshold | measurement method.", rows: 5 },
+    { key: "timebox", label: "6. Time box", hint: "Number of weeks. Date of the decision meeting. Name of the sponsor.", rows: 1 },
+    { key: "kill", label: "7. Kill criterion", hint: "A state and a date: \"If … by …, we stop.\"", rows: 2 },
+    { key: "next", label: "8. If all criteria are met, the next step is", hint: "One line.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0002",
+  questions: [
+    { q: "Lesson 1. A nightly job parses XBRL filings with fixed rules and no model call. What is it, in course vocabulary?",
+      options: [
+        "A workflow: model calls along a coded path",
+        "An agent: the model decides each next step",
+        "A script: deterministic code with no model call",
+        "A multi-agent system: agents run by an orchestrator"
+      ],
+      answer: 2,
+      explain: "No model call means a script. It is the baseline every use case must beat." },
+    { q: "Lesson 1. What separates an agent from a workflow?",
+      options: [
+        "In an agent the model decides the next step and when to stop",
+        "In an agent there are many more tools and a longer system prompt",
+        "In an agent each step always runs in its own fresh context window",
+        "In an agent a human approves each next step before it is executed"
+      ],
+      answer: 0,
+      explain: "In a workflow the path is fixed in code. In an agent the model chooses the next step and when to stop." },
+    { q: "Which of these is a complete success criterion?",
+      options: [
+        "The agent extracts financial data accurately and the analysts are fully satisfied with it",
+        "Field accuracy is very high on a large representative sample of the customer's documents",
+        "The agent scores at least 4 out of 5 on average for extraction quality",
+        "At least 95% of 1,000 held-out field values match gold labels by code check"
+      ],
+      answer: 3,
+      explain: "It has a metric, a threshold, a dataset and a method. The 4-out-of-5 option has a number but no dataset, no method, and a scale where pass/fail is more consistent." },
+    { q: "What makes a PoV different from a PoC, in this course's convention?",
+      options: [
+        "It needs a substantially larger model and longer context windows",
+        "It tests agreed business thresholds on the customer's real data",
+        "It is delivered by the customer's developers, not the vendor's",
+        "It imposes no fixed deadline, so the system continues improving"
+      ],
+      answer: 1,
+      explain: "A PoV is time-boxed, uses real data and tests business thresholds agreed in advance." },
+    { q: "When is the kill criterion written?",
+      options: [
+        "Before the PoV starts, together with the success criteria",
+        "At the mid-point review, once early results are available",
+        "At the final meeting, if the thresholds were missed",
+        "Whenever the executive sponsor asks for a status update"
+      ],
+      answer: 0,
+      explain: "It is set when the goal is set. Written after results exist, it bends to them." },
+    { q: "The agent passes the accuracy threshold on one run of the test set. Why is that not enough?",
+      options: [
+        "Accuracy is a generic metric, so it is never a criterion",
+        "One run uses too few tokens for a reliable cost figure",
+        "Outputs vary between runs, so several trials per task are needed",
+        "A judge must rescore every output before any result is reported"
+      ],
+      answer: 2,
+      explain: "An agent is non-deterministic. pass^k measures the probability that all k trials succeed." }
+  ]
+});
+</script>
+</body>
+</html>

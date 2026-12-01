@@ -1,0 +1,13 @@
+NOTE 14. BORROWINGS AND CASH AND CASH EQUIVALENTS (EUR m)
+At the period end.
+
+  Bank loans                         390.0
+  Bonds issued                       250.0
+  Total borrowings                   640.0
+
+  Cash and cash equivalents          210.0
+
+Bank loans carry floating rates and mature between 2028 and 2030. The
+bonds were issued in 2024 at a fixed rate and mature in 2031. Cash and
+cash equivalents are bank deposits available on demand. The group has
+an undrawn credit facility of EUR 300.0m, which is not included above.

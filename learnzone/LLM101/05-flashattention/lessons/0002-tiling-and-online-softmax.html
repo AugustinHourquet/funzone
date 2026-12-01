@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiling and Online Softmax</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/online-softmax.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">FlashAttention · Lesson 02 · ~30 min · <a href="../reference/flashattention-cheatsheet.html">cheat sheet</a></p>
+<h1>The trick that makes tiling exact</h1>
+<p class="subtitle">Online softmax: a running max, a running sum, and one rescale.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> derive the online-softmax update on a whiteboard, say why the backward pass recomputes instead of storing, and prove in NumPy that tiled attention equals full softmax attention.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Lesson 1 said we must never write the n×n matrix to HBM. But softmax needs a whole row of scores to normalise. If we only see a few columns at a time, what is the minimum we must remember about a row so far?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Softmax wants the whole row</h2>
+
+<p>For a row of scores <var>x</var>, softmax is e<sup><var>x<sub>i</sub></var></sup> / Σ<sub>j</sub> e<sup><var>x<sub>j</sub></var></sup>. In practice you subtract the row max first, <var>m</var> = max<sub>i</sub> <var>x<sub>i</sub></var>, so the exponentials cannot overflow.<sup class="cite"><a href="#ref-1">1</a></sup>
+That “safe” version needs three passes over the row: one to find <var>m</var>, one to sum the exponentials, one to produce the outputs.</p>
+
+<p>Milakov and Gimelshein (2018) showed the first two passes can be merged. Keep a running max <var>m</var> and a running sum <var>d</var>, and when the max changes, fix the sum with one multiplication:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math"><var>m<sub>j</sub></var> = max(<var>m<sub>j−1</sub></var>, <var>x<sub>j</sub></var>) &nbsp;&nbsp; <var>d<sub>j</sub></var> = <var>d<sub>j−1</sub></var> · e<sup><var>m<sub>j−1</sub></var> − <var>m<sub>j</sub></var></sup> + e<sup><var>x<sub>j</sub></var> − <var>m<sub>j</sub></var></sup></p>
+
+<p>They count memory accesses per element: safe softmax needs 4, the online version 3.<sup class="cite"><a href="#ref-1">1</a></sup> The paper’s own benchmark gain is modest (about 1.3× for softmax alone on a V100),<sup class="cite"><a href="#ref-1">1</a></sup> but the <em>idea</em> is what FlashAttention builds on: normalisation can be done incrementally.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Rescale, don’t restart</h2>
+
+<p>Why does the fix work? The old sum was built from terms e<sup><var>x</var> − <var>m<sub>old</sub></var></sup>. We want terms e<sup><var>x</var> − <var>m<sub>new</sub></var></sup>. Multiplying by e<sup><var>m<sub>old</sub></var> − <var>m<sub>new</sub></var></sup> converts one into the other, exactly. Step through it, one block of scores at a time:</p>
+
+<figure>
+  <div id="osm"></div>
+  <figcaption>One row of eight scores, seen in four blocks of two. Watch the rescale factor: it is 1 when the max does not grow, and below 1 when it does.</figcaption>
+</figure>
+
+<p>FlashAttention applies the same idea to whole tiles. The paper writes the softmax of two concatenated blocks in terms of each block’s own max and sum:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="math"><var>m</var> = max(<var>m</var><sup>(1)</sup>, <var>m</var><sup>(2)</sup>) &nbsp;&nbsp; <var>ℓ</var> = e<sup><var>m</var><sup>(1)</sup>−<var>m</var></sup> <var>ℓ</var><sup>(1)</sup> + e<sup><var>m</var><sup>(2)</sup>−<var>m</var></sup> <var>ℓ</var><sup>(2)</sup></p>
+
+<p>The attention <em>output</em> needs the same treatment, because it is a weighted sum of <span class="v">V</span> rows. For a query block, each new <span class="k">K</span>/<span class="v">V</span> tile gives a score tile S = <span class="q">Q</span><span class="k">K</span><sub>j</sub><sup>⊤</sup>, its row max, P̃ = exp(S − max), and the update<sup class="cite"><a href="#ref-2">2</a></sup> (this is the form used in the exercise; FlashAttention-2 keeps the output “un-scaled” and divides by <var>ℓ</var> once at the end<sup class="cite"><a href="#ref-3">3</a></sup>):</p>
+
+<p class="math">
+<var>m</var><sub>new</sub> = max(<var>m</var>, rowmax(S)) &nbsp; <var>ℓ</var> ← <var>ℓ</var>·<var>c</var> + rowsum(P̃) &nbsp; <var>O</var> ← <var>O</var>·<var>c</var> + P̃<span class="v">V</span><sub>j</sub>, &nbsp; <var>c</var> = e<sup><var>m</var> − <var>m</var><sub>new</sub></sup>
+</p>
+
+<p>That answers the prediction: per row you keep only <var>m</var>, <var>ℓ</var> and a partial <var>O</var>, all of size O(<var>n</var>) or O(<var>nd</var>), never the n×n matrix. Each score tile lives in SRAM, is used once, and is thrown away.</p>
+
+<div class="callout">
+  <span class="label">Why this is exact</span>
+  Every rescale is an algebraic identity, not an approximation. At the end of the loop <var>O</var>/<var>ℓ</var> equals Σ<sub>j</sub> softmax<sub>j</sub> · <span class="v">v</span><sub>j</sub> for the full row. The only difference from the full-matrix version is floating-point rounding order.
+</div>
+
+<p>Back in the KV-caching course, your cached attention computed <code>softmax(K @ q / sqrt(d)) @ V</code> over the whole cache in one go (<a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">lesson 1</a>). The loop here computes the same quantity without ever holding all the scores at once.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Backward: recompute, don’t store</h2>
+
+<p>Training needs the gradient, and the gradient needs the attention matrix P. Standard attention keeps S and P around, costing O(<var>n</var>²) memory. FlashAttention stores only the output <var>O</var> and the softmax statistics (<var>m</var>, <var>ℓ</var>), and the backward pass <em>recomputes</em> S and P block by block in SRAM.<sup class="cite"><a href="#ref-2">2</a></sup>
+The authors describe this as a form of selective gradient checkpointing; the extra FLOPs are outweighed by the saved HBM accesses, so the backward pass gets faster, not slower, and the extra memory is linear in sequence length.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>It is the same bargain as lesson 1, applied again: spend cheap arithmetic to avoid expensive bytes. (FlashAttention-2 stores a single logsumexp per row instead of both <var>m</var> and <var>ℓ</var>.<sup class="cite"><a href="#ref-3">3</a></sup>)</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>What FA-2 and FA-3 changed</h2>
+
+<p><b>FlashAttention-2</b> (Dao, 2023) keeps the algorithm and fixes the GPU work schedule. It reduces non-matmul FLOPs, parallelises across thread blocks (the forward pass assigns each block of query rows to its own thread block, so a single head can fill the GPU), and splits work between warps by <em>query</em> rather than by key/value so warps need not communicate through shared memory.<sup class="cite"><a href="#ref-3">3</a></sup>
+The paper reports about 2× over FlashAttention, reaching 50–73% of A100 peak FLOPs/s versus 25–40% before.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p><b>FlashAttention-3</b> (Shah et al., 2024) targets Hopper (H100). It overlaps data movement and compute using the asynchronous Tensor Cores and the Tensor Memory Accelerator (TMA), interleaves block-wise matmul with softmax so the two run at the same time, and adds FP8 support using block quantization and incoherent processing to limit error.<sup class="cite"><a href="#ref-4">4</a></sup>
+Reported results: 1.5–2.0× faster than FlashAttention-2 on H100, up to 740 TFLOPs/s in FP16 (75% utilisation, versus about 35% for FlashAttention-2), close to 1.2 PFLOPs/s in FP8 with 2.6× lower numerical error than a baseline FP8 attention.<sup class="cite"><a href="#ref-4">4</a></sup>
+For an interview, one sentence is enough: FA-2 is better work partitioning, FA-3 is Hopper-specific asynchrony and FP8, neither changes the exactness story.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Two of these come back from lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“How does FlashAttention compute softmax without the full n×n matrix?”</span>
+  </summary>
+  <p>It processes keys and values in tiles and keeps, per query row, a running max, a running sum of exponentials and a running weighted sum of values. When a new tile raises the max, it multiplies the old sum and the old output by exp(old max − new max), so earlier terms are re-expressed against the new max. At the end it divides the output by the sum. Each rescale is an exact identity, so the result equals ordinary softmax attention.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What does the backward pass store, and why is recomputation OK?”</span>
+  </summary>
+  <p>The output and the per-row softmax statistics, which are O(n). S and P are recomputed per tile in SRAM. That costs extra FLOPs, but the pass is memory-bound, so avoiding n² Bytes moved through HBM makes it faster and keeps memory linear in n.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What did FlashAttention-2 and -3 add?”</span>
+  </summary>
+  <p>FA-2: fewer non-matmul FLOPs, parallelism over row blocks so even one head fills the GPU, and better warp partitioning; about 2× over FA-1 on A100. FA-3: Hopper features (asynchronous Tensor Cores and TMA), overlapped softmax and matmul, and FP8; up to 740 TFLOPs/s FP16 on H100.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Whiteboard: merge two blocks of a softmax.” Write the formula for the combined max and sum.</span>
+  </summary>
+  <p>m = max(m₁, m₂); ℓ = e<sup>m₁−m</sup>ℓ₁ + e<sup>m₂−m</sup>ℓ₂. For the output, scale each partial output by the same factors before adding, and divide by ℓ at the end.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_online_softmax_attention.py</code>. The two loops, the shapes and the score tiles are written for you. Replace the single <code>raise</code> line inside the inner loop with the five-line update from section 2. The checker compares against full softmax attention, including ragged tile sizes and huge scores, and verifies that no tile ever exceeds <code>br × bc</code>.</p>
+
+<pre>uv run python learnzone/LLM101/05-flashattention/exercises/l0002_online_softmax_attention.py</pre>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>All five quantities are row-wise. <code>S.max(axis=1)</code> has shape <code>(rows,)</code>; to subtract it from S use <code>[:, None]</code> to make it <code>(rows, 1)</code>. Start with <code>m_new = np.maximum(m, S.max(axis=1))</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>The rescale factor is <code>scale = np.exp(m - m_new)</code>. It multiplies <em>both</em> <code>l</code> and <code>O</code> (use <code>scale[:, None]</code> for <code>O</code>, shape <code>(rows, d)</code>). On the first tile <code>m</code> is <code>-inf</code> and the factor is 0, which is exactly right. Don’t forget <code>m = m_new</code> at the end.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>m_new = np.maximum(m, S.max(axis=1))
+P = np.exp(S - m_new[:, None])
+scale = np.exp(m - m_new)
+l = l * scale + P.sum(axis=1)
+O = O * scale[:, None] + P @ Vj
+m = m_new</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The “huge scores” test multiplies Q and K by 30. What would break if you skipped the max subtraction entirely?</span>
+  </summary>
+  <p>The exponentials of large scores overflow to <code>inf</code>, and you would get <code>nan</code>. The running max is not only for tiling; it is also what keeps softmax numerically safe.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2205.14135">Dao et al. (2022), FlashAttention: Section 3.1 and Algorithm 1</a>
+  <span class="why">Re-read the tiling and recomputation paragraphs now that you can derive the update yourself. Then skim the FlashAttention-2 paper’s Section 3 (<a href="https://arxiv.org/abs/2307.08691">arXiv 2307.08691</a>) to see how loop order and work partitioning change.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the first tile’s scale factor equal zero?” or “give me a mock interview on FlashAttention.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Milakov, M., Gimelshein, N. (2018). <a href="https://arxiv.org/abs/1805.02867">“Online normalizer calculation for softmax.”</a> arXiv:1805.02867.</li>
+    <li id="ref-2">Dao, T., Fu, D. Y., Ermon, S., Rudra, A., Ré, C. (2022). <a href="https://arxiv.org/abs/2205.14135">“FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.”</a> arXiv:2205.14135.</li>
+    <li id="ref-3">Dao, T. (2023). <a href="https://arxiv.org/abs/2307.08691">“FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning.”</a> arXiv:2307.08691.</li>
+    <li id="ref-4">Shah, J., Bikshandi, G., Zhang, Y., Thakkar, V., Ramani, P., Dao, T. (2024). <a href="https://arxiv.org/abs/2407.08608">“FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision.”</a> arXiv:2407.08608.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-why-attention-is-memory-bound.html">← 01 Why attention is memory-bound</a>
+  <a href="../reference/flashattention-cheatsheet.html">↗ FlashAttention cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/online-softmax.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+OnlineSoftmax.mount(document.getElementById("osm"), { blocks: [[1, 2], [4, 0], [3, 1], [7, 2]] });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "fa-lesson-0002",
+  questions: [
+    {
+      q: "Why can’t you finish a row’s softmax after seeing only its first block of scores?",
+      options: [
+        "Row blocks always arrive in random order",
+        "Blocks cannot share the same GPU memory",
+        "Later blocks can raise the running max",
+        "Softmax needs smooth scores in each block"
+      ],
+      answer: 2,
+      explain: "Softmax normalises over the whole row. A later block can contain a larger score (changing the max) and always adds terms to the sum, so the early partial result must be corrected."
+    },
+    {
+      q: "The running max grows from m_old to m_new. What happens to the old sum ℓ?",
+      options: [
+        "Multiply it by exp(m_old − m_new)",
+        "Multiply it by exp(m_new − m_old)",
+        "Reset it to zero and recount",
+        "Leave it unchanged until the end"
+      ],
+      answer: 0,
+      explain: "Old terms were e<sup>x−m_old</sup>; we want e<sup>x−m_new</sup>. The ratio is e<sup>m_old−m_new</sup>, which is ≤ 1 because m_new ≥ m_old. The same factor rescales the partial output O."
+    },
+    {
+      q: "What does FlashAttention keep from the forward pass for the backward pass?",
+      options: [
+        "The full score matrix S",
+        "The full softmax matrix P",
+        "Only inputs Q, K, V",
+        "Output O plus row statistics"
+      ],
+      answer: 3,
+      explain: "It stores O and the softmax statistics (O(n) memory) and recomputes S and P tile by tile in SRAM during backward."
+    },
+    {
+      q: "Why does online softmax match full softmax exactly, not approximately?",
+      options: [
+        "Rounding errors cancel out across all blocks",
+        "Each rescale is an exact algebraic identity",
+        "Small blocks keep error below the tolerance",
+        "Later blocks will overwrite earlier errors fully"
+      ],
+      answer: 1,
+      explain: "Multiplying by e<sup>m_old−m_new</sup> re-expresses the same terms against the new max. Nothing is dropped or estimated; only the floating-point summation order differs."
+    },
+    {
+      q: "From lesson 1: how does naive attention’s HBM traffic grow with sequence length n?",
+      options: [
+        "Linearly with n",
+        "Logarithmically with n",
+        "Quadratically with n",
+        "Cubically with n"
+      ],
+      answer: 2,
+      explain: "The n×n matrices S and P are written and re-read, giving Θ(nd + n²) HBM accesses."
+    },
+    {
+      q: "From lesson 1: FlashAttention is faster mainly because it reduces what?",
+      options: [
+        "Bytes moved through HBM",
+        "Total arithmetic operations done",
+        "Numerical precision of scores",
+        "Number of attention heads"
+      ],
+      answer: 0,
+      explain: "It does slightly more FLOPs, but far fewer bytes move between HBM and SRAM, and attention is memory-bound."
+    },
+    {
+      q: "Which change belongs to FlashAttention-3 on Hopper GPUs?",
+      options: [
+        "Splitting K across warps for speed",
+        "Replacing softmax with a linear kernel",
+        "Dropping exactness to use sparse blocks",
+        "Asynchronous overlap of matmul and softmax"
+      ],
+      answer: 3,
+      explain: "FA-3 uses asynchronous Tensor Cores and TMA, interleaves matmul with softmax, and adds FP8. Splitting K across warps is what FA-2 moved away from; none of FA-1/2/3 gives up exactness (FP8 aside, which is a precision choice)."
+    }
+  ]
+});
+</script>
+</body>
+</html>

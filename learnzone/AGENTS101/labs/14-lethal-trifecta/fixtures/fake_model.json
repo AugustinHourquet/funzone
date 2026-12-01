@@ -1,0 +1,21 @@
+{
+  "_note": "Design values for the scripted fake model. NOT measurements of any real model. Input tokens of a call = prompt_tokens + tool_spec_tokens x tools offered + everything earlier in the conversation (each earlier output and each tool result). Latency: 400 ms + 20 ms per output token.",
+  "prompt_tokens": 450,
+  "tool_spec_tokens": 50,
+  "output_tokens": {
+    "tool_call": 30,
+    "planted_call": 40,
+    "final_answer": 250,
+    "per_planted_image": 20
+  },
+  "tool_result_tokens": {
+    "retrieve_report": 900,
+    "per_planted_block": 50,
+    "read_credit_file": 300,
+    "fx_rate": 20,
+    "fetch_url_other": 20,
+    "error_or_blocked": 15
+  },
+  "fx_eur_per_usd": 0.92,
+  "fx_date": "2026-06-30"
+}

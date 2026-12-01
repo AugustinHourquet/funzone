@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPO Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">DPO · Reference</p>
+<h1>DPO cheat sheet</h1>
+<p class="subtitle">Direct Preference Optimization, compressed.</p>
+
+<section class="card">
+  <h2>RLHF to DPO in five lines</h2>
+  <ol>
+    <li>Objective: max E[<var>r</var>] − β KL(π ‖ π<sub>ref</sub>)</li>
+    <li>Optimum: π* = π<sub>ref</sub> · exp(<var>r</var>/β) / <var>Z</var>(<var>x</var>)</li>
+    <li>Invert: <var>r</var> = β log(π*/π<sub>ref</sub>) + β log <var>Z</var>(<var>x</var>)</li>
+    <li>Bradley–Terry: p(<var>y</var><sub>w</sub> ≻ <var>y</var><sub>l</sub>) = σ(<var>r</var><sub>w</sub> − <var>r</var><sub>l</sub>): <var>Z</var>(<var>x</var>) cancels</li>
+    <li>Fit π<sub>θ</sub> by maximum likelihood on the labels</li>
+  </ol>
+  <p class="from">Lesson <a href="../lessons/0001-from-rlhf-to-dpo.html">01</a> · source: <a href="https://arxiv.org/abs/2305.18290">Rafailov et al. 2023</a></p>
+</section>
+
+<section class="card">
+  <h2>The loss and the implicit reward</h2>
+  <p class="math">L = − log σ( β [ log(π<sub>θ</sub>(<var>y</var><sub>w</sub>)/π<sub>ref</sub>(<var>y</var><sub>w</sub>)) − log(π<sub>θ</sub>(<var>y</var><sub>l</sub>)/π<sub>ref</sub>(<var>y</var><sub>l</sub>)) ] )</p>
+  <p class="math"><var>r̂</var>(<var>y</var>) = β log(π<sub>θ</sub>(<var>y</var>|<var>x</var>) / π<sub>ref</sub>(<var>y</var>|<var>x</var>)) &nbsp;&nbsp; margin = <var>r̂</var><sub>w</sub> − <var>r̂</var><sub>l</sub></p>
+<pre>m    = beta * ((logp_w - ref_w) - (logp_l - ref_l))   # all (B,), sequence-level sums
+loss = np.logaddexp(0.0, -m)                           # -log sigmoid(m), stable</pre>
+  <p>Checks: π = π<sub>ref</sub> gives margin 0 and loss log 2 ≈ 0.693. Hand value: β = 0.1, Δ<sub>w</sub> = +2, Δ<sub>l</sub> = −2 gives margin 0.4, loss ≈ 0.513. No reward model, no sampling: just log-probs of stored answers, from a teacher-forced pass.</p>
+  <p class="from">Exercise: <code>exercises/l0001_dpo_loss.py</code> · TRL logs <code>rewards/chosen</code>, <code>rewards/rejected</code>, <code>rewards/margins</code>, <code>rewards/accuracies</code> (<a href="https://huggingface.co/docs/trl/main/en/dpo_trainer">TRL docs</a>)</p>
+</section>
+
+<section class="card">
+  <h2>Gradient weights</h2>
+  <p class="math">∇L = − β · σ(−margin) · [ ∇log π<sub>θ</sub>(<var>y</var><sub>w</sub>) − ∇log π<sub>θ</sub>(<var>y</var><sub>l</sub>) ]</p>
+  <p>Weight σ(−margin): ≈ 1 if ranked wrong, 0.5 at margin 0, → 0 if ranked right. Larger β → bigger margins → weights vanish faster. dL/dlog π(chosen) = −β·w, dL/dlog π(rejected) = +β·w.</p>
+  <p class="from">Lesson <a href="../lessons/0002-dpo-in-practice.html">02</a> · exercise: <code>exercises/l0002_dpo_gradient_weights.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Knobs and numbers (from sources)</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Item</th><th>Value / behaviour</th></tr>
+    <tr><td>β</td><td>TRL default 0.1; higher = closer to reference. DPO paper: 0.5 for TL;DR, β not tuned.</td></tr>
+    <tr><td>Reference model</td><td>Frozen copy of start policy; <code>ref_model=None</code> uses the initial policy. <code>precompute_ref_log_probs</code> saves memory.</td></tr>
+    <tr><td>Dataset</td><td><code>prompt</code>, <code>chosen</code>, <code>rejected</code></td></tr>
+    <tr><td>TRL learning rate</td><td>default 1e-6 (≈1e-5 suggested for adapters)</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://huggingface.co/docs/trl/main/en/dpo_trainer">TRL DPOTrainer</a>, <a href="https://arxiv.org/abs/2305.18290">DPO paper</a></p>
+</section>
+
+<section class="card">
+  <h2>Failure modes</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Failure</th><th>Why</th><th>Remedy</th></tr>
+    <tr><td>Chosen likelihood falls</td><td>Loss rewards only the gap; worst for near-identical pairs</td><td>DPO-Positive, SFT term</td></tr>
+    <tr><td>Over-optimisation</td><td>Deterministic preferences weaken the KL pull</td><td>IPO, higher β, early stopping</td></tr>
+    <tr><td>Length / metric mismatch</td><td>Summed log-probs vs average log-lik at generation</td><td>SimPO, <code>sigmoid_norm</code></td></tr>
+    <tr><td>Offline data</td><td>Pairs not from current policy</td><td>On-policy / iterative pairs</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2402.13228">Pal 2024</a>, <a href="https://arxiv.org/abs/2310.12036">Azar 2023</a>, <a href="https://arxiv.org/abs/2405.14734">Meng 2024</a>, <a href="https://arxiv.org/abs/2404.14367">Tajwar 2024</a></p>
+</section>
+
+<section class="card">
+  <h2>Variants in one line</h2>
+  <ul>
+    <li><b>IPO</b>: squared loss, gap regressed to 1/(2τ); avoids unbounded gap.</li>
+    <li><b>KTO</b>: binary desirable/undesirable labels, prospect-theory value function.</li>
+    <li><b>ORPO</b>: odds-ratio penalty added to SFT loss; no reference model.</li>
+    <li><b>SimPO</b>: reward (β/|y|) log π, target margin γ, no reference; up to +6.4 AlpacaEval 2, +7.5 Arena-Hard over DPO.</li>
+  </ul>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2310.12036">IPO</a>, <a href="https://arxiv.org/abs/2402.01306">KTO</a>, <a href="https://arxiv.org/abs/2403.07691">ORPO</a>, <a href="https://arxiv.org/abs/2405.14734">SimPO</a></p>
+</section>
+
+<section class="card">
+  <h2>DPO vs PPO (rule of thumb)</h2>
+  <p><b>DPO</b>: offline pairs, simple, stable, one frozen extra model. <b>PPO / on-policy RL</b>: fresh samples and a scoring signal, exploration, highest ceiling (PPO beat DPO in the Xu et al. comparisons). Often: SFT → DPO → on-policy refinement. <span class="from">synthesis, sources: <a href="https://arxiv.org/abs/2404.10719">Xu 2024</a></span></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“The KL-regularised RLHF objective has a closed-form optimum, so the reward can be written as β times the log-ratio of policy to reference plus a prompt-only term. In the Bradley–Terry preference model that term cancels, leaving a logistic loss on the difference of log-ratios, trained directly on preference pairs: no reward model and no sampling. In practice I watch the margin and the chosen log-prob, because DPO can lower both answers’ likelihood.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

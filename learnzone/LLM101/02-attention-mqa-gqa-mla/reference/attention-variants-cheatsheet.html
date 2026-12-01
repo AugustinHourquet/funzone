@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention Variants Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Attention variants · Reference</p>
+<h1>MHA / MQA / GQA / MLA cheat sheet</h1>
+<p class="subtitle">Cache per token, one line each, plus what to say in the interview.</p>
+
+<section class="card">
+  <h2>The dial: <code>num_kv_heads</code> = <var>G</var></h2>
+  <p><var>H</var> query heads share <var>G</var> K/V heads; <code>n_rep = H // G</code> query heads per K/V head, consecutive heads share (<code>np.repeat</code>, not <code>np.tile</code>).</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th><var>G</var></th><th>Cache per token</th><th>Notes</th></tr>
+    <tr><td>MHA</td><td><var>H</var></td><td>2 <var>H</var> d<sub>h</sub> <var>l</var></td><td>baseline</td></tr>
+    <tr><td>GQA</td><td>1 &lt; <var>G</var> &lt; <var>H</var></td><td>2 <var>G</var> d<sub>h</sub> <var>l</var></td><td>ratio <var>G</var>/<var>H</var>; near-MHA quality</td></tr>
+    <tr><td>MQA</td><td>1</td><td>2 d<sub>h</sub> <var>l</var></td><td>smallest; some quality loss</td></tr>
+    <tr><td>MLA</td><td>n/a (latent)</td><td>(d<sub>c</sub> + d<sub>h</sub><sup>R</sup>) <var>l</var></td><td>distinct K/V per head, stored compressed</td></tr>
+  </table>
+  </div>
+  <p>Only the <span class="k">K</span>/<span class="v">V</span> heads are cached. Query heads never are, so they don’t enter the ratio. <span class="k">W<sub>k</sub></span> and <span class="v">W<sub>v</sub></span> shrink; <span class="q">W<sub>q</sub></span> doesn’t.</p>
+  <p class="from">Lesson <a href="../lessons/0001-mha-mqa-gqa.html">01</a> · <a href="https://arxiv.org/abs/1911.02150">Shazeer 2019</a>, <a href="https://arxiv.org/abs/2305.13245">Ainslie et al. 2023</a></p>
+</section>
+
+<section class="card">
+  <h2>GQA in six lines</h2>
+<pre>Q = split_heads(X @ W_q, H)        # (H, T, Dh)
+K = split_heads(X @ W_k, G)        # (G, T, Dh)
+V = split_heads(X @ W_v, G)
+K = np.repeat(K, H // G, axis=0)   # (H, T, Dh): [a, b] -> [a, a, b, b]
+V = np.repeat(V, H // G, axis=0)
+out = causal_attention(Q, K, V)    # G = H is MHA, G = 1 is MQA</pre>
+  <p>The cache stores the <var>G</var> originals; the repeat is temporary.</p>
+  <p class="from">Exercise: <code>exercises/l0001_gqa_forward.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Numbers worth remembering</h2>
+  <ul>
+    <li><b>Mistral 7B:</b> 32 layers, 32 query heads, 8 K/V heads, head dim 128. FP16: 2 × 32 × 8 × 128 × 2 B = <b>128 KiB per token</b>, 4× smaller than MHA. (<a href="https://arxiv.org/abs/2310.06825">paper</a>)</li>
+    <li><b>MQA, Shazeer 2019</b> (translation, TPUv2): decoder 46 → 3.8 µs per output token; ln(PPL) 1.424 → 1.439.</li>
+    <li><b>GQA, T5-XXL:</b> avg score MHA 47.2, MQA 46.6, GQA-8 47.1; time 1.51 s, 0.24 s, 0.28 s.</li>
+    <li><b>GQA recipe:</b> mean-pool K/V heads in each group, uptrain ~5% of original steps.</li>
+    <li><b>DeepSeek-V2 (MLA):</b> 60 layers, <var>n</var><sub>h</sub> = d<sub>h</sub> = 128, d<sub>c</sub> = 512 (4 d<sub>h</sub>), d<sub>h</sub><sup>R</sup> = 64. Cache = 576 per layer = <b>GQA with 2.25 groups</b>. Paper abstract: 93.3% smaller KV cache than DeepSeek 67B.</li>
+  </ul>
+  <p class="from">Per layer, per token at DeepSeek-V2 shapes (hypothetical for MHA/GQA/MQA): MHA 32,768 · GQA-8 2,048 · MQA 256 · MLA 576 numbers.</p>
+</section>
+
+<section class="card">
+  <h2>MLA mechanics</h2>
+  <p class="math">c<sup>KV</sup> = W<sup>DKV</sup> h &nbsp; <span class="k">k</span><sup>C</sup> = W<sup>UK</sup> c<sup>KV</sup> &nbsp; <span class="v">v</span><sup>C</sup> = W<sup>UV</sup> c<sup>KV</sup></p>
+  <ol>
+    <li><b>Cache</b> the latent <var>c</var><sup>KV</sup> (size d<sub>c</sub>) plus one shared RoPE key <var>k</var><sup>R</sup> (size d<sub>h</sub><sup>R</sup>).</li>
+    <li><b>Absorb</b> (offline): <code>W_QK = W_Q W_UK<sup>⊤</sup></code>, <code>W_VO = W_UV W_O</code>. Scores and outputs come from the latent; K and V are never materialised.</li>
+    <li><b>Decouple RoPE:</b> RoPE on <var>k</var><sup>C</sup> would put a position-dependent matrix between <var>W</var><sup>Q</sup> and <var>W</var><sup>UK</sup>, blocking absorption. So position rides on a thin separate query/key pair; score = content part + position part.</li>
+    <li>Query compression (d<sub>c</sub>′ = 1536) only saves training activation memory.</li>
+  </ol>
+  <p><b>Quality (DeepSeek’s ablations):</b> 7B dense, MMLU: MHA 45.2, GQA-8 41.2, MQA 37.9. MoE: MLA beat MHA on most benchmarks with 14% (small) / 4% (large) of the cache.</p>
+  <p class="from">Lesson <a href="../lessons/0002-mla-latent-attention.html">02</a> · <a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2</a> · Exercise: <code>exercises/l0002_mla_absorption.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“MQA and GQA shrink the KV cache by letting query heads share K/V heads: <code>num_kv_heads</code> is a dial from MHA (one per head) to MQA (one total). GQA with a moderate number of groups keeps near-MHA quality at near-MQA speed.”</em></p>
+  <p><em>“MLA keeps distinct per-head keys and values but caches only a compressed latent plus a small RoPE key. Weight absorption means K and V are never rebuilt, and decoupled RoPE is what makes absorption possible.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

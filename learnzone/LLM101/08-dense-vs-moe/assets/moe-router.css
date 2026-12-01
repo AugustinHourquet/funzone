@@ -1,0 +1,16 @@
+/* moe-router.css: styles for MoeRouter.mount (top-k router) and MoeRouter.mountBalance (Switch loss). */
+.moe { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); }
+.moe-bar-row { display: grid; grid-template-columns: 2.2rem 1fr 7rem 3rem; gap: 0.6rem; align-items: center; margin: 0.25rem 0; font-family: var(--mono); font-size: 0.74rem; }
+.moe-bar-row.off { opacity: 0.45; }
+.moe-bar-row input[type=range] { width: 100%; accent-color: var(--accent); }
+.moe-track { height: 0.7rem; background: var(--rule); border-radius: 2px; position: relative; overflow: hidden; }
+.moe-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); opacity: 0.55; }
+.moe-fill.gate { background: var(--accent); opacity: 1; }
+.moe-head { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; font-family: var(--mono); font-size: 0.74rem; margin-bottom: 0.6rem; color: var(--muted); }
+.moe-head select, .moe-head button { font: inherit; padding: 0.15rem 0.4rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--bg); color: var(--ink); cursor: pointer; }
+.moe-out { margin-top: 0.8rem; font-size: 0.88rem; line-height: 1.5; }
+.moe-out b { font-weight: 600; }
+.moe-cols { display: grid; grid-template-columns: 2.2rem 1fr 1fr 3.4rem; gap: 0.6rem; font-family: var(--mono); font-size: 0.68rem; color: var(--muted); margin-bottom: 0.2rem; }
+.moe-bal-row { display: grid; grid-template-columns: 2.2rem 1fr 1fr 3.4rem; gap: 0.6rem; align-items: center; margin: 0.25rem 0; font-family: var(--mono); font-size: 0.74rem; }
+.moe-bal-row input[type=range] { width: 100%; accent-color: var(--accent); }
+.moe-loss { font-family: var(--mono); font-size: 1.3rem; color: var(--accent); }

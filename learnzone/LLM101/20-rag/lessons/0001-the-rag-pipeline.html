@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The RAG Pipeline</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/rag-viz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">RAG · Lesson 01 · ~30 min · <a href="../reference/rag-cheatsheet.html">cheat sheet</a></p>
+<h1>The RAG pipeline, end to end</h1>
+<p class="subtitle">Chunk, embed, index, retrieve, assemble: five steps, and the trade-off inside each.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> draw the whole RAG pipeline from memory, justify the chunk-size and overlap choices, and implement chunking plus top-k cosine retrieval in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">You split a 10,000-word manual into chunks and a user asks one question. The whole answer sits in a single sentence. Name two ways chunking could still make the system miss it.</span>
+  </summary>
+  <p>Hold your guesses. Section 02 and the widget in it answer this.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Why retrieve at all</h2>
+
+<p>A language model stores what it learned in its weights. Lewis et al. call this <em>parametric memory</em>, and pair it with a <em>non-parametric memory</em>: in their system, “a dense vector index of Wikipedia” reached through a pre-trained neural retriever.<sup class="cite"><a href="#ref-1">1</a></sup>
+Their abstract also names two things parametric memory does badly: giving <em>provenance</em> for a decision, and <em>updating</em> the model’s knowledge.<sup class="cite"><a href="#ref-1">1</a></sup> That gives four reasons to retrieve:</p>
+
+<ul>
+  <li><b>Knowledge cutoff.</b> The weights freeze at training time. Swapping the index updates the system without retraining: in the paper, a 2016 index answered questions about 2016 world leaders at 70% and a 2018 index answered 2018 ones at 68%, while mismatched years fell to 12% and 4%.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><b>Private data.</b> Your wiki, tickets and contracts were never in anyone’s training set. (This one follows from how training works; no paper needed.)</li>
+  <li><b>Hallucination.</b> Putting evidence in the prompt gives the model something to be faithful to. It is a mitigation, not a guarantee: lesson 02 measures exactly how faithful the answer is to the evidence.</li>
+  <li><b>Citations.</b> Every answer can point at the chunk ids it was built from, which is the provenance problem above.</li>
+</ul>
+
+<p>The pipeline has two phases. <b>Indexing</b> runs offline, once per document change. <b>Query time</b> runs per question.</p>
+
+<pre>INDEX (offline):   documents → chunk → embed each chunk → store vectors in an index
+QUERY (online):    question → embed → nearest chunks (top-k) → build prompt → LLM → answer + citations</pre>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Indexing: chunk, embed, store</h2>
+
+<h3>Chunking</h3>
+<p>You cannot embed a whole manual as one vector: one vector would have to summarise every topic in it. So you cut it into chunks. Lewis et al. split Wikipedia into “disjoint 100-word chunks”, giving about 21 million of them.<sup class="cite"><a href="#ref-1">1</a></sup>
+Anthropic’s engineering team describes chunks as “usually no more than a few hundred tokens.”<sup class="cite"><a href="#ref-4">4</a></sup>
+Two knobs matter:</p>
+
+<ul>
+  <li><b>Size.</b> Small chunks give sharp, specific vectors but strip away surrounding context. Large chunks keep context but blur many topics into one vector and waste prompt tokens on irrelevant text.</li>
+  <li><b>Overlap.</b> Repeating the last few words of a chunk at the start of the next means a sentence cut at a boundary still appears whole in one chunk. The price is storage and duplicate hits.</li>
+</ul>
+
+<p>Try it. The text below holds one answer sentence (outlined). Find settings where it stays intact, then see what that costs in storage.</p>
+
+<figure>
+  <div id="chunker"></div>
+  <figcaption>Each row is one chunk, each square one word. Hover a square for the word. “Storage” counts every word you embed, including repeats.</figcaption>
+</figure>
+
+<span class="sidenote">Answer to the prediction: (1) the answer sentence is cut across a chunk boundary, so no single chunk contains it; (2) the chunk is so large that its vector is dominated by other topics, so the question never lands near it.</span>
+
+<h3>Embedding</h3>
+<p>An embedding model turns each chunk into a vector, so that similar meaning means nearby vectors. DPR, the retriever Lewis et al. build on, is a <em>dual encoder</em>: one network embeds passages, another embeds questions, and similarity is “the dot product of their vectors”.<sup class="cite"><a href="#ref-2">2</a></sup>
+Chunk vectors are computed once, offline. Only the question is embedded at query time. Dense indexing is not free, though: DPR reports roughly 8.8 hours on 8 GPUs to embed 21 million passages, and 8.5 hours more to build the FAISS index, against about 30 minutes for a classic Lucene (BM25) inverted index.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<h3>The vector index: exact versus approximate</h3>
+<p><b>Exact</b> search (“flat” index) scores the query against all <var>N</var> vectors: about <var>N</var>·<var>d</var> multiply-adds per query. It is simple and always right, and for thousands to a few hundred thousand chunks it is often fast enough, so start there.
+<b>Approximate</b> nearest neighbour (ANN) search trades a little recall for speed. HNSW (Hierarchical Navigable Small World) is the standard graph-based method: it “builds a multi-layer structure consisting from hierarchical set of proximity graphs”, each element’s top layer is drawn at random with exponentially decaying probability, and search starts at the sparse top layer and descends, which the authors say “allows a logarithmic complexity scaling.”<sup class="cite"><a href="#ref-3">3</a></sup>
+Intuition: take long hops on the sparse top layers to land near the answer, then walk short hops in the dense bottom layer. DPR used an HNSW-based FAISS index over its 21 million passages.<sup class="cite"><a href="#ref-2">2</a></sup>
+The catch: the answer may be “almost the nearest”, so ANN recall is below 100%, tunable by search depth.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Retrieval: cosine similarity, top-k</h2>
+
+<p>Embed the question as <var>q</var>, then rank chunk vectors <var>d</var><sub>i</sub> by the angle between them:</p>
+
+<p class="math">cos(<var>q</var>, <var>d</var>) = (<var>q</var> · <var>d</var>) / (‖<var>q</var>‖ ‖<var>d</var>‖)</p>
+
+<p>Return the <var>k</var> highest. Plain dot product also rewards <em>long</em> vectors, so a long off-topic chunk can beat a short on-topic one. Dividing by the lengths removes that. Many systems normalise every vector to length 1 once, after which the dot product <em>is</em> the cosine, and “maximum inner product search” becomes the same job. Lewis et al. describe their top-<var>k</var> lookup as exactly that, a MIPS problem.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Choosing k</span>
+  Larger <var>k</var> raises the chance the answer is among the chunks, but costs prompt tokens and adds distractors. Anthropic reports that passing the top 20 chunks to the model was “more effective than just the top-10 or top-5” in their tests.<sup class="cite"><a href="#ref-4">4</a></sup> Treat that as a data point, not a law: tune <var>k</var> on your own questions.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Prompt assembly</h2>
+
+<p>The last step is plain string building: instructions, the retrieved chunks with their ids, then the question.</p>
+
+<pre>Answer using ONLY the context below. Cite chunk ids like [c3].
+If the context does not contain the answer, say you don't know.
+
+[c3] Customers may return any sensor within 45 days of delivery ...
+[c7] Shipping costs are not refunded ...
+
+Question: What is the refund window?</pre>
+
+<p>Three things to say in an interview. The “only the context” and “say you don’t know” lines target hallucination. The ids make citations checkable. And every retrieved token lengthens the prompt, which costs prefill time and KV-cache memory (see <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">KV caching, lesson 02</a> and <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">lesson 03</a>): twenty chunks of a few hundred tokens is thousands of extra tokens per request.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Walk me through a RAG system.” Out loud, about 45 seconds, then open this.</span>
+  </summary>
+  <p><b>A strong answer:</b> Offline, I split documents into chunks of a few hundred tokens with some overlap, embed each chunk with an embedding model, and store the vectors in an index. At query time I embed the question with the same model, retrieve the top-k chunks by cosine similarity, put them in a prompt with instructions to answer only from the context and cite ids, and have the LLM generate. It handles knowledge past the training cutoff and private data, and the cited ids give provenance.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How do you choose chunk size and overlap?”</span>
+  </summary>
+  <p><b>A strong answer:</b> It is a trade-off. Small chunks give precise vectors but lose context; large chunks keep context but blur topics and burn prompt tokens. Overlap prevents a fact from being cut in half at a boundary, at the cost of extra storage and near-duplicate hits. I would start around a few hundred tokens with roughly 10–20% overlap (a rule of thumb, not from a paper), then tune against a retrieval metric like recall@k on real questions. Lesson 02 covers that.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Exact versus approximate nearest-neighbour search: when and why?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Exact search compares the query to every vector, so it costs O(N·d) per query and is always correct; fine up to a modest corpus size. At larger scale I use ANN such as HNSW, a multi-layer proximity graph searched from sparse top layers down, which scales roughly logarithmically in corpus size, at the price of occasionally missing the true nearest neighbour. I would measure that recall loss against an exact baseline.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Build it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_chunk_and_retrieve.py</code>. You implement two functions, <code>chunk_words</code> and <code>top_k_cosine</code>. The shapes are in the docstrings. The toy embeddings include one long, off-topic vector that a plain dot product wrongly ranks first.</p>
+
+<pre>uv run python learnzone/LLM101/20-rag/exercises/l0001_chunk_and_retrieve.py</pre>
+
+<p>You’re done when all eight lines print <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1 (chunking)
+    <span class="prompt">What is the stride between chunk starts, and when do you stop?</span>
+  </summary>
+  <p>Stride = <code>size - overlap</code>. Loop <code>for start in range(0, len(words), stride)</code>, append <code>words[start:start + size]</code>, and <code>break</code> once <code>start + size &gt;= len(words)</code>. The break is what prevents a redundant tail chunk.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2 (cosine)
+    <span class="prompt">How do you divide every row of a (N, D) matrix by its own length?</span>
+  </summary>
+  <p><code>np.linalg.norm(doc_vecs, axis=1, keepdims=True)</code> has shape <code>(N, 1)</code>, so <code>doc_vecs / that</code> broadcasts row by row. Normalise the query too, then <code>scores = D @ q</code> has shape <code>(N,)</code>. Take <code>np.argsort(-scores)[:k]</code> and map each index back to <code>doc_ids</code> (convert with <code>int(i)</code>).</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def chunk_words(words, size, overlap):
+    stride = size - overlap
+    chunks = []
+    for start in range(0, len(words), stride):
+        chunks.append(words[start:start + size])
+        if start + size &gt;= len(words):
+            break
+    return chunks
+
+def top_k_cosine(query, doc_vecs, doc_ids, k):
+    q = query / np.linalg.norm(query)
+    D = doc_vecs / np.linalg.norm(doc_vecs, axis=1, keepdims=True)
+    order = np.argsort(-(D @ q))[:k]
+    return [doc_ids[int(i)] for i in order]</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Your top-k does a full scan over all N rows. What would an HNSW index change, and what would it risk?</span>
+  </summary>
+  <p>It would replace the <code>D @ q</code> full scan with a graph walk touching far fewer vectors, at the risk that a true top-k member is skipped. You would check it by comparing its output with this exact function on a sample of queries: your function becomes the ground truth.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2005.11401">Lewis et al.: “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks” (NeurIPS 2020)</a>
+  <span class="why">The paper that named RAG. Read the introduction and the architecture section: a DPR retriever, an index of Wikipedia chunks, and a generator, trained together. Skim the RAG-Sequence versus RAG-Token distinction (one retrieved document per answer, or per token).</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does cosine beat dot product here?”, “how does HNSW pick its layers?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Lewis, P. et al. (2020). <a href="https://arxiv.org/abs/2005.11401">“Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.”</a> <i>NeurIPS 2020.</i> arXiv:2005.11401.</li>
+    <li id="ref-2">Karpukhin, V. et al. (2020). <a href="https://arxiv.org/abs/2004.04906">“Dense Passage Retrieval for Open-Domain Question Answering.”</a> <i>EMNLP 2020.</i> arXiv:2004.04906.</li>
+    <li id="ref-3">Malkov, Yu. A. &amp; Yashunin, D. A. (2016, rev. 2018). <a href="https://arxiv.org/abs/1603.09320">“Efficient and robust approximate nearest neighbor search using Hierarchical Navigable Small World graphs.”</a> arXiv:1603.09320.</li>
+    <li id="ref-4">Anthropic. <a href="https://www.anthropic.com/engineering/contextual-retrieval">“Introducing Contextual Retrieval.”</a> <i>Engineering blog.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/rag-cheatsheet.html">↗ RAG cheat sheet</a>
+  <a href="0002-making-rag-good.html">02 Making RAG good →</a>
+</nav>
+
+</main>
+
+<script src="../assets/rag-viz.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+(function () {
+  var text = "Acme Corp was founded in 2011 in Lisbon. The company sells weather sensors to farms across Europe. " +
+    "In 2024 its board approved a refund policy: customers may return any sensor within 45 days of delivery for a full refund. " +
+    "Shipping costs are not refunded. Support is available on weekdays from nine to five.";
+  var words = text.split(" ");
+  var from = words.indexOf("customers"), to = words.indexOf("refund.", from) + 1;
+  Chunker.mount(document.getElementById("chunker"), { words: words, size: 12, overlap: 0, key: [from, to] });
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rag-lesson-0001",
+  questions: [
+    {
+      q: "A support bot must answer from last week’s internal policy PDF. Which reason for RAG applies most directly?",
+      options: [
+        "Attention cost drops with shorter prompts",
+        "The policy needs different tokenisation rules",
+        "Private data was never in training",
+        "Cosine similarity replaces the softmax step"
+      ],
+      answer: 2,
+      explain: "Internal documents are not in the model’s weights, and last week’s version could not have been anyway. Retrieval brings the text in at query time, and updating means re-indexing, not retraining."
+    },
+    {
+      q: "What does chunk overlap mainly protect against?",
+      options: [
+        "Sentences cut apart at chunk boundaries",
+        "Embedding vectors growing far too large",
+        "Queries that contain rare technical terms",
+        "Index memory use becoming too high"
+      ],
+      answer: 0,
+      explain: "Overlap repeats the end of one chunk at the start of the next, so a fact near a boundary appears whole in at least one chunk. It costs extra storage, so it does the opposite of reducing memory."
+    },
+    {
+      q: "Why do many systems normalise vectors to length one before search?",
+      options: [
+        "Approximate indexes then become fully exact",
+        "Long documents then receive higher scores",
+        "Embeddings then fit into smaller dimensions",
+        "Dot product then equals cosine similarity"
+      ],
+      answer: 3,
+      explain: "With ‖q‖ = ‖d‖ = 1 the cosine formula’s denominator is 1, so a plain dot product (fast, and what MIPS indexes support) gives the cosine ranking. Normalising removes the long-vector advantage rather than creating it."
+    },
+    {
+      q: "What does an HNSW index trade away to search faster?",
+      options: [
+        "Cosine similarity as metric",
+        "Guaranteed exact nearest neighbours",
+        "Ability to insert vectors",
+        "Any use of embeddings"
+      ],
+      answer: 1,
+      explain: "HNSW walks a multi-layer proximity graph instead of scanning everything, so it can occasionally miss the true nearest neighbour. It still supports cosine/inner-product style metrics and incremental inserts."
+    },
+    {
+      q: "What is the main risk of very large chunks?",
+      options: [
+        "Index lookups become exact searches",
+        "Overlap no longer works properly",
+        "Each vector blurs many topics",
+        "Cosine scores turn negative always"
+      ],
+      answer: 2,
+      explain: "One vector must summarise everything in the chunk, so specific questions land less sharply near it, and any chunk you retrieve drags lots of irrelevant tokens into the prompt."
+    },
+    {
+      q: "Going from top-5 to top-20 retrieved chunks mainly trades what?",
+      options: [
+        "Lower recall for shorter prompts",
+        "Higher recall for cheaper prompts",
+        "Lower latency for longer prompts",
+        "Higher recall for longer prompts"
+      ],
+      answer: 3,
+      explain: "More chunks make it more likely the answer is among them (higher recall) but add tokens, so prompts are longer, slower to prefill and costlier. Distractors can also hurt: lesson 02 returns to this."
+    }
+  ]
+});
+</script>
+</body>
+</html>

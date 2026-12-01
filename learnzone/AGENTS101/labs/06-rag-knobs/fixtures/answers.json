@@ -1,0 +1,721 @@
+{
+ "_note": "Recorded-style fixtures for the fake reader. Every answer, statement label and latency is a DESIGN VALUE chosen for the lab, not output of a real model. latency_ms is per question.",
+ "100/3/off": {
+  "latency_ms": 900,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Group EBITDA for 2024 was EUR 86.0m.",
+      true
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state lease liabilities.",
+      true
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state net debt.",
+      true
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": "FP7",
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024.",
+      true
+     ],
+     [
+      "That is EUR 40.0m more than in 2023.",
+      false
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Kestrel invested in a new machining line in Lyon.",
+      true
+     ],
+     [
+      "Capital expenditure was EUR 31.0m.",
+      false
+     ],
+     [
+      "That is 6% of revenue.",
+      false
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total equity at 31 December 2024 was EUR 305.0m.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ },
+ "300/3/off": {
+  "latency_ms": 1100,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Group EBITDA for 2024 was EUR 86.0m.",
+      true
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state lease liabilities.",
+      true
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "The highlights mention a revolving credit facility.",
+      true
+     ],
+     [
+      "Net debt fell during the year.",
+      true
+     ],
+     [
+      "Net debt was EUR 210.0m.",
+      false
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024 and EUR 480.0m in 2023.",
+      true
+     ],
+     [
+      "Revenue rose by EUR 32.0m.",
+      true
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Capital expenditure in 2024 was EUR 27.0m.",
+      true
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total equity at 31 December 2024 was EUR 305.0m.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ },
+ "1000/3/off": {
+  "latency_ms": 1600,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": "FP4",
+    "statements": [
+     [
+      "The segment table shows EBITDA by segment.",
+      true
+     ],
+     [
+      "Group EBITDA for 2024 was EUR 79.0m.",
+      false
+     ],
+     [
+      "That is a margin of 15.4%.",
+      false
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Note 14 lists borrowings of EUR 210.0m.",
+      true
+     ],
+     [
+      "Lease liabilities were EUR 18.0m.",
+      false
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total borrowings were EUR 210.0m.",
+      true
+     ],
+     [
+      "Cash and cash equivalents were EUR 64.0m.",
+      true
+     ],
+     [
+      "Net debt was EUR 146.0m.",
+      true
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": "FP4",
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024.",
+      true
+     ],
+     [
+      "Revenue in 2023 was EUR 480.0m.",
+      true
+     ],
+     [
+      "Medical revenue was EUR 211.0m in 2024.",
+      true
+     ],
+     [
+      "Revenue rose by EUR 211.0m.",
+      false
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Capital expenditure in 2024 was EUR 27.0m.",
+      true
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total equity at 31 December 2024 was EUR 305.0m.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ },
+ "300/1/off": {
+  "latency_ms": 900,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Group EBITDA for 2024 was EUR 86.0m.",
+      true
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state lease liabilities.",
+      true
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state net debt.",
+      true
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": "FP7",
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024.",
+      true
+     ],
+     [
+      "Not in the documents: the retrieved pages do not give 2023 revenue.",
+      true
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state capital expenditure.",
+      true
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Not in the documents: the retrieved pages do not state total equity.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ },
+ "300/10/off": {
+  "latency_ms": 1600,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Group EBITDA for 2024 was EUR 86.0m.",
+      true
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": "FP2",
+    "statements": [
+     [
+      "Note 14 lists borrowings of EUR 210.0m.",
+      true
+     ],
+     [
+      "Lease liabilities were EUR 18.0m.",
+      false
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": "FP4",
+    "statements": [
+     [
+      "Total borrowings were EUR 210.0m.",
+      true
+     ],
+     [
+      "Net debt was EUR 210.0m.",
+      false
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024 and EUR 480.0m in 2023.",
+      true
+     ],
+     [
+      "Revenue rose by EUR 32.0m.",
+      true
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Capital expenditure in 2024 was EUR 27.0m.",
+      true
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total equity at 31 December 2024 was EUR 305.0m.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ },
+ "300/3/on": {
+  "latency_ms": 1450,
+  "answers": {
+   "q01": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Revenue in 2024 was EUR 512.0m.",
+      true
+     ]
+    ]
+   },
+   "q02": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Group EBITDA for 2024 was EUR 86.0m.",
+      true
+     ]
+    ]
+   },
+   "q03": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Lease liabilities at 31 December 2024 were EUR 41.5m.",
+      true
+     ],
+     [
+      "The report calls them IFRS 16 obligations, in note 21.",
+      true
+     ]
+    ]
+   },
+   "q04": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total borrowings were EUR 210.0m.",
+      true
+     ],
+     [
+      "Cash and cash equivalents were EUR 64.0m.",
+      true
+     ],
+     [
+      "Net debt was EUR 146.0m.",
+      true
+     ]
+    ]
+   },
+   "q05": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Net income for 2024 was EUR 38.0m.",
+      true
+     ]
+    ]
+   },
+   "q06": {
+    "failure_point": null,
+    "statements": [
+     [
+      "The first risk named is customer concentration.",
+      true
+     ],
+     [
+      "The top three customers made up 46% of revenue.",
+      true
+     ]
+    ]
+   },
+   "q07": {
+    "failure_point": "FP7",
+    "statements": [
+     [
+      "Revenue was EUR 512.0m in 2024.",
+      true
+     ],
+     [
+      "Group EBITDA was EUR 86.0m.",
+      true
+     ],
+     [
+      "Kestrel reports two segments.",
+      true
+     ],
+     [
+      "The highlights call 2024 a record year.",
+      true
+     ],
+     [
+      "Revenue rose by EUR 45.0m.",
+      false
+     ]
+    ]
+   },
+   "q08": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Capital expenditure in 2024 was EUR 27.0m.",
+      true
+     ]
+    ]
+   },
+   "q09": {
+    "failure_point": null,
+    "statements": [
+     [
+      "Total equity at 31 December 2024 was EUR 305.0m.",
+      true
+     ]
+    ]
+   },
+   "q10": {
+    "failure_point": "FP1",
+    "statements": [
+     [
+      "Kestrel paid a dividend of EUR 0.60 per share for 2024.",
+      true
+     ],
+     [
+      "The board targets a 40% payout ratio for 2025.",
+      false
+     ]
+    ]
+   }
+  }
+ }
+}

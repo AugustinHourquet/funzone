@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evals From Real Failures</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/eval-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Evaluation · Lesson 02 · ~30 min · <a href="../reference/evaluation-cheatsheet.html">cheat sheet</a></p>
+<h1>Open-ended behaviour: ratings, judges, and your own eval set</h1>
+<p class="subtitle">When there is no answer key, you need preferences, a judge you can audit, and error bars.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> turn a pile of A-beats-B votes into ratings (Elo and Bradley-Terry), and put a bootstrap confidence interval on an accuracy so you know when a gap is just noise.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Your new model scores 73% and the old one 70% on a 100-question eval. Ship it?</span>
+  </summary>
+  <p>Hold your guess. Section 4 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Pairwise votes become ratings</h2>
+
+<p>For chat there is no unit test and no answer letter. Lesson 1’s metrics do not apply. The workaround: show a person two answers and ask which is better. Chatbot Arena does this at scale, crowdsourcing head-to-head battles and reporting “over 240K votes” in its paper.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p><b>Elo.</b> Each model has a rating. Expected score of A against B is <var>E</var><sub>A</sub> = 1 / (1 + 10<sup>(<var>R</var><sub>B</sub> − <var>R</var><sub>A</sub>)/400</sup>), and after a game <var>R</var><sub>A</sub> ← <var>R</var><sub>A</sub> + <var>K</var>(<var>S</var><sub>A</sub> − <var>E</var><sub>A</sub>), with <var>S</var> = 1 for a win and 0 for a loss.<sup class="cite"><a href="#ref-2">2</a></sup> A 200-point gap means the stronger side is expected to score 76%.<sup class="cite"><a href="#ref-2">2</a></sup> Play with the gap:</p>
+
+<figure>
+  <div id="elo" class="ew"></div>
+  <figcaption>K = 32. The bigger the favourite, the less a win moves its rating and the more an upset does.</figcaption>
+</figure>
+
+<p><b>Bradley-Terry (BT).</b> Same idea, fitted all at once. The probability that model <var>m</var> beats <var>m′</var> is 1 / (1 + <var>e</var><sup>ξ<sub>m′</sub> − ξ<sub>m</sub></sup>), and the coefficients ξ are chosen to minimise binary cross-entropy over all votes.<sup class="cite"><a href="#ref-1">1</a></sup> Arena’s early leaderboards used online Elo; they switched to BT because it is better suited to statistical estimation, and report confidence intervals (sandwich robust standard errors) and a ranking based on them.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Elo vs BT in one line</span>
+  Online Elo updates one battle at a time, so <em>the order of battles changes the answer</em>. BT fits a static model to the whole vote set, so order does not matter, and its likelihood gives you uncertainty. The two logistic curves differ only in scale: a BT gap of ξ equals 400·ξ/ln 10 ≈ 174·ξ Elo points (arithmetic, checked in the exercise: ln 3 ↔ 190.8).
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>LLM-as-a-judge, and its biases</h2>
+
+<p>Humans are slow and expensive, so Zheng et al. ask whether a strong LLM can stand in. They study MT-bench (multi-turn questions) and Chatbot Arena, and report that strong judges such as GPT-4 reach “over 80% agreement, the same level of agreement between humans.”<sup class="cite"><a href="#ref-3">3</a></sup> The same paper catalogues the failure modes:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Bias</th><th>What happens</th><th>Cheap mitigation</th></tr>
+  <tr><td>Position</td><td>judge favours the first (or second) answer; in the paper GPT-4 was consistent across swaps 65% of the time, Claude-v1 only 23.8%</td><td>run both orders; count a win only if it holds in both, else call it a tie</td></tr>
+  <tr><td>Verbosity</td><td>longer answers win; a “repetitive list” padding attack fooled Claude-v1 and GPT-3.5 in 91.3% of cases, GPT-4 in 8.7%</td><td>length-aware rubrics; compare only at similar length</td></tr>
+  <tr><td>Self-preference</td><td>judge favours its own style; GPT-4 about 10% and Claude-v1 about 25% higher win rate for themselves, though the authors call the data limited</td><td>do not let a model grade itself; use a different judge family</td></tr>
+</table>
+</div>
+
+<p>Two more levers from the paper: reference-guided judging (give the judge the correct answer for maths) and chain-of-thought before the verdict.<sup class="cite"><a href="#ref-3">3</a></sup> Judging costs inference too: swapping positions doubles judge calls, and a long shared rubric is a natural fit for <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">prefix caching</a> (our reasoning).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Your own eval set, from real failures</h2>
+
+<p>Public leaderboards answer “which model is generally better?” Your product asks “does it fail on <em>my</em> cases?” Hamel Husain’s practitioner advice reduces to a loop:</p>
+<ol>
+  <li><b>Look at real data.</b> His central point is to “remove all friction from the process of looking at data”: build a simple viewer, show full context, and read traces from real users.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><b>Error analysis.</b> Write a note per failure, group notes into failure modes, count them. “Error analysis consistently reveals the highest-ROI improvements.”<sup class="cite"><a href="#ref-5">5</a></sup></li>
+  <li><b>Turn each failure mode into a test.</b> Cheap assertions where code can check it; an LLM judge where it cannot, using binary pass/fail with a written critique rather than a 1-5 score.<sup class="cite"><a href="#ref-4">4</a></sup><sup class="cite"><a href="#ref-5">5</a></sup></li>
+  <li><b>Audit the judge.</b> Compare its labels with a human’s; because raw agreement misleads on imbalanced data, track precision and recall separately.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><b>Keep feeding it.</b> New production failures become new test cases.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+</ol>
+
+<p>Contamination (lesson 1) stops being a worry for an eval set built from your own traffic, but a different risk appears: it is small, so every number needs error bars.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>How many items? Error bars</h2>
+
+<p>An accuracy on <var>n</var> items is a mean of 0/1 outcomes, so its standard error is SE = √( <var>p</var>(1 − <var>p</var>) / <var>n</var> ) and a 95% interval is <var>p</var> ± 1.96·SE.<sup class="cite"><a href="#ref-6">6</a></sup> At 70% on 100 items that is ±9 points. Drag the sliders:</p>
+
+<figure>
+  <div id="ci"></div>
+  <figcaption>Intervals shrink with √<var>n</var>, so halving the width costs four times the items.</figcaption>
+</figure>
+
+<p>That answers the prediction: 73% vs 70% on 100 questions is noise. The <b>bootstrap</b> gets the same interval without the formula: resample the <var>n</var> items with replacement many times, compute the accuracy of each resample, and read off the 2.5th and 97.5th percentiles. You implement it below.</p>
+
+<p>Three refinements from the “Adding Error Bars to Evals” paper: compare two models <em>question by question</em> with a paired standard error, which is often much smaller than the unpaired one; when questions come in related groups use clustered standard errors, which it reports can be up to about 3× larger than naive ones; and resample answers per question to cut variance.<sup class="cite"><a href="#ref-6">6</a></sup> Same story for Arena: a model’s rank counts only the models whose intervals lie entirely above its own, not raw order.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Two questions revisit lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“How does Chatbot Arena turn votes into a leaderboard?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Users compare two models head to head and vote. The votes are fitted with a Bradley-Terry model, where the probability that A beats B is a logistic function of the difference in their scores, by maximum likelihood. Arena moved from online Elo to BT because it is better for statistical estimation, and it reports confidence intervals so overlapping models are not ranked as if the gap were real.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Can I use GPT-4 to grade my model’s answers? What goes wrong?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Yes: strong judges agree with humans over 80% of the time, about as often as humans agree with each other. But they have position bias, verbosity bias and self-preference. I swap answer order and count only consistent wins, control for length, avoid judging a model with itself, and validate the judge against human labels with precision and recall.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“How would you build an eval for a new feature with no benchmark?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Collect real traces, read them, write one note per failure, and group into a failure taxonomy with counts. Turn the top failure modes into pass/fail checks, code where possible and an audited binary LLM judge otherwise, and keep adding new production failures. Report accuracy with a confidence interval, because the set is small.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“The new model is 3 points better on our 100-question eval. Ship?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Not on that evidence. The 95% interval on one accuracy is about ±9 points at 100 items. I would compute a paired difference or bootstrap interval, add items if it straddles zero (width falls with √<var>n</var>), and check which questions flipped.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_elo_bootstrap.py</code>. Implement <code>elo_ratings</code> (a loop over battles) and <code>bootstrap_ci</code> (resample, take means, percentiles). Bradley-Terry is provided: read <code>bt_ratings</code> and notice that the checker feeds it 3 wins out of 4 and gets ξ gap = ln 3.</p>
+
+<pre>uv run python learnzone/LLM101/13-evaluation/exercises/l0002_elo_bootstrap.py</pre>
+
+<p>You are done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Keep a dict <code>r</code>. Look up each rating with <code>r.get(name, init)</code>. Compute the winner’s expected score first, then change both ratings by the same <code>k * (1 - expected)</code>, in opposite directions.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p><code>idx = rng.integers(0, n, size=(n_boot, n))</code> has shape <code>(n_boot, n)</code>. <code>correct[idx].mean(axis=1)</code> has shape <code>(n_boot,)</code>. Then <code>np.percentile(means, [2.5, 97.5])</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def elo_ratings(battles, k=32.0, init=1000.0):
+    r = {}
+    for winner, loser in battles:
+        rw, rl = r.get(winner, init), r.get(loser, init)
+        expected = 1.0 / (1.0 + 10 ** ((rl - rw) / 400))
+        r[winner] = rw + k * (1.0 - expected)
+        r[loser] = rl - k * (1.0 - expected)
+    return r
+
+def bootstrap_ci(correct, rng, n_boot=5000):
+    n = len(correct)
+    idx = rng.integers(0, n, size=(n_boot, n))
+    means = correct[idx].mean(axis=1)
+    low, high = np.percentile(means, [2.5, 97.5])
+    return float(low), float(high)</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2306.05685">Zheng et al.: “Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena” (2023)</a>
+  <span class="why">The source for judge biases and the swap-positions mitigation. Read the bias section and the agreement tables; they are the numbers interviewers expect you to know.</span>
+</div>
+<div class="source">
+  <span class="tag">Practitioner</span>
+  <a class="title" href="https://hamel.dev/blog/posts/evals/">Hamel Husain: “Your AI Product Needs Evals”</a>
+  <span class="why">How to build the eval loop from section 3 in a real product. Short and concrete.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through the BT likelihood”, “run a mock interview on evals”, or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Chiang, W.-L. et al. (2024). <a href="https://arxiv.org/abs/2403.04132">“Chatbot Arena: An Open Platform for Evaluating LLMs by Human Preference.”</a> arXiv:2403.04132.</li>
+    <li id="ref-2">Wikipedia. <a href="https://en.wikipedia.org/wiki/Elo_rating_system">“Elo rating system.”</a></li>
+    <li id="ref-3">Zheng, L. et al. (2023). <a href="https://arxiv.org/abs/2306.05685">“Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena.”</a> arXiv:2306.05685.</li>
+    <li id="ref-4">Husain, H. <a href="https://hamel.dev/blog/posts/evals/">“Your AI Product Needs Evals.”</a></li>
+    <li id="ref-5">Husain, H. <a href="https://hamel.dev/blog/posts/field-guide/">“A Field Guide to Rapidly Improving AI Products.”</a></li>
+    <li id="ref-6"><a href="https://arxiv.org/abs/2411.00640">“Adding Error Bars to Evals.”</a> arXiv:2411.00640 (2024).</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-automatic-evaluation.html">← 01 Automatic evaluation</a>
+  <a href="../reference/evaluation-cheatsheet.html">↗ Evaluation cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/eval-widgets.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+EvalWidgets.ciBand(document.getElementById("ci"));
+
+/* Elo gap explainer: small enough to stay inline. */
+(function () {
+  var root = document.getElementById("elo"), K = 32;
+  root.innerHTML = '<div class="ew-row"><label>rating gap</label><input id="elo-gap" type="range" min="0" max="600" value="200" step="10"><output id="elo-out"></output></div><p id="elo-txt"></p>';
+  var gap = document.getElementById("elo-gap"), out = document.getElementById("elo-out"), txt = document.getElementById("elo-txt");
+  function draw() {
+    var g = Number(gap.value), e = 1 / (1 + Math.pow(10, -g / 400));
+    out.textContent = g;
+    txt.innerHTML = "Favourite expected to win <b>" + (e * 100).toFixed(1) + "%</b>. If it wins it gains <b>" +
+      (K * (1 - e)).toFixed(1) + "</b> points; if it loses (upset) it drops <b>" + (K * e).toFixed(1) + "</b>.";
+  }
+  gap.addEventListener("input", draw); draw();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "eval-lesson-0002",
+  questions: [
+    {
+      q: "You drew n = 4 samples for a problem and c = 1 passed. What is the unbiased pass@4? (Lesson 1)",
+      options: [
+        "It equals 0.25",
+        "It equals 0.50",
+        "It equals 0.75",
+        "It equals 1.00"
+      ],
+      answer: 3,
+      explain: "n − c = 3 is less than k = 4, so every set of 4 samples must contain the passing one: pass@4 = 1. In the stable formula this is the early <code>return 1.0</code>."
+    },
+    {
+      q: "Changing only few-shot prompt formatting moves a benchmark score by many points. What is the best response? (Lesson 1)",
+      options: [
+        "Pick the format scoring highest",
+        "Report a range across formats",
+        "Add more shots until stable",
+        "Switch to perplexity as metric"
+      ],
+      answer: 1,
+      explain: "Sclar et al. recommend reporting a range of performance across plausible formats rather than a single number; the sensitivity persisted with more shots and larger models."
+    },
+    {
+      q: "Model A is rated 200 Elo points above model B. Roughly how often is A expected to win?",
+      options: [
+        "About 50 percent",
+        "About 65 percent",
+        "About 75 percent",
+        "About 90 percent"
+      ],
+      answer: 2,
+      explain: "E = 1 / (1 + 10<sup>−200/400</sup>) ≈ 0.76. Every 400 points multiplies the odds by ten."
+    },
+    {
+      q: "Why did Chatbot Arena move from online Elo to Bradley-Terry coefficients?",
+      options: [
+        "Better suited to statistical estimation",
+        "Elo ignores pairwise vote outcomes",
+        "Users disliked seeing rating swings",
+        "Bradley-Terry requires fewer total votes"
+      ],
+      answer: 0,
+      explain: "The paper says BT coefficients are better suited for statistical estimation. Fitting all votes at once removes order dependence and gives confidence intervals."
+    },
+    {
+      q: "Your LLM judge tends to prefer whichever answer appears first. Which mitigation fits best?",
+      options: [
+        "Set the temperature to zero",
+        "Lengthen the judge’s rubric text",
+        "Use a bigger context window",
+        "Swap order, keep consistent wins"
+      ],
+      answer: 3,
+      explain: "Zheng et al. evaluate both orderings and count a win only when the same answer wins both times; inconsistent results become ties. Temperature does not remove a systematic preference."
+    },
+    {
+      q: "You have 40 bad production traces and no eval yet. What is the best first step?",
+      options: [
+        "Run a public benchmark suite",
+        "Read them, group failure modes",
+        "Train a larger judge model",
+        "Average 1–5 scores across traces"
+      ],
+      answer: 1,
+      explain: "Error analysis comes first: note what went wrong in each trace, group the notes into failure modes and count them. Those counts tell you which tests to write."
+    },
+    {
+      q: "A model scores 70% on 100 items. What is the approximate 95% interval half-width?",
+      options: [
+        "About one percentage point",
+        "About three percentage points",
+        "About nine percentage points",
+        "About twenty percentage points"
+      ],
+      answer: 2,
+      explain: "SE = √(0.7 · 0.3 / 100) ≈ 0.046, and 1.96 × 0.046 ≈ 0.09, so roughly ±9 points. A 3-point gap between two such models is well inside the noise."
+    }
+  ]
+});
+</script>
+</body>
+</html>

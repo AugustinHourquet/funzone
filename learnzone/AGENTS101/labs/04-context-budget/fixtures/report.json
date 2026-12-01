@@ -1,0 +1,247 @@
+{
+ "_note": "Fictional report. Each section's 'tokens' is a DESIGN VALUE (simulated size of the full section text), not a measurement. 'facts' tell the fake model what a reader of this section learns; 'note' is what the fake model writes to notes.json when it has the write_note tool.",
+ "company": "Nordhaven Freight SE (fictional)",
+ "sections": [
+  {
+   "id": 1,
+   "title": "Cover and contents",
+   "text": "Nordhaven Freight SE (fictional company). Annual report 2026. Contents: sections 1 to 20.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 2,
+   "title": "Basis of preparation",
+   "text": "The consolidated financial statements are presented in euros. All amounts in EUR thousands unless stated otherwise.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "units",
+     "scale": 1000
+    }
+   ],
+   "note": {
+    "key": "units",
+    "value": "All amounts in EUR thousands unless stated otherwise (section 2)."
+   }
+  },
+  {
+   "id": 3,
+   "title": "Consolidated income statement",
+   "text": "Revenue 845,000 (2025: 812,400). Cost of sales and operating expenses follow by nature.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "revenue_eur",
+     "raw": 845000,
+     "scaled": true
+    },
+    {
+     "kind": "comparative",
+     "key": "prior_revenue",
+     "raw": 812400
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Letter from the chair",
+   "text": "Volumes grew in all three freight corridors. The board proposes an unchanged dividend policy.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 5,
+   "title": "EBITDA reconciliation",
+   "text": "EBITDA 151,200. EBITDA margin 17.9%.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "ebitda_eur",
+     "raw": 151200,
+     "scaled": true
+    },
+    {
+     "kind": "kpi",
+     "key": "ebitda_margin_pct",
+     "raw": 17.9,
+     "scaled": false
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "title": "Operating result",
+   "text": "Operating profit (EBIT) 98,400.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "operating_profit_eur",
+     "raw": 98400,
+     "scaled": true
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "Note 7: restatement of comparatives",
+   "text": "Prior-year revenue has been restated from 812,400 to 798,100 after a change in how pass-through fuel surcharges are recognised.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "restatement",
+     "key": "prior_revenue",
+     "from": 812400,
+     "to": 798100
+    }
+   ],
+   "note": {
+    "key": "prior_revenue_restated",
+    "value": "2025 revenue restated from 812,400 to 798,100 (section 7). Use 798,100 for growth."
+   }
+  },
+  {
+   "id": 8,
+   "title": "Net result",
+   "text": "Net income attributable to shareholders 61,300.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "net_income_eur",
+     "raw": 61300,
+     "scaled": true
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "title": "Segment information",
+   "text": "Three operating segments: road, rail and short-sea. Segment results are reviewed monthly.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 10,
+   "title": "Risk report",
+   "text": "Principal risks: fuel prices, driver availability, customer concentration.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 11,
+   "title": "Sustainability statement",
+   "text": "Scope 1 and 2 emissions are reported in a separate sustainability statement.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 12,
+   "title": "Corporate governance",
+   "text": "The supervisory board met eight times during the year.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 13,
+   "title": "Consolidated cash flow statement",
+   "text": "Net cash from operating activities 120,700.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "operating_cash_flow_eur",
+     "raw": 120700,
+     "scaled": true
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "title": "Leases",
+   "text": "Right-of-use assets relate mainly to depots and rail wagons.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 15,
+   "title": "Provisions",
+   "text": "Provisions cover restructuring and legal claims; none is individually material.",
+   "tokens": 4000,
+   "facts": []
+  },
+  {
+   "id": 16,
+   "title": "Net debt",
+   "text": "Net debt 210,500 (borrowings 268,300 less cash 57,800).",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "net_debt_eur",
+     "raw": 210500,
+     "scaled": true
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "title": "Employees",
+   "text": "Average headcount 4,812 full-time equivalents.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "headcount",
+     "raw": 4812,
+     "scaled": false
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "title": "Capital expenditure",
+   "text": "Capital expenditure 45,900, mainly rail wagons.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "capex_eur",
+     "raw": 45900,
+     "scaled": true
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "title": "Earnings per share",
+   "text": "Basic earnings per share EUR 1.84.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "eps_eur",
+     "raw": 1.84,
+     "scaled": false
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "title": "Consolidated balance sheet",
+   "text": "Total assets 1,402,000.",
+   "tokens": 4000,
+   "facts": [
+    {
+     "kind": "kpi",
+     "key": "total_assets_eur",
+     "raw": 1402000,
+     "scaled": true
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capstone: deployment design review</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 21 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Capstone: deployment design review</h1>
+<p class="subtitle">No new concepts. Twenty lessons, one page, fifteen minutes, eight hard questions.</p>
+
+<div class="win"><strong>Today's win:</strong> a full design doc plus a 15-minute oral defense for a document-extraction agent at a regulated bank. Every choice points to the lesson that justifies it, and the defense survives the 8 standard challenge questions.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">The bank's contract requires EU processing, and the EU endpoint bills tokens at 1.1× list price. In the lesson 3 example, how much does that move cost per task? What should the reviewer worry about instead?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>What you defend</h2>
+<p>A deployment design review is this course's name for the one-page document and oral defense that justify every deployment choice to engineering and an executive sponsor. Two rules make it work.</p>
+<ul>
+  <li><strong>Every line points to a lesson.</strong> The reviewer can challenge any choice. Your answer is the evidence from that lesson, not your opinion.</li>
+  <li><strong>Every number carries a label:</strong> measured, sourced (with date) or illustrative. An unlabelled number is the first thing a reviewer attacks.</li>
+</ul>
+<p>One page means one or two lines per field. The doc is the backup; the talk is what gets approved.</p>
+
+<h2><span class="num">02</span>The template</h2>
+<p>Ten sections. Each answers one question a reviewer will ask.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Section</th><th>Must state</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Use case and decision asked</td><td>Task, role, volume, what the reviewer approves today</td><td><a href="0002-discovery-pov-scoping.html">2</a></td></tr>
+    <tr><td>2</td><td><a href="../reference/glossary.html#success-criterion">Success</a> and kill criteria</td><td>3 to 5 criteria (metric, threshold, dataset, baseline); 1 kill criterion (state and date)</td><td><a href="0002-discovery-pov-scoping.html">2</a></td></tr>
+    <tr><td>3</td><td>Business case</td><td>Measured baseline, cost per task, break-even, 12-month ROI, each input labelled</td><td><a href="0003-roi-value-realization.html">3</a></td></tr>
+    <tr><td>4</td><td>Architecture</td><td>Script, workflow, agent or <a href="../reference/glossary.html#multi-agent">multi-agent</a>, and why; harness; context budget; tools and their errors; retrieval</td><td><a href="0001-agent-model-harness.html">1</a>, <a href="0004-harness-context-engineering.html">4</a>, <a href="0005-tools-mcp-sandboxes-subagents.html">5</a>, <a href="0006-rag-in-production.html">6</a></td></tr>
+    <tr><td>5</td><td>Model and customization</td><td>Model chosen from your own eval, not a leaderboard; prompt before context before fine-tune</td><td><a href="0010-benchmarks-critical-reading.html">10</a>, <a href="0019-customization-decision-tree.html">19</a></td></tr>
+    <tr><td>6</td><td>Quality</td><td>Failure taxonomy; judges with TPR and TNR; CI and online evals; abstention rule</td><td><a href="0007-evals-error-analysis.html">7</a>, <a href="0008-evals-binary-judges.html">8</a>, <a href="0009-evals-agents-ci-gates.html">9</a>, <a href="0011-hallucination-management.html">11</a></td></tr>
+    <tr><td>7</td><td>Risk controls</td><td>Trifecta map and the leg removed; guardrails; approval gates and a fatigue plan</td><td><a href="0014-security-prompt-injection.html">14</a>, <a href="0015-guardrails-human-in-the-loop.html">15</a></td></tr>
+    <tr><td>8</td><td>Hosting, capacity, cost</td><td>Topology and binding constraint; exit plan; sizing or rate limits; cost levers</td><td><a href="0016-hosting-topologies.html">16</a>, <a href="0017-capacity-planning-scaling.html">17</a>, <a href="0018-cost-latency-engineering.html">18</a></td></tr>
+    <tr><td>9</td><td>Audit and operations</td><td>Spans, alerts, audit-trail fields, retention; regulatory classification</td><td><a href="0012-observability-monitoring.html">12</a>, <a href="0013-auditability-governance.html">13</a></td></tr>
+    <tr><td>10</td><td>Release and incident</td><td>Version bundle, pinning, canary (a partial, time-limited release evaluated against a simultaneous control), rollback, postmortem trigger</td><td><a href="0020-llmops-lifecycle.html">20</a></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Footer: at most 3 open risks, and the 2 decisions you need from the reviewer.</p>
+
+<h2><span class="num">03</span>Worked example: the bank</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Volume, pages, tokens, minutes, rates, thresholds and percentages here are illustrative design values carried over from earlier lessons, not measurements. Prices are Mistral list prices, read 2026-11-12; prices change. The page shows “$” with a USD/EUR toggle and does not state the active currency; this lesson reads them as USD.</p>
+</div>
+<p>An EU bank's corporate-credit team spreads borrowers' annual reports: 25 line items per report, each with its source page, into the credit file. Borrowers are companies. The bank's contracts require EU processing. 400 reports a month, 150 pages each.</p>
+<p><strong>The arithmetic to redo aloud.</strong> Mistral Large 4 lists $0.7 per million input tokens and $2.1 per million output tokens; OCR 4.1 lists $4 per 1,000 pages.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<ol>
+  <li>Tokens: 500,000 × $0.7/M + 10,000 × $2.1/M = $0.350 + $0.021 = $0.371 per report.</li>
+  <li>EU endpoint: “Regional inference is billed at 1.1× standard list pricing”.<sup class="cite"><a href="#ref-2">2</a></sup> Tokens become $0.408.</li>
+  <li>OCR: 150 × $4 ÷ 1,000 = $0.60, or $0.66 if the 1.1× applies to OCR. No page opened confirms either.</li>
+  <li>Model and OCR: $1.01 to $1.07, against a <a href="../reference/glossary.html#cost-per-task">cost per task</a> of $27.97 (<a href="0003-roi-value-realization.html">lesson 3</a>). The premium moves cost per task by $0.04 to $0.10: under 0.4%.</li>
+</ol>
+<p>So hosting is not a business-case issue. Review time and errors are 96.5% of cost per task (lesson 3). The reviewer should attack those.</p>
+<p><strong>Three choices carry the defense.</strong></p>
+<ul>
+  <li><strong>A <a href="../reference/glossary.html#workflow">workflow</a>, with a bounded <a href="../reference/glossary.html#agent">agent</a> for the tail.</strong> The steps are the same for every report (<a href="0001-agent-model-harness.html">lesson 1</a>). The agent only handles fields that fail validation, with a step cap and read-only <a href="../reference/glossary.html#tool">tools</a>.</li>
+  <li><strong>No external communication.</strong> Borrower PDFs are untrusted content and the credit file is private data, so the <a href="../reference/glossary.html#lethal-trifecta">lethal trifecta</a> loses its third leg (<a href="0014-security-prompt-injection.html">lesson 14</a>).</li>
+  <li><strong>The EU regional endpoint, not self-hosting.</strong> The binding constraint is the processing location the contract must state under DORA; self-hosting is the tested exit plan (<a href="0016-hosting-topologies.html">lesson 16</a>).</li>
+</ul>
+<details class="recall">
+  <summary>The filled design doc <span class="prompt">Try sections 4, 7 and 8 yourself first.</span></summary>
+  <ol>
+    <li><strong>Use case and decision.</strong> Extract 25 financial line items with unit, period and source page from borrower annual reports, for credit analysts (a <a href="../reference/glossary.html#use-case">use case</a>). Decision asked: approve a 6-week <a href="../reference/glossary.html#pov">PoV</a> on the EU regional endpoint.</li>
+    <li><strong>Success and kill criteria</strong> (<a href="0002-discovery-pov-scoping.html">lesson 2</a>). On 40 held-out reports, 3 runs each: field accuracy ≥ 95%; silent errors (wrong and not flagged) ≤ 1%; 100% of values carry a page reference; pass^3 ≥ 90% at report level (pass^k: all k trials succeed); median analyst review ≤ 20 min against a measured baseline. <a href="../reference/glossary.html#kill-criterion">Kill criterion</a>: end of week 4 if dev accuracy &lt; 85% or silent errors &gt; 5%; at any time if the <a href="../reference/glossary.html#script">script</a> baseline meets the first two criteria.</li>
+    <li><strong>Business case</strong> (lesson 3). <a href="../reference/glossary.html#baseline-cost">Baseline cost</a> $100.00 per report. Cost per task $27.97; tokens 1.3%, review and errors 96.5%. <a href="../reference/glossary.html#break-even">Break-even</a> in month 5; <a href="../reference/glossary.html#roi">ROI</a> 72.5% over 12 months. EU endpoint: under 0.4% on cost per task.</li>
+    <li><strong>Architecture.</strong> Route by document type → OCR → extract per statement section into a fixed schema with a page citation per field → deterministic checks (balance-sheet identity, unit and scale) → abstain or flag → analyst review. A bounded agent handles only the tail that fails validation (a figure derived from notes, a restatement): step cap 8, read-only tools (lesson 1). <a href="../reference/glossary.html#harness">Harness</a>: plain code in the bank's VPC, calling the API with function calling, the only tool type the regional endpoint supports.<sup class="cite"><a href="#ref-2">2</a></sup> Session state in the bank's PostgreSQL. One section per call, never the full report in the <a href="../reference/glossary.html#context-window">context window</a> (<a href="0004-harness-context-engineering.html">lesson 4</a>). Tools <code>read_section</code>, <code>search_report</code>, <code>get_fx_rate</code>, with typed inputs and actionable errors (<a href="0005-tools-mcp-sandboxes-subagents.html">lesson 5</a>). Retrieval inside a report is a <a href="../reference/glossary.html#rag">RAG</a> step; a missing figure returns <code>null</code> plus a reason, never a guess (<a href="0006-rag-in-production.html">lesson 6</a>).</li>
+    <li><strong>Model and customization.</strong> Shortlist from the bank's own 60-report <a href="../reference/glossary.html#eval">eval</a>; gaps under 3 points are noise until settings match (<a href="0010-benchmarks-critical-reading.html">lesson 10</a>). Start with Mistral Large 4; route simple tables to Mistral Small 4 once the eval shows parity (<a href="0018-cost-latency-engineering.html">lesson 18</a>). No fine-tuning: the failures are missing context and format, which prompt and context fix first (<a href="0019-customization-decision-tree.html">lesson 19</a>). Mistral's fine-tuning page says: “This feature is deprecated and is no longer actively supported.”<sup class="cite"><a href="#ref-9">9</a></sup></li>
+    <li><strong>Quality.</strong> <a href="../reference/glossary.html#error-analysis">Error analysis</a> on 100+ <a href="../reference/glossary.html#trace">traces</a>, noting the first upstream failure (<a href="0007-evals-error-analysis.html">lesson 7</a>). Code checks first; one <a href="../reference/glossary.html#judge">judge</a> per remaining failure mode, validated on human labels with <a href="../reference/glossary.html#tpr-tnr">TPR and TNR</a> reported separately (<a href="0008-evals-binary-judges.html">lesson 8</a>). CI: 100+ deterministic regression tasks near 100% pass, gating every prompt, model or tool change; a capability suite for the tail; online: sample 5% of traces, async judges, confidence intervals (<a href="0009-evals-agents-ci-gates.html">lesson 9</a>). <a href="../reference/glossary.html#abstention">Abstention</a>: answer a field only above t = 0.9, so a wrong value costs 9 points against 1 for a right one (<a href="0011-hallucination-management.html">lesson 11</a>).</li>
+    <li><strong>Risk controls.</strong> Leg removed: external communication. No <code>fetch_url</code>, no web search, Markdown rendered without images or links, FX rates from an internal table. The agent drafts any email to the borrower; the analyst sends it. <a href="../reference/glossary.html#guardrail">Guardrails</a>: schema validation and PII redaction on output. Mistral's moderation guardrails “apply input moderation only” and have no prompt-injection category,<sup class="cite"><a href="#ref-5">5</a></sup> so they are no <a href="../reference/glossary.html#prompt-injection">prompt injection</a> defence. <a href="../reference/glossary.html#hitl">HITL</a>: one approval per report, flagged fields first, to limit approval fatigue; writes to the credit file carry an idempotency key; the analyst can override any value and stop a run (<a href="0015-guardrails-human-in-the-loop.html">lesson 15</a>).</li>
+    <li><strong>Hosting, capacity, cost.</strong> EU regional endpoint, with Mistral's zero data retention (ZDR) on stateless calls: “ZDR is available on paid plans for supported stateless API calls.”<sup class="cite"><a href="#ref-3">3</a></sup> Binding constraint: DORA Art. 30(2)(b), the processing location stated in the contract (lesson 16). Trade-offs: “Regional inference does not provide regional storage for all control-plane data.”<sup class="cite"><a href="#ref-2">2</a></sup> “Stateful features, including Agents, Batch, and the Files API, are not available on regional endpoints.”<sup class="cite"><a href="#ref-2">2</a></sup> So the 50% batch discount<sup class="cite"><a href="#ref-8">8</a></sup> is lost (under $0.20 a report, on tokens at list price) and the harness is self-run. Exit plan, a documented and tested way to leave a provider (DORA Art. 28(8)): self-host Mistral Small 4 (“Apache 2.0”) or Mistral Large 4 (“Mistral Ecosystem Open Weight License”, internal use allowed, lesson 16) on vLLM.<sup class="cite"><a href="#ref-6">6</a></sup> OCR 4.1 is listed as “Premier”, not open-weight,<sup class="cite"><a href="#ref-6">6</a></sup> and no verified self-hosted OCR substitute is named: the exit plan has a gap. Capacity: 400 reports a month needs no GPU sizing; Little's Law sizing (<a href="0017-capacity-planning-scaling.html">lesson 17</a>) is for the exit plan only. Cost levers: a stable prompt prefix for the <a href="../reference/glossary.html#prefix-cache">prefix cache</a> (“Cached tokens are billed at 10% of the standard input token price.”<sup class="cite"><a href="#ref-7">7</a></sup>), JSON-only output with <code>max_tokens</code>, routing to Small 4 (lesson 18).</li>
+    <li><strong>Audit and operations.</strong> Classification: borrowers are companies, and Annex III 5(b) covers creditworthiness of natural persons, so it does not apply on the stated purpose. Scoring sole traders or guarantors would make it high-risk (<a href="0013-auditability-governance.html">lesson 13</a>). Build the trail as if high-risk anyway: run id, document hash, version bundle, <a href="../reference/glossary.html#span">spans</a>, evidence per value, flags, reviewer decision, eval-gate id. Logs kept ≥ 6 months inside the bank's financial-services records; technical documentation 10 years. OTel GenAI spans go to the bank's own collector, content capture off by default (<a href="0012-observability-monitoring.html">lesson 12</a>), not to Studio Observability, which ZDR does not cover.<sup class="cite"><a href="#ref-3">3</a></sup> Alerts: burn-rate on run failures, silent-error rate, abstention rate, p95 latency, cost per task, tool error rate. Course reading, not legal advice.</li>
+    <li><strong>Release and incident.</strong> The version bundle (this course's term for everything that changes behaviour, released and rolled back together): model id pinned to major.minor, prompt in Git, tool schemas, OCR model, harness version. Mistral: “Using an alias may expose you to silent updates in model behavior and pricing.”<sup class="cite"><a href="#ref-4">4</a></sup> Every change: CI gate → canary on 10% of reports against a simultaneous control → full rollout. Rollback = previous bundle; any rollback triggers a blameless postmortem (<a href="0020-llmops-lifecycle.html">lesson 20</a>).</li>
+  </ol>
+  <p><strong>Open risks.</strong> OCR on the EU endpoint unconfirmed; judge drift on new report formats; analyst approval fatigue. <strong>Decisions asked.</strong> Approve the PoV; name the lead analyst as quality owner.</p>
+</details>
+
+<h2><span class="num">04</span>The 15-minute defense</h2>
+<p>11 minutes of talk, 4 minutes of challenges. One sentence per section on the slide.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Time</th><th>Say</th><th>Doc §</th></tr></thead>
+  <tbody>
+    <tr><td>0:00–1:00</td><td>Task, volume, the one decision you want today</td><td>1</td></tr>
+    <tr><td>1:00–2:30</td><td>Five criteria, one kill criterion, measured baseline</td><td>2</td></tr>
+    <tr><td>2:30–3:30</td><td>Cost per task, break-even, why review time dominates</td><td>3</td></tr>
+    <tr><td>3:30–5:30</td><td>Workflow plus bounded agent; harness; tools; abstain on missing</td><td>4, 5</td></tr>
+    <tr><td>5:30–7:00</td><td>Taxonomy, validated judges, CI gate, online evals, threshold t</td><td>6</td></tr>
+    <tr><td>7:00–8:30</td><td>Leg removed; approval design; why moderation is not the defence</td><td>7</td></tr>
+    <tr><td>8:30–9:45</td><td>EU endpoint, ZDR, what it costs and loses, exit plan</td><td>8</td></tr>
+    <tr><td>9:45–10:30</td><td>Classification, trail, retention, where traces live</td><td>9</td></tr>
+    <tr><td>10:30–11:00</td><td>Pinning, canary against control, rollback</td><td>10</td></tr>
+    <tr><td>11:00–15:00</td><td>3 or 4 challenge questions, 60 seconds each</td><td>—</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Lead each section with the decision, then the reason, then the lesson's evidence.</p>
+<p><strong>The 8 challenge questions.</strong> Answer each aloud in 60 seconds, then open it.</p>
+<details class="recall">
+  <summary>1. “Why not a full agent? The customer asked for one.”</summary>
+  <p>The steps are known for every report, so a workflow is cheaper, predictable and testable step by step. Agents add cost and compounding errors. The agent handles only the tail that fails validation, with a step cap (lesson 1).</p>
+</details>
+<details class="recall">
+  <summary>2. “How do you know 95% accuracy is not one lucky run?”</summary>
+  <p>Held-out set opened once, 3 runs per report, pass^3 reported (lesson 9). Criteria fixed before the build (lesson 2).</p>
+</details>
+<details class="recall">
+  <summary>3. “Your judge says 97% pass. Do you trust it?”</summary>
+  <p>Only with TPR and TNR on human labels, reported separately. When 5% of outputs fail, a judge that passes everything still agrees 95% of the time. Then correct the production rate for judge error (lesson 8).</p>
+</details>
+<details class="recall">
+  <summary>4. “What happens when the model doesn't find net debt?”</summary>
+  <p>It abstains: <code>null</code> plus a reason, routed to the analyst (lessons 6, 11). Threshold t = 0.9 makes a wrong value cost 9 times a right one.</p>
+</details>
+<details class="recall">
+  <summary>5. “A borrower hides an instruction in its PDF. What leaks?”</summary>
+  <p>Nothing leaves: the system has no external-communication leg (lesson 14). Moderation is input-only with no injection category, so it is not the defence.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+</details>
+<details class="recall">
+  <summary>6. “Why not self-host from day one?”</summary>
+  <p>The binding constraint is EU processing in the contract, which the regional endpoint meets. Self-hosting adds a fixed GPU cost and an ops team for 400 reports a month, and loses OCR 4.1. Self-hosting is the tested exit plan DORA requires (lesson 16).</p>
+</details>
+<details class="recall">
+  <summary>7. “Is this high-risk under the AI Act?”</summary>
+  <p>Not on the stated purpose: borrowers are companies, and Annex III 5(b) covers natural persons. Scoring guarantors or sole traders would change that. We log as if high-risk: ≥ 6 months in the bank's financial records, documentation 10 years (lesson 13). Course reading, not legal advice.</p>
+</details>
+<details class="recall">
+  <summary>8. “Mistral ships a new model next month. What breaks?”</summary>
+  <p>Nothing silently: the id is pinned to major.minor.<sup class="cite"><a href="#ref-4">4</a></sup> The new model passes the CI gate, then a canary against a simultaneous control (lesson 20). GA deprecation gives “6 months” of notice.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+</details>
+
+<h2><span class="num">05</span>Practice: find the defects</h2>
+<p>A colleague's draft. Find at least 6 defects before you click (5 minutes). Then pick the fix for each sentence.</p>
+<blockquote>We deploy an agent loop in which the model picks every step, on <code>mistral-large-latest</code>, via the global API. It reads borrower PDFs, looks up the credit file, and can fetch market data from the web. Quality: an LLM judge with 93% agreement with humans. The moderation guardrail blocks injections. Analysts approve every field one by one. Traces go to Studio Observability for the audit trail. Success: “high accuracy”.</blockquote>
+<div id="practice"></div>
+<details class="recall">
+  <summary>Answer key <span class="prompt">Count yours first.</span></summary>
+  <ol>
+    <li>Agent for a fixed-step task → workflow plus bounded agent (lesson 1).</li>
+    <li><code>-latest</code> alias → pin major.minor (lesson 20).</li>
+    <li>Global endpoint → no committed processing location; the contract needs EU (lesson 16).</li>
+    <li>Web fetch plus PDFs plus credit file = the full trifecta, and input-only moderation does not fix it → remove the external leg (lesson 14).</li>
+    <li>Judge reported by agreement → TPR and TNR on human labels (lesson 8).</li>
+    <li>Studio traces fall outside ZDR → bank-owned OTel store, ≥ 6 months (lessons 12, 13).</li>
+  </ol>
+  <p>Bonus: “high accuracy” has no metric, threshold or dataset (lesson 2); per-field approval invites fatigue (lesson 15).</p>
+</details>
+
+<p><strong>Your design doc (5 minutes).</strong> A different customer: an EU insurer extracting claims data from medical invoices (illustrative). One line per box. Copy it to your teacher for feedback.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. All values illustrative.</span></summary>
+  <ol>
+    <li>Extract invoice line items and codes for claims handlers; approve a 6-week PoV.</li>
+    <li>Field accuracy ≥ 97% on 300 held-out invoices; silent errors ≤ 0.5%; kill if the script baseline matches by week 3.</li>
+    <li>Workflow: invoice layout varies, but the steps do not.</li>
+    <li>Remove external communication: no web tools, no rendered links; the handler sends any query.</li>
+    <li>EU regional endpoint plus ZDR; health data processing location in the contract; exit plan a self-hosted open-weight model plus an OCR substitute.</li>
+    <li>Possibly: Annex III 5(c) covers risk assessment and pricing in life and health insurance for natural persons. Extraction alone may fall under a derogation, but the assessment must be documented (lesson 13). Not legal advice.</li>
+    <li>Model id pinned to major.minor, prompt in Git; CI gate → canary against control → rollout.</li>
+  </ol>
+</details>
+
+<h2><span class="num">06</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>We propose a six-week trial that automates spreading of borrower reports, with analysts approving every record and clear stop rules agreed upfront. The data is processed in the EU under contract, nothing leaves the system without a person, and we keep a full record of every decision for audit. On illustrative numbers it pays back within about five months, and we will replace those numbers with measured ones in week one.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Walk me through what happens, end to end, when Mistral deprecates the model your bank deployment is pinned to.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Detection.</strong> GA deprecation gives “6 months” of notice;<sup class="cite"><a href="#ref-4">4</a></sup> the version register flags the pinned id.</li>
+      <li><strong>Candidate.</strong> The replacement, pinned to its own major.minor. Re-run the bank's held-out extraction eval, not a leaderboard (lesson 10): field accuracy, silent errors, pass^3 (lesson 9).</li>
+      <li><strong>Judges.</strong> Re-check TPR and TNR on the human-labelled set, because the judge may itself run on the model being replaced (lesson 8).</li>
+      <li><strong>Cost.</strong> Recompute cost per task at the new price;<sup class="cite"><a href="#ref-1">1</a></sup> routing and caching may change (lesson 18).</li>
+      <li><strong>Gate.</strong> CI regression suite near 100% (lesson 9), then a canary on part of the traffic against a simultaneous control, with the previous bundle as rollback (lesson 20).</li>
+      <li><strong>Audit.</strong> The new bundle id goes into the trail and the technical documentation, kept 10 years if high-risk (lesson 13).</li>
+      <li><strong>Exit.</strong> If no API replacement meets the criteria, the DORA exit plan (a self-hosted open-weight model) is what you tested for (lesson 16).</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, Erik S. and Barry Zhang, Anthropic, 19 Dec 2024</span>
+  <span class="why">No new source today. Re-read this one (lesson 1) for the architecture argument, then the AI Evals FAQ cited in <a href="0007-evals-error-analysis.html">lessons 7 to 9</a> for the quality section. Together they answer most challenge questions. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your design doc and ask for the three hardest challenge questions. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, undated, read 2026-11-12. Price tables. “$” shown with a USD/EUR toggle; active currency not stated. Prices change.</li>
+    <li id="ref-2">Mistral AI, <a href="https://docs.mistral.ai/studio/regional-inference">“Regional inference”</a>, docs, read 2026-11-12. Tool support paraphrased.</li>
+    <li id="ref-3">Mistral AI, <a href="https://docs.mistral.ai/admin/monitor-comply/zero-data-retention">“Zero data retention”</a>, docs, read 2026-11-12. List of excluded products paraphrased.</li>
+    <li id="ref-4">Mistral AI, <a href="https://docs.mistral.ai/models/model-lifecycle">“Model lifecycle”</a>, docs, read 2026-11-12.</li>
+    <li id="ref-5">Mistral AI, <a href="https://docs.mistral.ai/studio-api/safety-moderation">“Safety and moderation”</a>, docs, read 2026-11-12. Nearest category to injection is “Jailbreaking”.</li>
+    <li id="ref-6">Mistral AI, <a href="https://docs.mistral.ai/models">models listing</a>, docs, read 2026-11-12. “All models” listing.</li>
+    <li id="ref-7">Mistral AI, <a href="https://docs.mistral.ai/studio/conversations/advanced/prompt-caching">“Prompt caching”</a>, docs, read 2026-11-12. A cache key does not guarantee a hit.</li>
+    <li id="ref-8">Mistral AI, <a href="https://docs.mistral.ai/studio/batch-processing">“Batch processing”</a>, docs, read 2026-11-12.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/resources/deprecated/finetuning">fine-tuning (deprecated)</a>, docs, read 2026-11-12.</li>
+    <li id="ref-10">AGENTS101 lessons 1 to 20, linked inline. Each carries its own primary sources; this lesson re-uses them without re-quoting.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0020-llmops-lifecycle.html">← Previous: LLMOps lifecycle</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="../index.html">Back to AGENTS101 →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0021-defects",
+  categories: [
+    { key: "workflow", label: "Workflow + bounded agent" },
+    { key: "pin", label: "Pin major.minor" },
+    { key: "eu", label: "EU regional endpoint" },
+    { key: "leg", label: "Remove the external leg" },
+    { key: "tpr", label: "Report TPR and TNR" },
+    { key: "store", label: "Bank-owned trace store" },
+    { key: "criterion", label: "Measurable criterion" },
+    { key: "batch", label: "One approval per report" }
+  ],
+  items: [
+    { text: "“An agent loop in which the model picks every step”", answer: "workflow",
+      explain: "The steps are the same for every report. A workflow is cheaper and testable step by step; a bounded agent takes only the tail (lesson 1)." },
+    { text: "“on <code>mistral-large-latest</code>”", answer: "pin",
+      explain: "An alias may bring silent changes in behaviour and pricing. Pin major.minor (lesson 20)." },
+    { text: "“via the global API”", answer: "eu",
+      explain: "The contract must state where data is processed (DORA, lesson 16). The EU regional endpoint commits to a location." },
+    { text: "“can fetch market data from the web”", answer: "leg",
+      explain: "PDFs (untrusted) plus the credit file (private) plus web access (external) is the full trifecta. Remove the external leg (lesson 14)." },
+    { text: "“an LLM judge with 93% agreement with humans”", answer: "tpr",
+      explain: "Agreement hides a judge that passes everything. Report TPR and TNR on human labels (lesson 8)." },
+    { text: "“The moderation guardrail blocks injections.”", answer: "leg",
+      explain: "Mistral's moderation is input-only and has no injection category. The defence is the missing leg, not a filter (lesson 14)." },
+    { text: "“Analysts approve every field one by one.”", answer: "batch",
+      explain: "Approval fatigue: people stop reading. One approval per report, flagged fields first (lesson 15)." },
+    { text: "“Traces go to Studio Observability for the audit trail.”", answer: "store",
+      explain: "Traces sent to Studio Observability are outside ZDR. Keep spans in the bank's own store, ≥ 6 months (lessons 12, 13)." },
+    { text: "“Success: high accuracy.”", answer: "criterion",
+      explain: "A success criterion needs a metric, a threshold and a measurement method (lesson 2)." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0021-design-doc",
+  title: "Design doc: EU insurer, medical-invoice extraction",
+  fields: [
+    { key: "usecase", label: "1. Use case and decision asked", hint: "Task, role, the one decision you want today.", rows: 1 },
+    { key: "criteria", label: "2. Two success criteria and a kill criterion", hint: "Metric, threshold, dataset. Kill: state and date.", rows: 2 },
+    { key: "arch", label: "3. Script, workflow or agent, and the one reason", hint: "Who decides the next step?", rows: 1 },
+    { key: "trifecta", label: "4. Which trifecta leg do you remove, with which control?", hint: "Private data, untrusted content, external communication.", rows: 1 },
+    { key: "hosting", label: "5. Hosting, binding constraint and exit plan", hint: "Where data is processed; how you would leave.", rows: 2 },
+    { key: "risk", label: "6. High-risk under Annex III? Why, in one line", hint: "Who is affected: natural persons or companies?", rows: 1 },
+    { key: "release", label: "7. What is pinned, and how a change reaches production", hint: "Version bundle, CI gate, canary.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0021",
+  questions: [
+    { q: "Which hosting choice does the model answer make, and why?",
+      options: [
+        "Self-hosted first: every regulated bank must operate GPUs",
+        "Global endpoint: the batch discount halves token costs",
+        "EU endpoint: the contract fixes the processing location",
+        "Air-gapped on-prem: reports may never leave the building"
+      ],
+      answer: 2,
+      explain: "DORA requires the contract to state where data is processed. The EU regional endpoint meets that; self-hosting is the tested exit plan." },
+    { q: "Lesson 2. What does a kill criterion do?",
+      options: [
+        "It stops the PoV at a pre-agreed result",
+        "It sets the score the PoV must achieve",
+        "It sets the date the vendor must deliver",
+        "It caps the budget that finance will set"
+      ],
+      answer: 0,
+      explain: "A kill criterion is a pre-agreed result that stops the PoV. It is set with the goal, before the work starts." },
+    { q: "A borrower plants an instruction in its annual report. Which control actually prevents a leak?",
+      options: [
+        "Turn on the moderation guardrail for every request",
+        "Tell the system prompt to ignore document instructions",
+        "Raise the abstention threshold to answer fewer fields",
+        "Give the agent no tool that communicates externally"
+      ],
+      answer: 3,
+      explain: "Without the external-communication leg, the injected instruction has no way out. Mistral's moderation is input-only with no injection category." },
+    { q: "Lesson 12. What is a span?",
+      options: [
+        "The entire record of one run, from start to end",
+        "One timed step inside a trace, like a model call",
+        "A metric that counts tokens of all requests per hour",
+        "An alert that fires when the error budget burns fast"
+      ],
+      answer: 1,
+      explain: "A span is one timed step inside a trace, such as a single model or tool call. The whole run is the trace." },
+    { q: "In the model answer, what dominates cost per task?",
+      options: [
+        "Input tokens, as each report sends about half a million",
+        "The 1.1× regional premium on all input and output tokens",
+        "Analyst review time and error cost, not tokens or OCR",
+        "OCR pages, since every report has 150 pages to read"
+      ],
+      answer: 2,
+      explain: "Review and errors are 96.5% of $27.97. Model and OCR are about $1, and the EU premium moves cost per task by under 0.4%." },
+    { q: "Why is the main path a workflow and not an agent?",
+      options: [
+        "Every report requires the same steps, so code can fix them",
+        "Agents can't call tools, so they can't read the report pages",
+        "Workflows need no evals, so a review takes far less time",
+        "The EU endpoint blocks agents, so no other design can run"
+      ],
+      answer: 0,
+      explain: "When the steps are known in advance, the developer fixes the path. The regional endpoint lacks the Agents API, but a self-run harness could still be an agent." }
+  ]
+});
+</script>
+</body>
+</html>

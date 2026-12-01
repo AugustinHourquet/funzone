@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLMOps lifecycle</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 20 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>LLMOps lifecycle</h1>
+<p class="subtitle">Version everything that changes behaviour, release it to a slice first, roll back fast, and write it up without blame.</p>
+
+<div class="win"><strong>Today's win:</strong> you write a one-page blameless postmortem for an agent regression. It names the version bundle that changed, how the regression was detected, the rollback, and at least three owned action items, including one new regression task and one change to how releases are versioned or canaried.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A new release gets 10% of 4,000 daily reports for one day. Its error rate is 4%; the old version's is 2%. Is that enough evidence to roll back?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>What a release changes</h2>
+<p>An <a href="../reference/glossary.html#agent">agent</a> is a <a href="../reference/glossary.html#model">model</a> plus a <a href="../reference/glossary.html#harness">harness</a>. A release can change either half. This course calls the set of everything that can change an agent's behaviour, released and rolled back together, a <strong>version bundle</strong>: model identifier, prompts, <a href="../reference/glossary.html#tool">tool</a> schemas, retrieval index snapshot, harness config and online <a href="../reference/glossary.html#judge">judge</a>. Use "release" for the act of shipping a bundle.</p>
+<p>Hamel Husain stores prompts in Git: “This treats them as software artifacts that are versioned, reviewed, and deployed atomically with the application code.”<sup class="cite"><a href="#ref-4">4</a></sup> Do the same for every row of the bundle. Write the bundle id on every <a href="../reference/glossary.html#trace">trace</a> (<a href="0012-observability-monitoring.html">lesson 12</a>) and every stored record (<a href="0013-auditability-governance.html">lesson 13</a>), so any figure leads back to its bundle.</p>
+
+<h2><span class="num">02</span>Things change when you deploy nothing</h2>
+<p><strong>Model aliases move.</strong> Mistral's lifecycle policy, read 2026-11-12, defines three alias types for GA models.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Alias</th><th>Points to</th></tr></thead>
+  <tbody>
+    <tr><td><code>model-name-latest</code></td><td>“Latest version, across generations”</td></tr>
+    <tr><td><code>model-name-major</code></td><td>“Latest minor version of that major generation”</td></tr>
+    <tr><td><code>model-name-major-minor</code></td><td>“Fixed major and minor version”</td></tr>
+  </tbody>
+</table>
+</div>
+<p>The policy warns: “Using an alias may expose you to silent updates in model behavior and pricing.” It recommends you “pin your deployment to a specific major.minor version identifier.”<sup class="cite"><a href="#ref-1">1</a></sup> <strong>Pinning</strong> means calling that fixed identifier, so the provider cannot change the model under you.</p>
+<p><strong>Pinned models retire.</strong> Deprecation is announced “as soon as a replacement model is available.” The policy's table gives six months' notice for GA models and one month for Labs, Public Preview and third-party models. After retirement, “requests to its identifiers fail with a <code>404</code> error.”<sup class="cite"><a href="#ref-1">1</a></sup> Example listed on 2026-11-12: Mistral Large 3, API <code>mistral-large-2512</code>, deprecated 31 Oct 2026, retiring 30 Apr 2027, replacement Mistral Large 4.<sup class="cite"><a href="#ref-2">2</a></sup> Your rollback target has an expiry date.</p>
+<p><strong>Infrastructure regresses too.</strong> Anthropic reported on its own incident (17 Sep 2025, vendor self-report): “Between August and early September, three infrastructure bugs intermittently degraded Claude's response quality.” The first affected about 0.8% of Sonnet 4 requests; at the worst hour, 16%.<sup class="cite"><a href="#ref-9">9</a></sup> “The evaluations we ran simply didn't capture the degradation users were reporting”, and privacy controls limited how engineers could read user interactions.<sup class="cite"><a href="#ref-9">9</a></sup> No model or prompt changed. At a regulated customer, limited trace access is normal.</p>
+<p><strong>Offline <a href="../reference/glossary.html#eval">evals</a> are the first line, not the last.</strong> Automated evals run “on each agent change and model upgrade”, but “no single evaluation layer catches every issue.”<sup class="cite"><a href="#ref-5">5</a></sup> This lesson starts where the <a href="0009-evals-agents-ci-gates.html">lesson 9</a> CI gate has passed.</p>
+
+<h2><span class="num">03</span>Canary and rollback</h2>
+<p>Google's SRE Workbook: “We define canarying as a partial and time-limited deployment of a change in a service and its evaluation.” The part that receives the change is “the canary”; the rest is “the control”.<sup class="cite"><a href="#ref-6">6</a></sup> This is general SRE practice from 2018. Applying it to a prompt, model identifier, tool schema or index is this course's reading of a line that extends the principles to “any type of change to your service, not just software releases.”<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<ul>
+  <li><strong>Compare at the same time.</strong> “Because time is one of the biggest sources of change in observed metrics,” a before/after comparison cannot separate the release from the week.<sup class="cite"><a href="#ref-6">6</a></sup></li>
+  <li><strong>Big and long enough.</strong> “Terminating a canary deployment after receiving just a handful of queries doesn't provide a useful signal”.<sup class="cite"><a href="#ref-6">6</a></sup></li>
+  <li><strong>Few metrics.</strong> “perhaps no more than a dozen”, each able to indicate problems.<sup class="cite"><a href="#ref-6">6</a></sup></li>
+  <li><strong>One at a time.</strong> “We strongly advise running only one canary deployment at a time.”<sup class="cite"><a href="#ref-6">6</a></sup></li>
+  <li><strong>On failure:</strong> “pause and roll back the deployment, or perhaps contact a human”.<sup class="cite"><a href="#ref-6">6</a></sup></li>
+</ul>
+<p><strong>Rollback</strong> means returning production to the last known-good version bundle. If the model identifier lives in the bundle, rollback is a config change.</p>
+<p><strong>Is the canary big enough?</strong> The calculator uses the standard pooled two-proportion z-test, not taken from the sources. It assumes independent reports; reports from one company or template are correlated, so the real z is lower. Defaults are illustrative.</p>
+<div id="calc"></div>
+<details class="recall">
+  <summary>Check the prediction <span class="prompt">Set the duration to 1 day first.</span></summary>
+  <p>Two days: 800 canary reports against 7,200 control, z ≈ 3.66, roll back. One day: 400 against 3,600, z ≈ 2.59, not distinguishable at a threshold of 3. Same defect, half the data, no verdict. Damage over two days: 16 extra bad records under the canary, 160 at full rollout. The canary cuts damage tenfold for two days of delay.</p>
+</details>
+
+<h2><span class="num">04</span>Worked example: the scale bug</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Volumes, rates, dates, durations and thresholds below are illustrative. The alias move is hypothetical: no page this course opened says when <code>mistral-large-latest</code> last moved.</p>
+</div>
+<p>An ARES-like agent extracts net debt, EBITDA and lease liabilities with page citations from 4,000 reports a day. Production calls <code>mistral-large-latest</code>, and the alias moves to a new generation. Nobody deployed, so no CI gate or canary ran. The new model reads “in thousands of euros” headers differently: 7% of records are written 1,000× too small. The online judge samples 5% of traces, but its criterion is “figure supported by cited page”, which a correctly copied, wrongly scaled number passes. An analyst reports it on day 4. Affected: 4,000 × 4 × 0.07 ≈ 1,120 records.</p>
+<p><strong>Rollback.</strong> Pin the previous <code>major.minor</code> identifier. Re-run the 1,120 reports, found through the bundle id on each record.</p>
+<p><strong>The upgrade, done properly.</strong> Pin the new model by <code>major.minor</code>. The CI regression suite passes, plus a new task with a “thousands” header. Canary: 10% of reports for 2 days against a simultaneous 90% control. Six metrics: schema-valid rate; a code magnitude check (net debt between 0.1× and 10× last year's); judge pass rate; <a href="../reference/glossary.html#abstention">abstention</a> rate; <a href="../reference/glossary.html#cost-per-task">cost per task</a>; p95 latency. Roll back if any of the first three is worse than control with z ≥ 3, or cost per task rises over 30%. Otherwise promote to 50%, then 100%.</p>
+<p>Price belongs in the canary too: the alias warning names pricing. Mistral Large 4 lists $0.7 input and $2.1 output per million tokens (USD, Mistral docs pricing page, read 2026-11-12; prices change). Large 3 has no price on that page.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p>After release, run evaluators on sampled live traces with confidence intervals: “If the lower bound crosses your threshold, investigate further.” Then “add representative examples to your CI dataset.”<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<h2><span class="num">05</span>The postmortem</h2>
+<p>Google's SRE book defines a postmortem as a written record of an incident: its impact, the actions taken, the root causes and the follow-up actions.<sup class="cite"><a href="#ref-7">7</a></sup> Its triggers are agreed before any incident. They include “Data loss of any kind”, “On-call engineer intervention (release rollback, rerouting of traffic, etc.)” and “A monitoring failure (which usually implies manual incident discovery)”.<sup class="cite"><a href="#ref-7">7</a></sup> The scale bug hits all three.</p>
+<p>A blameless postmortem “assumes that everyone involved in an incident had good intentions and did the right thing”.<sup class="cite"><a href="#ref-7">7</a></sup> The workbook's good example runs: metadata, executive summary, problem summary, detection and resolution, impact, root causes and trigger, timeline, lessons learned (went well, went poorly, where we got lucky), action items.<sup class="cite"><a href="#ref-8">8</a></sup> Action items need an owner and a priority. “To our users, a postmortem without subsequent action is indistinguishable from no postmortem.”<sup class="cite"><a href="#ref-8">8</a></sup></p>
+
+<h2><span class="num">06</span>Practice: what is the next move?</h2>
+<p>Same extraction agent. Pick one move per situation.</p>
+<div id="practice"></div>
+
+<h2><span class="num">07</span>Quiz</h2>
+<div id="quiz"></div>
+
+<h2><span class="num">08</span>Your postmortem (5 minutes)</h2>
+<p>One regression: yours from ARES, or the scale bug. Copy it to your teacher for feedback.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. Scale bug; all numbers illustrative.</span></summary>
+  <ul>
+    <li><strong>Title.</strong> Net debt written 1,000× too small after model alias moved. Owner: ARES on-call lead. Status: action items in progress.</li>
+    <li><strong>Dates.</strong> Day 0 alias moves → day 4 analyst report → day 4 + 2 h pinned.</li>
+    <li><strong>Impact.</strong> About 1,120 records wrong (7% of 16,000). None sent to a regulator. Re-run done day 5.</li>
+    <li><strong>Bundle change.</strong> Model only: <code>mistral-large-latest</code> resolved to a new generation. Prompt, tools, index unchanged.</li>
+    <li><strong>Trigger and root cause.</strong> The alias moved. Production called an unpinned alias, so a model change bypassed the CI gate and the canary.</li>
+    <li><strong>Detection.</strong> An analyst. The online judge checked support by the cited page, not scale. No magnitude check existed.</li>
+    <li><strong>Rollback.</strong> Pinned the previous <code>major.minor</code> in config; 2 h to deploy and confirm on 50 reports.</li>
+    <li><strong>Went well / poorly / lucky.</strong> Bundle id on every record made affected rows queryable in minutes. Four days to detect. No downstream filing used the figures.</li>
+    <li><strong>Action items.</strong>
+      <ol>
+        <li>Pin every model to <code>major.minor</code>; CI fails on any <code>-latest</code> in config. Owner: platform. P0, prevent.</li>
+        <li>Add the magnitude check as a canary metric and 10 “thousands” header tasks to the regression suite. Owner: evals. P1, detect.</li>
+        <li>Alert at each pinned model's deprecation notice; upgrade through a 10% canary for 2 days. Owner: strategist. P2, prevent.</li>
+      </ol>
+    </li>
+  </ul>
+</details>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Every change to the extraction agent, including a new model version from the vendor, goes to one in ten reports first and is compared side by side with the current version before anyone else sees it. If it is worse, we switch back at once, and the damage is limited to a tenth of two days' volume. When something does slip through, we write it up without blame, fix the process, and add the case to our release tests so it cannot happen the same way twice.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your customer, a bank, reports that extracted figures got worse last week. No one on your team deployed anything. Walk me through the first hour and the following week.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>First hour: mitigate before diagnosing.</strong> Diff the version bundle on last week's traces against today's: model identifier, prompt commit, tool schemas, index snapshot, harness config. If the model is called through an alias, assume it moved: Mistral warns of “silent updates in model behavior and pricing”.<sup class="cite"><a href="#ref-1">1</a></sup> Pin the last known-good <code>major.minor</code> and confirm on a sample of reports.</li>
+      <li><strong>Identical bundle?</strong> Suspect the serving side. Anthropic's 2025 regression came from three intermittent infrastructure bugs, not a model change.<sup class="cite"><a href="#ref-9">9</a></sup> Open a provider ticket with trace ids; check whether the defect correlates with a platform or region.</li>
+      <li><strong>Size the impact.</strong> Which records and dates, from the bundle id on each record. Re-run them under the pinned version.</li>
+      <li><strong>The week.</strong> A blameless postmortem with timeline, detection gap and owned actions.<sup class="cite"><a href="#ref-7">7</a>, <a href="#ref-8">8</a></sup> Expected actions: pin all models; treat any version change as a release through the CI gate and a canary with a simultaneous control;<sup class="cite"><a href="#ref-6">6</a></sup> add a code check that would have caught the defect as a canary metric and a regression task;<sup class="cite"><a href="#ref-4">4</a></sup> review why the online judge missed it.</li>
+      <li><strong>Regulated-customer angle.</strong> Privacy limits who can read production traces,<sup class="cite"><a href="#ref-9">9</a></sup> so agree in advance on a redacted trace sample and a named reviewer at the customer.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://sre.google/workbook/canarying-releases/">“Canarying Releases”</a>, Google SRE Workbook, chapter 16</span>
+  <span class="why">Canary versus control, why before/after comparisons fail, metric count, size and duration. Then read Anthropic's “A postmortem of three recent issues” (17 Sep 2025), the only real LLM quality-regression postmortem this course opened. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your postmortem and ask which action item is weakest. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://docs.mistral.ai/models/model-lifecycle">“Model lifecycle policy”</a>, docs, undated, read 2026-11-12. Lifecycle stages table; aliases section. Notice periods paraphrased from a table.</li>
+    <li id="ref-2">Mistral AI, <a href="https://docs.mistral.ai/models">“Models Overview”</a>, docs, undated, read 2026-11-12. “Deprecated &amp; retired models” table.</li>
+    <li id="ref-3">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">“API pricing”</a>, docs, read 2026-11-12. Generalist models table. The page has a USD/EUR toggle; confirm the currency by eye. Prices change.</li>
+    <li id="ref-4">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, 18 Sep 2026, modified 21 Sep 2026. “Q: How should I version and manage prompts?”; “Q: How are evaluations used differently in CI/CD vs. monitoring production?”</li>
+    <li id="ref-5">Mikaela Grace, Jeremy Hadfield, Rodrigo Olivares and Jiri De Jonghe, Anthropic, <a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">“Demystifying evals for AI agents”</a>, 9 Jan 2026. “Capability vs. regression evals”; “How evals fit with other methods”.</li>
+    <li id="ref-6">Alec Warner and Štěpán Davidovič, with Alex Hidalgo, Betsy Beyer, Kyle Smith and Matt Duftler, <a href="https://sre.google/workbook/canarying-releases/">“Canarying Releases”</a>, <em>The Site Reliability Workbook</em>, ch. 16, Google / O'Reilly, 2018.</li>
+    <li id="ref-7">John Lunney and Sue Lueder, ed. Gary O'Connor, <a href="https://sre.google/sre-book/postmortem-culture/">“Postmortem Culture: Learning from Failure”</a>, <em>Site Reliability Engineering</em>, ch. 15, Google / O'Reilly, 2017. Definition paraphrased.</li>
+    <li id="ref-8">Daniel Rogers, Murali Suriar, Sue Lueder, Pranjal Deo and Divya Sudhakar, with Gary O'Connor and Dave Rensin, <a href="https://sre.google/workbook/postmortem-culture/">“Postmortem Culture: Learning from Failure”</a>, <em>The Site Reliability Workbook</em>, ch. 10, Google / O'Reilly, 2018. Example structure paraphrased.</li>
+    <li id="ref-9">Sam McAllister, Anthropic, <a href="https://www.anthropic.com/engineering/a-postmortem-of-three-recent-issues">“A postmortem of three recent issues”</a>, 17 Sep 2025. A vendor writing about its own incident.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0019-customization-decision-tree.html">← Previous: customization decision tree</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0021-capstone-design-review.html">Next: capstone design review →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+/* Canary size check: pooled two-proportion z-test, assumes independent reports. Rates and share are entered in %. */
+function canaryCase(v) {
+  var share = v.share / 100, pc = v.p_control / 100, pk = v.p_canary / 100;
+  var total = v.per_day * v.days;
+  var nCanary = total * share;
+  var nControl = total * (1 - share);
+  var pooled = (pc * nControl + pk * nCanary) / (nCanary + nControl);
+  var se = (nCanary > 0 && nControl > 0) ? Math.sqrt(pooled * (1 - pooled) * (1 / nCanary + 1 / nControl)) : NaN;
+  return {
+    nCanary: nCanary,
+    nControl: nControl,
+    z: (pk - pc) / se,
+    extraCanary: nCanary * (pk - pc),
+    extraFull: total * (pk - pc)
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "per_day", label: "Reports per day", value: 4000, min: 0, step: 100, unit: "illustrative" },
+    { key: "share", label: "Canary traffic share", value: 10, min: 0, max: 100, step: 1, unit: "% · illustrative" },
+    { key: "days", label: "Canary duration", value: 2, min: 0, step: 0.5, unit: "days · illustrative" },
+    { key: "p_control", label: "Control error rate", value: 2, min: 0, max: 100, step: 0.5, unit: "% · illustrative" },
+    { key: "p_canary", label: "Canary error rate", value: 4, min: 0, max: 100, step: 0.5, unit: "% · illustrative" },
+    { key: "z_threshold", label: "Roll back if z ≥", value: 3, min: 0, step: 0.5, unit: "illustrative" }
+  ],
+  outputs: [
+    { label: "Canary reports",
+      compute: function (v) { return canaryCase(v).nCanary; },
+      format: Calc.fmt.number(0) },
+    { label: "Control reports",
+      compute: function (v) { return canaryCase(v).nControl; },
+      format: Calc.fmt.number(0) },
+    { label: "z (assumes independent reports)",
+      compute: function (v) { return canaryCase(v).z; },
+      format: Calc.fmt.number(2) },
+    { label: "Verdict",
+      compute: function (v) { return canaryCase(v).z - v.z_threshold; },
+      format: function (x) { return !isFinite(x) ? "n/a" : (x >= 0 ? "Roll back" : "Not distinguishable yet"); },
+      state: function (x) { return isFinite(x) && x >= 0 ? "bad" : null; } },
+    { label: "Extra bad records under the canary",
+      compute: function (v) { return canaryCase(v).extraCanary; },
+      format: Calc.fmt.number(0) },
+    { label: "Extra bad records at full rollout, same days",
+      compute: function (v) { return canaryCase(v).extraFull; },
+      format: Calc.fmt.number(0) }
+  ]
+});
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0020-classify",
+  categories: [
+    { key: "pin", label: "Pin" },
+    { key: "ci", label: "CI gate" },
+    { key: "canary", label: "Canary" },
+    { key: "rollback", label: "Roll back" },
+    { key: "postmortem", label: "Postmortem" }
+  ],
+  items: [
+    { text: "Production config calls <code>mistral-large-latest</code>.", answer: "pin",
+      explain: "The <code>-latest</code> alias follows the latest version across generations. Pin a <code>major.minor</code> identifier." },
+    { text: "A new prompt passes 40 of 40 regression tasks offline. What next?", answer: "canary",
+      explain: "Offline evals are the first line. Next is a partial, time-limited release against a simultaneous control." },
+    { text: "Canary magnitude-check failures are 4% against 2% in the control, z ≈ 3.66.", answer: "rollback",
+      explain: "The canary is worse than control above the threshold: pause and roll back." },
+    { text: "An analyst, not monitoring, found 1,120 wrong records.", answer: "postmortem",
+      explain: "Data loss and a monitoring failure are both postmortem triggers in Google's SRE book." },
+    { text: "Mistral announces deprecation of the model you pinned.", answer: "pin",
+      explain: "Plan the next pinned version now. GA models get six months' notice; after retirement, calls return 404." },
+    { text: "The scale bug is fixed. How do you stop it recurring?", answer: "ci",
+      explain: "Add representative failures to the CI dataset as regression tasks." },
+    { text: "Two teams want to canary a new prompt and a new index this week.", answer: "canary",
+      explain: "Canary both, one after the other: the SRE Workbook strongly advises one canary deployment at a time." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0020",
+  questions: [
+    { q: "Your agent calls <code>mistral-large-latest</code>. Per Mistral's lifecycle policy, what does that alias follow?",
+      options: [
+        "Latest minor within one generation",
+        "The latest version across generations",
+        "One fixed major.minor model identifier",
+        "Version active at account creation"
+      ],
+      answer: 1,
+      explain: "<code>-latest</code> is “Latest version, across generations”. <code>-major</code> follows the latest minor of one generation; <code>major-minor</code> is fixed." },
+    { q: "Why run the canary and the control at the same time?",
+      options: [
+        "Sharing traffic halves the release costs",
+        "Control traffic retrains the new model",
+        "Regulators require two copies in parallel",
+        "Time alone changes the observed metrics"
+      ],
+      answer: 3,
+      explain: "Time is one of the biggest sources of change in observed metrics. A before/after comparison mixes the release with the week." },
+    { q: "A canary gets 10% of 4,000 daily reports for half a day. What is the main risk?",
+      options: [
+        "Too few reports to show a regression",
+        "Too many reports exposed to the defect",
+        "The control results go out of date",
+        "The model alias may move once again"
+      ],
+      answer: 0,
+      explain: "200 reports. A canary stopped after a handful of queries gives no useful signal." },
+    { q: "What makes a postmortem useful to the customer?",
+      options: [
+        "Naming the engineer who broke production",
+        "Detailed charts of every single metric",
+        "Owned action items with set priorities",
+        "Circulating it only within the team"
+      ],
+      answer: 2,
+      explain: "Postmortems are blameless. “To our users, a postmortem without subsequent action is indistinguishable from no postmortem.”" },
+    { q: "Lesson 7. What comes before writing any automated eval?",
+      options: [
+        "Choosing the cheapest model available today",
+        "Running one public benchmark against it",
+        "Setting the canary traffic share first",
+        "Reading traces and grouping the failures"
+      ],
+      answer: 3,
+      explain: "That is error analysis: read traces, note what went wrong, group the notes into failure categories." },
+    { q: "Lessons 1 and 15. What is a guardrail in this course?",
+      options: [
+        "A prompt line that asks for caution",
+        "A check outside the model that blocks",
+        "A judge that scores each sampled trace",
+        "A model that is fine-tuned to refuse"
+      ],
+      answer: 1,
+      explain: "A guardrail runs outside the model, on its input or output, and can block, rewrite or escalate." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0020-postmortem",
+  title: "Postmortem",
+  fields: [
+    { key: "title", label: "1. Title, owner, status", hint: "One line each.", rows: 1 },
+    { key: "dates", label: "2. Dates", hint: "Start → detected → mitigated.", rows: 1 },
+    { key: "impact", label: "3. Impact", hint: "Records, users, money.", rows: 2 },
+    { key: "bundle", label: "4. Bundle that changed", hint: "Model id, prompt, tools, index, harness, infrastructure.", rows: 2 },
+    { key: "cause", label: "5. Trigger and root cause", hint: "What changed; why it could hurt you.", rows: 2 },
+    { key: "detection", label: "6. Detection", hint: "Who or what noticed, and why monitoring did not.", rows: 2 },
+    { key: "rollback", label: "7. Rollback or mitigation", hint: "What, and how long it took.", rows: 2 },
+    { key: "lessons", label: "8. Went well / went poorly / where we got lucky", hint: "One line each.", rows: 3 },
+    { key: "actions", label: "9. Action items", hint: "At least three. Owner, priority, type (prevent / detect / mitigate). One new regression task; one change to versioning or canary.", rows: 4 }
+  ]
+});
+</script>
+</body>
+</html>

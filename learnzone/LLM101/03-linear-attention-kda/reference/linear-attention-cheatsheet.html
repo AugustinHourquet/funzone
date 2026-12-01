@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linear Attention Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Linear Attention · Reference</p>
+<h1>Linear attention to KDA cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>The core claim</h2>
+  <p>Replace softmax with a kernel similarity φ(<span class="q">q</span>)·φ(<span class="k">k</span>) and attention factorises. A causal layer becomes an RNN whose state is a fixed <var>d<sub>k</sub></var>×<var>d<sub>v</sub></var> matrix: no growing KV cache, O(<var>n</var>) instead of O(<var>n</var>²). The price is lossy, finite memory.</p>
+  <p class="from">Lesson <a href="../lessons/0001-linear-attention-as-an-rnn.html">01</a> · source: <a href="https://arxiv.org/abs/2006.16236">Katharopoulos et al. 2020</a></p>
+</section>
+
+<section class="card">
+  <h2>The bracket swap</h2>
+  <p class="math">( φ(<span class="q">Q</span>) φ(<span class="k">K</span>)<sup>⊤</sup> ) <span class="v">V</span> = φ(<span class="q">Q</span>) ( φ(<span class="k">K</span>)<sup>⊤</sup> <span class="v">V</span> )</p>
+  <p>Left: builds <var>n</var>×<var>n</var>, about <var>n</var>²<var>d</var> work. Right: builds <var>d<sub>k</sub></var>×<var>d<sub>v</sub></var>, about <var>n</var><var>d</var>² work. Softmax blocks it (row-wise non-linear normalisation; exp kernel is infinite-dimensional). Paper’s map: φ(<var>x</var>) = elu(<var>x</var>) + 1.</p>
+</section>
+
+<section class="card">
+  <h2>Recurrent form (causal)</h2>
+<pre>S = S + outer(phi(k_t), v_t)        # (d_k, d_v), starts at 0
+z = z + phi(k_t)                    # (d_k,)   normaliser (paper only)
+o = (phi(q_t) @ S) / (phi(q_t) @ z) # (d_v,)
+# simplified (later papers): S += k v^T ; o = S^T q</pre>
+  <p>Parallel form: <code>s = tril(phi(Q) @ phi(K).T)</code>, <code>out = (s @ V) / s.sum(1)</code>. Same numbers, two ways to compute. Exercise: <code>exercises/l0001_parallel_vs_recurrent.py</code></p>
+</section>
+
+<section class="card">
+  <h2>KV cache vs linear state (per head)</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>KV cache</th><th>Linear state</th></tr>
+    <tr><td>Memory</td><td>2 · <var>t</var> · <var>d</var>, grows</td><td><var>d<sub>k</sub></var> · <var>d<sub>v</sub></var>, fixed (128×128 = 16,384 in Kimi Linear)</td></tr>
+    <tr><td>Recall</td><td>exact lookup</td><td>blend; capacity limited</td></tr>
+    <tr><td>Whole sequence</td><td>O(<var>n</var>²)</td><td>O(<var>n</var>)</td></tr>
+  </table>
+  </div>
+  <p>Break-even per head at <var>d</var> = 128: 256<var>t</var> &gt; 16,384 when <var>t</var> &gt; 64. Gain is about long context, not short.</p>
+</section>
+
+<section class="card">
+  <h2>The update rules (Kimi notation: <b>S</b> is <var>d<sub>k</sub></var>×<var>d<sub>v</sub></var>, read <b>S</b><sup>⊤</sup><span class="q">q</span>)</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Model</th><th>Update</th><th>Gate</th></tr>
+    <tr><td>Linear attn</td><td><b>S</b> + <span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>none</td></tr>
+    <tr><td>Mamba2</td><td>α<b>S</b> + <span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>scalar</td></tr>
+    <tr><td>DeltaNet</td><td>(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>none</td></tr>
+    <tr><td>Gated DeltaNet</td><td>α(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>scalar per head</td></tr>
+    <tr><td><b>KDA</b></td><td>(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)Diag(<b>α</b>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>vector per key channel</td></tr>
+  </table>
+  </div>
+  <p>Gated DeltaNet’s paper stores <b>S</b> transposed (<var>d<sub>v</sub></var>×<var>d<sub>k</sub></var>). Delta rule in “read, compare, correct” form: <b>S</b> ← <b>S</b> + β <span class="k">k</span>(<span class="v">v</span> − <b>S</b><sup>⊤</sup><span class="k">k</span>)<sup>⊤</sup>, one gradient step on ½‖<b>S</b><sup>⊤</sup><span class="k">k</span> − <span class="v">v</span>‖². With ‖<span class="k">k</span>‖ = 1, β = 1: exact overwrite. Gate α → 0 clears memory, α → 1 is the pure delta rule. Exercise: <code>exercises/l0002_delta_rule_step.py</code></p>
+  <p class="from">Lesson <a href="../lessons/0002-gating-delta-rule-and-kda.html">02</a> · sources: <a href="https://arxiv.org/abs/2412.06464">Gated DeltaNet</a>, <a href="https://arxiv.org/abs/2510.26692">Kimi Linear</a></p>
+</section>
+
+<section class="card">
+  <h2>Kimi Linear in numbers</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Item</th><th>Value</th></tr>
+    <tr><td>Layout</td><td>3 KDA layers : 1 MLA layer (layerwise); NoPE in MLA layers</td></tr>
+    <tr><td>Released model</td><td>48B total, 3B activated; 5.7T tokens; up to 1M context</td></tr>
+    <tr><td>Per-head KDA state</td><td>128 × 128, independent of length</td></tr>
+    <tr><td>KV cache</td><td>up to 75% lower (1 in 4 layers keeps a cache: our reading)</td></tr>
+    <tr><td>Decoding at 1M</td><td>“up to 6×” throughput; TPOT 1.84 ms vs 11.48 ms for MLA; batch behind 6× not stated; batch-1 chart ~2×</td></tr>
+    <tr><td>Prefill</td><td>2.3× at 512k, 2.9× at 1M vs MLA</td></tr>
+    <tr><td>Quality (same recipe, 1.4T)</td><td>MMLU-Pro 51.0 vs 47.2; RULER@128k 84.3 vs 81.3</td></tr>
+    <tr><td>Ratio ablation (val PPL, lower better)</td><td>3:1 5.65 · 1:1 5.66 · 7:1 5.70 · 15:1 5.82 · full attn 5.77</td></tr>
+  </table>
+  </div>
+  <p class="from">source: <a href="https://arxiv.org/abs/2510.26692">Kimi Linear report</a>, <a href="https://github.com/MoonshotAI/Kimi-Linear">repo</a>. Connects to <a href="../../01-kv-caching/reference/kv-cache-cheatsheet.html">the KV cache cheat sheet</a>: its memory formula applies only to the full-attention layers.</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“Drop the softmax and attention factorises: φ(Q)(φ(K)ᵀV) builds one d×d state instead of an n×n matrix. Causal, that is an RNN with a fixed-size state, so no growing KV cache and O(n) cost, but memory is finite and recall is weaker.”</em></p>
+  <p><em>“The delta rule reads what the state predicts for k and writes only the error, so it can overwrite. Gating adds forgetting. KDA makes the gate a vector, one decay per key channel. Kimi Linear stacks three KDA layers per full-attention layer to keep exact recall while cutting KV cache by up to 75%.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KL Definition and Direction</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/kl-fit.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">KL Divergence · Lesson 01 · ~30 min · <a href="../reference/kl-divergence-cheatsheet.html">cheat sheet</a></p>
+<h1>KL divergence: the price of the wrong model</h1>
+<p class="subtitle">One formula, one identity, and the direction question every interviewer asks.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> write KL and cross-entropy from memory, state <em>H(P,Q) = H(P) + KL(P‖Q)</em> and use it to explain why training with cross-entropy is minimising a KL, then say in two sentences why forward KL <em>covers</em> modes and reverse KL <em>seeks</em> one.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">P = [0.5, 0.5] and Q = [0.9, 0.1]. Is KL(P‖Q) bigger than, smaller than, or equal to KL(Q‖P)?</span>
+  </summary>
+  <p>Hold your guess. Section 01 gives the numbers.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The definition, read as an expectation</h2>
+
+<p>For two discrete distributions over the same outcomes:</p>
+
+<p class="math">KL(P ‖ Q) = Σ<sub>x</sub> P(x) log( P(x) / Q(x) ) = E<sub>x∼P</sub>[ log P(x) − log Q(x) ]</p>
+
+<p>Read the second form aloud: <em>sample from P, and average the log-ratio of the two probabilities.</em>
+The distribution in the first slot is the one you sample from.
+A useful reading: KL is the excess cost incurred if model Q is used to describe data that actually follow P.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Four facts to know cold:</p>
+<ul>
+  <li><b>Never negative</b>, and zero only when P = Q. This is Gibbs’ inequality.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><b>Not symmetric.</b> The word “divergence” rather than “distance” is a reminder that P and Q are not interchangeable.<sup class="cite"><a href="#ref-1">1</a></sup></li>
+  <li><b>Infinite if Q(x) = 0 where P(x) &gt; 0.</b> The log of P/0 blows up, and you were sampling from P, so you will hit it. Terms with P(x) = 0 contribute 0.</li>
+  <li><b>Units:</b> natural log gives nats, log base 2 gives bits.</li>
+</ul>
+
+<p>The prediction: with P = [0.5, 0.5] and Q = [0.9, 0.1],
+KL(P‖Q) = 0.5 ln(0.5/0.9) + 0.5 ln(0.5/0.1) ≈ <b>0.511</b> nats, but KL(Q‖P) = 0.9 ln(0.9/0.5) + 0.1 ln(0.1/0.5) ≈ <b>0.368</b> nats. Swapping the arguments changes the answer.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Entropy, cross-entropy, and your training loss</h2>
+
+<p><b>Entropy</b> is H(P) = −Σ P log P, the best achievable average log-loss on data from P.
+<b>Cross-entropy</b> is H(P,Q) = −Σ P log Q, the average log-loss when you score data from P with model Q.
+Subtract, and KL falls out:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">H(P, Q) = H(P) + KL(P ‖ Q)</p>
+
+<p>Check with the numbers above: H(P) = ln 2 ≈ 0.693, and H(P,Q) = −0.5 ln 0.9 − 0.5 ln 0.1 ≈ 1.204. Indeed 0.693 + 0.511 = 1.204.</p>
+
+<div class="callout">
+  <span class="label">The identity interviewers want</span>
+  When you train a language model on data from P, you minimise cross-entropy over the model Q. <b>H(P) does not depend on Q</b>, so minimising H(P,Q) and minimising KL(P‖Q) have the same solution.<sup class="cite"><a href="#ref-1">1</a></sup>
+  Cross-entropy training <em>is</em> forward-KL minimisation from the data to the model. The gap you can never close is H(P), the data’s own entropy.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Forward vs reverse: who is sampling?</h2>
+
+<p>Suppose the model Q is too simple to match P, for example one Gaussian against a two-bump target. Which Q you get depends on the direction.</p>
+
+<table>
+  <tr><th></th><th>Forward KL(P‖Q)</th><th>Reverse KL(Q‖P)</th></tr>
+  <tr><td>Expectation under</td><td>P (the target)</td><td>Q (the model)</td></tr>
+  <tr><td>What costs a lot</td><td>Q ≈ 0 where P has mass</td><td>Q has mass where P ≈ 0</td></tr>
+  <tr><td>What costs nothing</td><td>Q mass where P ≈ 0 (up to a point)</td><td>Q ignoring a bump of P</td></tr>
+  <tr><td>Behaviour</td><td><b>mode-covering</b></td><td><b>mode-seeking</b></td></tr>
+</table>
+
+<p>The MiniLLM paper states it in these terms: standard distillation minimises forward KL, “which forces q<sub>θ</sub> to cover all modes of p,” while reverse KL “causes q<sub>θ</sub> to seek the major modes of p, and assign low probabilities to p’s void regions.”<sup class="cite"><a href="#ref-2">2</a></sup>
+The void between the two bumps is exactly what a covering Gaussian pays for.</p>
+
+<p><b>Try it.</b> Drag μ and σ by hand first and watch which KL falls. Then press the two buttons, which grid-search the best Gaussian for each direction.</p>
+
+<figure>
+  <div id="fit"></div>
+  <figcaption>The target is an equal mix of two narrow bumps. Forward fit: μ ≈ 0, σ ≈ 2.1 (wide, between the bumps). Reverse fit: μ = ±2, σ ≈ 0.5 (one bump; the left and right solutions tie). You will reproduce both in the exercise.</figcaption>
+</figure>
+
+<span class="sidenote">Why the forward fit sits in the void: samples from P come from both bumps, and a narrow Q centred on one bump gives the other bump’s samples a huge −log Q. One wide Gaussian pays a small cost everywhere instead. Reverse KL samples from Q, so it only ever “sees” the bump it is sitting on.</span>
+
+<p>Which one is “right” depends on what you need. If missing a mode is the failure (you must cover everything the data can do), use forward. If producing an unlikely sample is the failure, use reverse.
+The next lesson shows both choices in LLM training.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is KL divergence, and is it a distance?” Two sentences.</span>
+  </summary>
+  <p><b>A strong answer:</b> KL(P‖Q) is the expected log-ratio log P/Q under P. It measures the extra cost, in nats, of describing data from P with model Q.
+  It is non-negative and zero only when P = Q, but it is not symmetric, so it is a divergence, not a distance.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Why is minimising cross-entropy the same as minimising KL?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Cross-entropy decomposes as H(P,Q) = H(P) + KL(P‖Q). The data entropy H(P) does not depend on the model, so any Q that minimises one minimises the other. Training an LLM with next-token cross-entropy is minimising forward KL from the data distribution to the model.</p>
+  <p><b>Likely follow-up:</b> <em>“What is the minimum loss value?”</em> H(P), the entropy of the data. KL can reach zero, cross-entropy cannot go below H(P).</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Forward versus reverse KL: which covers modes, which seeks them, and why?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Forward KL(P‖Q) averages over samples from P, so Q is punished heavily wherever P has mass and Q is near zero. That forces Q to cover all of P’s modes, even if it must spread mass into the gaps. Reverse KL(Q‖P) averages over samples from Q, so Q is punished for putting mass where P is small, but not for ignoring a mode. With a model that cannot fit every mode, it locks onto one.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“When is KL infinite?”</span>
+  </summary>
+  <p><b>A strong answer:</b> KL(P‖Q) is infinite when Q gives zero probability to an outcome that P can produce, because log(P/0) diverges. The reverse case, P = 0 where Q &gt; 0, is fine in forward KL (that term is 0), but it makes reverse KL infinite.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_kl_cross_entropy.py</code>. Part A: implement <code>kl(p, q)</code> and <code>cross_entropy(p, q)</code> for arrays of shape <code>(K,)</code>, and the checker verifies the identity above on random distributions. Part B: implement <code>fit_gaussian</code>, a grid search over <code>(mu, sigma)</code> for one Gaussian against a bimodal target, once per direction.</p>
+
+<pre>uv run python learnzone/LLM101/12-kl-divergence/exercises/l0001_kl_cross_entropy.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. Part B should reproduce the numbers in the figure above.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Build a boolean mask <code>m = p &gt; 0</code> and index both arrays with it, <code>p[m]</code> and <code>q[m]</code>, so a zero in <code>p</code> never reaches <code>np.log</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Part B is two nested loops over <code>MUS</code> and <code>SIGMAS</code>. Forward scores <code>kl(p, q_fit)</code>; reverse scores <code>kl(q_fit, p)</code>. Same function, swapped arguments. Keep the smallest score and the (mu, sigma) that gave it.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def kl(p, q):
+    m = p &gt; 0
+    return float(np.sum(p[m] * np.log(p[m] / q[m])))
+
+def cross_entropy(p, q):
+    m = p &gt; 0
+    return float(-np.sum(p[m] * np.log(q[m])))
+
+def fit_gaussian(p, direction):
+    best = (None, None, np.inf)
+    for mu in MUS:
+        for sd in SIGMAS:
+            q = discretised_gaussian(XS, mu, sd)
+            d = kl(p, q) if direction == "forward" else kl(q, p)
+            if d &lt; best[2]:
+                best = (mu, sd, d)
+    return float(best[0]), float(best[1])</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The reverse fit found mu = −2.00, but mu = +2.00 scores exactly the same. What does that say about reverse KL as an objective?</span>
+  </summary>
+  <p>It has several equally good solutions (one per mode), so which one you land on depends on initialisation and optimisation noise. Forward KL here has one answer, but it is a compromise that no single sample of P resembles.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://strimmerlab.github.io/publications/lecture-notes/MATH27720-stats2/04-entropy2.html">Korbinian Strimmer, “Risk and divergence” (MATH27720 Statistics 2, ch. 4)</a>
+  <span class="why">Short and rigorous: cross-entropy as mean log-loss, Gibbs’ inequality, and KL as the excess risk. Read “4.1 Risk” and “4.2 Divergence”; skip the change-of-variables material for now.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does Jensen’s inequality give non-negativity?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Strimmer, K. <a href="https://strimmerlab.github.io/publications/lecture-notes/MATH27720-stats2/04-entropy2.html">“Risk and divergence.”</a> <i>MATH27720 Statistics 2 lecture notes</i>, ch. 4. (Uses the notation D<sub>KL</sub>(Q,P) = H(Q,P) − H(Q); here the roles of P and Q are renamed to match this course.)</li>
+    <li id="ref-2">Gu, Y., Dong, L., Wei, F., Huang, M. (2023). <a href="https://arxiv.org/abs/2306.08543">“MiniLLM: On-Policy Distillation of Large Language Models.”</a> arXiv:2306.08543, §1–2.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/kl-divergence-cheatsheet.html">↗ KL divergence cheat sheet</a>
+  <a href="0002-kl-in-llm-training.html">02 KL in LLM training →</a>
+</nav>
+
+</main>
+
+<script src="../assets/kl-fit.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+KLFit.mount(document.getElementById("fit"));
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "kl-lesson-0001",
+  questions: [
+    {
+      q: "KL(P‖Q) is an expectation. Under which distribution is it taken?",
+      options: [
+        "Under Q, the second argument",
+        "Under P, the first argument",
+        "Under the average mixture M",
+        "Under a flat reference prior"
+      ],
+      answer: 1,
+      explain: "KL(P‖Q) = E<sub>x∼P</sub>[log P(x)/Q(x)]: you sample from the first argument. That is why swapping the arguments changes which model’s mistakes get punished."
+    },
+    {
+      q: "P = [0.5, 0.5] and Q = [0.9, 0.1]. What are the two KL values?",
+      options: [
+        "Equal, because KL is symmetric",
+        "Both zero, since supports match",
+        "Forward 0.51, reverse 0.37 nats",
+        "Forward 0.37, reverse 0.51 nats"
+      ],
+      answer: 2,
+      explain: "Forward KL(P‖Q) = 0.5 ln(0.5/0.9) + 0.5 ln(0.5/0.1) ≈ 0.511. Reverse KL(Q‖P) = 0.9 ln(0.9/0.5) + 0.1 ln(0.1/0.5) ≈ 0.368. Same two distributions, different numbers: KL is not symmetric."
+    },
+    {
+      q: "You minimise cross-entropy H(P,Q) over Q with data P fixed. What are you really minimising?",
+      options: [
+        "Forward KL, because H(P) is fixed",
+        "Reverse KL, because H(Q) is fixed",
+        "Entropy H(Q), because KL is fixed",
+        "Jensen gap, because H(P) is fixed"
+      ],
+      answer: 0,
+      explain: "H(P,Q) = H(P) + KL(P‖Q) and H(P) does not depend on Q, so the minimiser is the same as for forward KL(P‖Q). The data’s entropy H(P) is a floor on the loss."
+    },
+    {
+      q: "A two-bump target P is fit by one Gaussian Q. Minimising forward KL(P‖Q) gives a Q that…",
+      options: [
+        "locks onto one bump, narrow",
+        "collapses to a point mass",
+        "stays identical to the target",
+        "sits between the bumps, wide"
+      ],
+      answer: 3,
+      explain: "Forward KL punishes Q for being near zero anywhere P has mass, so Q must cover both bumps, paying a modest cost in the void between them. The narrow, one-bump fit is the reverse-KL answer. A single Gaussian cannot match the target exactly."
+    },
+    {
+      q: "When does KL(P‖Q) become infinite?",
+      options: [
+        "When P is zero where Q > 0",
+        "When Q is zero where P > 0",
+        "When Q has much higher entropy than P",
+        "When P is much more peaked than Q"
+      ],
+      answer: 1,
+      explain: "You average over samples from P, so any outcome P can produce but Q forbids gives log(P/0) = ∞. The opposite case, P = 0 where Q &gt; 0, contributes 0 to the sum (0 log 0 = 0); it is reverse KL that would blow up there."
+    },
+    {
+      q: "Why is KL called a divergence rather than a distance?",
+      options: [
+        "It becomes negative for distant pairs",
+        "It only works with continuous densities",
+        "Swapping P and Q changes the answer",
+        "It vanishes when distributions merely overlap"
+      ],
+      answer: 2,
+      explain: "A distance is symmetric. KL is not: KL(P‖Q) ≠ KL(Q‖P) in general. It is also never negative, works for discrete and continuous distributions, and is zero only when P = Q."
+    }
+  ]
+});
+</script>
+</body>
+</html>

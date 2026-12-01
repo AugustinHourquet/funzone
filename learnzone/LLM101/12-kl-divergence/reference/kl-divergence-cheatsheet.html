@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KL Divergence Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">KL Divergence · Reference</p>
+<h1>KL divergence cheat sheet</h1>
+<p class="subtitle">Definition, identity, direction, estimators, and where it shows up in LLM training.</p>
+
+<section class="card">
+  <h2>Definition and properties</h2>
+  <p class="math">KL(P ‖ Q) = Σ P(x) log( P(x) / Q(x) ) = E<sub>x∼P</sub>[ log P(x) − log Q(x) ]</p>
+  <ul>
+    <li>≥ 0, and = 0 only if P = Q (Gibbs’ inequality).</li>
+    <li>Not symmetric: a divergence, not a distance. Example P = [.5,.5], Q = [.9,.1]: KL(P‖Q) = 0.511, KL(Q‖P) = 0.368 nats.</li>
+    <li>Infinite if Q(x) = 0 where P(x) &gt; 0. Terms with P(x) = 0 contribute 0.</li>
+    <li>Meaning: excess cost (nats) of describing data from P with model Q.</li>
+  </ul>
+  <p class="from">Lesson <a href="../lessons/0001-kl-definition-and-direction.html">01</a> · source: <a href="https://strimmerlab.github.io/publications/lecture-notes/MATH27720-stats2/04-entropy2.html">Strimmer, ch. 4</a></p>
+</section>
+
+<section class="card">
+  <h2>Entropy, cross-entropy, KL</h2>
+  <p class="math">H(P) = −Σ P log P &nbsp;·&nbsp; H(P,Q) = −Σ P log Q &nbsp;·&nbsp; <b>H(P,Q) = H(P) + KL(P‖Q)</b></p>
+  <p>H(P) does not depend on Q, so <b>minimising cross-entropy over the model = minimising forward KL(P‖Q)</b>. The loss floor is H(P). Example above: 1.204 = 0.693 + 0.511.</p>
+<pre>def kl(p, q):            # p, q: (K,)
+    m = p &gt; 0
+    return np.sum(p[m] * np.log(p[m] / q[m]))</pre>
+  <p class="from">Exercise: <code>exercises/l0001_kl_cross_entropy.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Forward vs reverse</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Forward KL(P‖Q)</th><th>Reverse KL(Q‖P)</th></tr>
+    <tr><td>Average over</td><td>target P</td><td>model Q</td></tr>
+    <tr><td>Punishes</td><td>Q ≈ 0 where P has mass</td><td>Q mass where P ≈ 0</td></tr>
+    <tr><td>Behaviour</td><td>mode-covering</td><td>mode-seeking</td></tr>
+    <tr><td>One Gaussian vs two bumps (±2, σ 0.5)</td><td>μ ≈ 0, σ ≈ 2.1</td><td>μ = ±2, σ ≈ 0.5</td></tr>
+    <tr><td>Used in</td><td>pretraining (cross-entropy), standard KD</td><td>RLHF penalty, MiniLLM</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2306.08543">MiniLLM §1–2</a></p>
+</section>
+
+<section class="card">
+  <h2>RLHF: the per-token KL penalty</h2>
+  <p class="math">reward − β · Σ<sub>t</sub> ( log π<sub>policy</sub>(y<sub>t</sub>|·) − log π<sub>ref</sub>(y<sub>t</sub>|·) )</p>
+  <p>InstructGPT Eq. 2: <code>r(x,y) − β log(π<sub>RL</sub>(y|x) / π<sub>SFT</sub>(y|x))</code>, plus γ × pretraining log-likelihood (PPO-ptx). The expectation is over the policy’s own samples, so it is KL(policy‖ref): reverse, and estimated by k1. Purpose: “mitigate over-optimization of the reward model.”</p>
+<pre>penalty = beta * (logp_policy - logp_ref).sum(axis=1)   # (B,T) -> (B,)</pre>
+  <p class="from">Lesson <a href="../lessons/0002-kl-in-llm-training.html">02</a> · source: <a href="https://arxiv.org/abs/2203.02155">Ouyang et al. 2022</a> · exercise: <code>exercises/l0002_kl_estimators.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Monte-Carlo estimators (Schulman)</h2>
+  <p>Samples x ∼ q, r = p(x)/q(x), target KL(q‖p). RLHF: q = policy, p = ref, so k1 = logp_policy − logp_ref.</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Formula</th><th>Unbiased?</th><th>Variance</th><th>≥ 0 per sample?</th></tr>
+    <tr><td>k1</td><td>−log r</td><td>yes</td><td>high</td><td>no</td></tr>
+    <tr><td>k2</td><td>(log r)² / 2</td><td>no (matches KL to 2nd order)</td><td>low</td><td>yes</td></tr>
+    <tr><td>k3</td><td>(r − 1) − log r</td><td>yes</td><td>low</td><td>yes</td></tr>
+  </table>
+  </div>
+  <p>Gaussians, q = N(0,1), p = N(0.1,1), true KL 0.005: k1 std/true = 20; k2 bias 0.2%, std 1.42; k3 unbiased, std 1.42. With p = N(1,1), true KL 0.5: k2 bias 25%. k3 = k1 + control variate (r − 1), E<sub>q</sub>[r] = 1. Value only: gradient properties are not covered here.</p>
+  <p class="from">source: <a href="http://joschu.net/blog/kl-approx.html">Schulman (2020)</a></p>
+</section>
+
+<section class="card">
+  <h2>Distillation and temperature</h2>
+  <ul>
+    <li><b>Standard KD:</b> student matches teacher’s soft distribution, i.e. forward KL(p‖q<sub>θ</sub>). Covers all modes, smears into voids when the student is small.</li>
+    <li><b>MiniLLM:</b> reverse KL(q<sub>θ</sub>‖p) with on-policy sampling and policy gradients. Commits to major modes. Reported on 120M to 13B models; little diversity lost (Dist-4 99.0 vs teacher 99.3 on DollyEval).</li>
+    <li><b>Temperature:</b> softmax(z / T). Higher T gives softer, higher-entropy targets; train the student at the same T; multiply the soft loss by T² (its gradients scale as 1/T²).</li>
+  </ul>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2306.08543">MiniLLM</a>, <a href="https://arxiv.org/abs/1503.02531">Hinton et al. 2015</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“KL(P‖Q) is the expected log-ratio under P: the extra nats you pay for describing P’s data with Q. Cross-entropy equals entropy plus KL, so minimising cross-entropy is minimising forward KL. Forward KL covers all modes; reverse KL, averaged over the model’s own samples, commits to major modes. RLHF’s penalty is a reverse KL to the reference, estimated per token from sampled log-prob differences.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RLHF Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">RLHF · Reference</p>
+<h1>RLHF cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>The pipeline</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Stage</th><th>Data</th><th>Trains</th></tr>
+    <tr><td>1 SFT</td><td>demonstrations</td><td>LM, supervised</td></tr>
+    <tr><td>2 Reward model</td><td>pairwise comparisons</td><td>scorer: prompt + response → scalar</td></tr>
+    <tr><td>3 RL (PPO)</td><td>prompts only</td><td>policy, against the RM, with a KL leash to SFT</td></tr>
+  </table>
+  </div>
+  <p>Steps 2 and 3 can be iterated with fresh comparisons. InstructGPT prompts: ~13k SFT, 33k RM, 31k PPO. 1.3B InstructGPT preferred to 175B GPT-3. Reward model: SFT model minus unembedding layer, scalar head; 6B used.</p>
+  <p class="from">Lesson <a href="../lessons/0001-three-stages-and-bradley-terry.html">01</a> · source: <a href="https://arxiv.org/abs/2203.02155">InstructGPT</a></p>
+</section>
+
+<section class="card">
+  <h2>Preference data and the reward-model loss</h2>
+  <p>Triple (<var>x</var>, <var>y</var><sub>chosen</sub>, <var>y</var><sub>rejected</sub>). Rank <var>K</var> responses → C(<var>K</var>, 2) pairs (InstructGPT: <var>K</var> = 4…9, so 6…36). Train all pairs of a prompt as one batch element, or it overfits.</p>
+  <p class="math">loss = − log σ( <var>r</var><sub>c</sub> − <var>r</var><sub>r</sub> ) = log(1 + e<sup>−Δ</sup>) &nbsp;&nbsp; ∂loss/∂Δ = −(1 − σ(Δ))</p>
+<pre>delta = r_c - r_r                        # (N,)
+loss  = np.logaddexp(0, -delta).mean()
+grad  = dX.T @ (-(1 - sigmoid(delta))) / N   # linear RM, dX = X_c - X_r  (N, D)</pre>
+  <p>Tie → log 2 ≈ 0.693. Shift-invariant: only gaps count, so reward means nothing across prompts. Wrong order → big gradient; clearly right → almost none.</p>
+  <p class="from">Exercise: <code>exercises/l0001_bradley_terry.py</code> · <a href="https://rlhfbook.com/c/05-reward-models">Lambert ch. 5</a></p>
+</section>
+
+<section class="card">
+  <h2>The RL objective</h2>
+  <p class="math">maximise E<sub>y~π</sub>[ <var>r</var>(<var>x</var>,<var>y</var>) − β log( π(<var>y</var>|<var>x</var>) / π<sub>ref</sub>(<var>y</var>|<var>x</var>) ) ]  (+ γ · pretraining log-lik. in PPO-ptx)</p>
+<pre>reward_t = -beta * (logp_pi[t] - logp_ref[t])     # every token, shape (T,)
+reward_T += rm_score                               # RM score on the LAST token only</pre>
+  <p>π<sub>ref</sub> = frozen SFT model. The expected log-ratio under π is KL(π‖π<sub>ref</sub>). β small → reward hacking; β large → no learning.</p>
+  <p class="from">Lesson <a href="../lessons/0002-the-rl-step-kl-and-ppo.html">02</a> · sources: InstructGPT eq. 2, <a href="https://arxiv.org/abs/2402.03300">DeepSeekMath</a> eq. 2</p>
+</section>
+
+<section class="card">
+  <h2>PPO in one screen</h2>
+  <p class="math"><var>r</var><sub>t</sub> = π<sub>new</sub>/π<sub>old</sub> &nbsp;&nbsp; L = E[ min( <var>r</var><sub>t</sub>Â<sub>t</sub>, clip(<var>r</var><sub>t</sub>, 1−ε, 1+ε)Â<sub>t</sub> ) ]  &nbsp; ε ≈ 0.2</p>
+<pre>ratio = np.exp(logp_new - logp_old)
+term  = np.minimum(ratio * A, np.clip(ratio, 1-eps, 1+eps) * A)
+obj   = term.mean()                       # maximise</pre>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Gradient dies when</th><th>Stays alive when</th></tr>
+    <tr><td>A &gt; 0</td><td>ratio &gt; 1+ε</td><td>ratio below that</td></tr>
+    <tr><td>A &lt; 0</td><td>ratio &lt; 1−ε</td><td>ratio above that (can undo mistakes)</td></tr>
+  </table>
+  </div>
+  <p>Advantage Â from GAE using a learned <b>value model</b>; full PPO loss adds value-function squared error and an entropy bonus. <b>Four models:</b> policy, reference, reward model, value (my tally). Value model ≈ size of policy.</p>
+  <p class="from">Exercise: <code>exercises/l0002_kl_reward_and_ppo.py</code> · source: <a href="https://arxiv.org/abs/1707.06347">PPO paper</a></p>
+</section>
+
+<section class="card">
+  <h2>Reward hacking</h2>
+  <p>The RM is a proxy. Optimise it too hard and true quality falls (Goodhart). Gao et al.: the proxy-vs-gold relationship depends on RM size, RM data size and the KL coefficient. The KL penalty keeps the policy near where the RM was trained.</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2210.10760">Gao, Schulman, Hilton (2022)</a></p>
+</section>
+
+<section class="card">
+  <h2>GRPO and RLVR</h2>
+  <p class="math">Â<sub>i</sub> = ( <var>r</var><sub>i</sub> − mean(<b>r</b>) ) / std(<b>r</b>) &nbsp; over a group of <var>G</var> outputs for the same prompt</p>
+  <p><b>GRPO:</b> no critic (baseline = group mean), same advantage on every token (outcome supervision), KL added to the <em>loss</em>, not the reward. DeepSeekMath setup: 64 samples per question, KL coeff 0.04. <b>RLVR:</b> reward only when a checker verifies the answer, no learned reward model (Tülu 3); DeepSeek-R1 used pure RL for reasoning.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2402.03300">DeepSeekMath</a>, <a href="https://arxiv.org/abs/2411.15124">Tülu 3</a>, <a href="https://arxiv.org/abs/2501.12948">DeepSeek-R1</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“RLHF fine-tunes a model on human demonstrations, trains a reward model on pairwise preferences with a Bradley-Terry loss, then optimises the policy against that reward with PPO while a per-token KL penalty to the SFT model prevents reward hacking. PPO is costly because it needs policy, reference, reward and value models; GRPO drops the value model by using group-relative advantages, and RLVR swaps the reward model for a verifier.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

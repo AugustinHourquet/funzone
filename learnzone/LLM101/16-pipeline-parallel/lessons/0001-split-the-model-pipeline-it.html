@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Split the Model, Pipeline It</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/pipeline-grid.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Pipeline Parallelism · Lesson 01 · ~30 min · <a href="../reference/pipeline-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>Split the model, pipeline it</h1>
+<p class="subtitle">Why a naive pipeline leaves most GPUs idle, and how micro-batches shrink the bubble to (p−1)/(m+p−1).</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain what the pipeline “bubble” is, derive its size for <var>p</var> stages and <var>m</var> micro-batches, and say why pipeline communication is cheap. Then generate the schedule yourself in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Split a model over 4 GPUs, layers 1–N/4 on GPU 1, and so on. You feed it one batch. At any moment, how many GPUs are computing, and what fraction of total GPU time is useful?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Cut the model by layers</h2>
+
+<p>Pipeline parallelism (PP) puts <em>different layers</em> on <em>different devices</em>. GPipe partitions a network into <var>K</var> cells and places the <var>k</var>-th cell on the <var>k</var>-th accelerator, inserting communication only at partition boundaries.<sup class="cite"><a href="#ref-1">1</a></sup> We write <var>p</var> for the number of stages (the paper’s <var>K</var>).</p>
+
+<p>Each GPU stores only its own slice of the weights, so model size can grow with the number of devices: GPipe states that it “enables the user to scale model size linearly with the number of accelerators used.”<sup class="cite"><a href="#ref-1">1</a></sup>
+A forward pass sends activations from stage 1 to stage 2 to … stage <var>p</var>. The backward pass sends gradients back the other way.</p>
+
+<span class="sidenote">Contrast with tensor parallelism (TP), which splits <em>inside</em> each layer and needs an all-reduce on every layer. PP splits <em>between</em> layers. Lesson 2 combines them.</span>
+
+<p>That sounds free, but there is a dependency: stage 2 cannot start until stage 1 has handed it something.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Naive pipelining and the bubble</h2>
+
+<p>Send one batch through. While GPU 1 computes, GPUs 2–4 wait. Then GPU 2 works while the others wait, and so on. The backward pass repeats the pattern in reverse. Switch the picture below to <b>Naive</b> and count the busy cells in any column.</p>
+
+<figure>
+  <div id="pp-naive"></div>
+  <figcaption>Each coloured cell is one time slot of useful work: <b>F</b> = forward, <b>B</b> = backward, number = micro-batch. Hatched cells are the <em>bubble</em>: a GPU waiting. Slot counts are idealised (forward and backward take one slot each). Moving the sliders changes <var>p</var> only in naive mode.</figcaption>
+</figure>
+
+<p>With <var>p</var> stages and no splitting, only one GPU works at a time, so each is busy 1/<var>p</var> of the time and the bubble is (<var>p</var>−1)/<var>p</var>. For <var>p</var> = 4 that is 75% idle. (Answer to the prediction: one GPU, 25% useful.) The Hugging Face Ultra-Scale Playbook draws the same picture and calls the grey idle time “the bubble.”<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>GPipe: micro-batches fill the pipe</h2>
+
+<p>The fix: split each mini-batch of size <var>N</var> into <var>m</var> equal <em>micro-batches</em> and stream them through. As soon as GPU 1 finishes micro-batch 1 it hands it on and starts micro-batch 2, so downstream GPUs have something to do. GPipe accumulates the gradients of all <var>m</var> micro-batches and then applies one update, so the optimizer step is the same synchronous one.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Now switch to <b>GPipe</b> and drag <var>m</var> upward.</p>
+
+<figure>
+  <div id="pp-gpipe"></div>
+  <figcaption>GPipe runs all <var>m</var> forwards, then all <var>m</var> backwards. The right-hand column shows peak activations stored per GPU (we return to that in lesson 2). Hover a cell to highlight one micro-batch.</figcaption>
+</figure>
+
+<p>Count the bubble. Each GPU does <var>2m</var> useful slots. The schedule is <var>2(m+p−1)</var> slots long: <var>p−1</var> slots of fill-up and <var>p−1</var> of drain-down at each end of each phase. So</p>
+
+<p class="math">bubble fraction = idle / total = (<var>p</var> − 1) / (<var>m</var> + <var>p</var> − 1)</p>
+
+<p>GPipe states this overhead as O((<var>K</var>−1)/(<var>M</var>+<var>K</var>−1)) and reports it “negligible when <var>M</var> ≥ 4 × <var>K</var>.”<sup class="cite"><a href="#ref-1">1</a></sup> With <var>m</var> = 1 it collapses to the naive case; the paper says there is “effectively no pipeline parallelism.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">Two forms of the formula appear. Megatron-LM measures the bubble against the <em>ideal</em> time and gets (<var>p</var>−1)/<var>m</var>.<sup class="cite"><a href="#ref-2">2</a></sup> Ours measures it as a share of the <em>total</em> time, so it stays below 100%. Both shrink like 1/<var>m</var>. If asked, say which one you mean. Making backward twice as slow as forward changes neither.</span>
+
+<div class="callout">
+  <span class="label">Why not make m huge?</span>
+  Two costs. GPipe must keep activations for every in-flight micro-batch (or recompute them, which GPipe supports as “re-materialization”).<sup class="cite"><a href="#ref-1">1</a></sup> And tiny micro-batches use each GPU less efficiently: Megatron-LM reports up to 1.3× higher per-GPU throughput from a larger micro-batch size.<sup class="cite"><a href="#ref-2">2</a></sup> Lesson 2 attacks the first cost.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Why the communication is cheap</h2>
+
+<p>Between two neighbouring stages, one micro-batch sends a single activation tensor forward (and its gradient back). Megatron-LM counts it: <var>b·s·h</var> elements per pair of consecutive devices, with <var>b</var> the micro-batch size, <var>s</var> the sequence length and <var>h</var> the hidden size.<sup class="cite"><a href="#ref-2">2</a></sup>
+Tensor parallelism with degree <var>t</var> all-reduces tensors of that size twice in the forward and twice in the backward pass <em>per layer</em>, for 8<var>bsh</var>(<var>t</var>−1)/<var>t</var> per layer per device.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Our arithmetic: a stage with 10 layers at <var>t</var> = 8 moves 10 × 8 × 7/8 = <b>70 <var>bsh</var></b> of tensor-parallel traffic per micro-batch, against <b>1 <var>bsh</var></b> over the pipeline boundary. Megatron-LM concludes that “pipeline model parallelism features cheaper point-to-point communication.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>GPipe’s experiments back this up. On GPUs with no NVLink, linked only through PCI-E, a 24-layer Transformer sped up 3.3× going from 2 to 8 partitions (with <var>m</var> = 32).<sup class="cite"><a href="#ref-1">1</a></sup> Connecting back to inference: each stage owns only its layers, so with PP it would also hold only those layers’ <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV cache</a> (our inference from “one cache per layer”).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Build the schedule in NumPy</h2>
+
+<p>The exercise generates the GPipe schedule as a table and measures its bubble. The grid is an integer array of shape <code>(P, T)</code>: <code>0</code> idle, <code>+(i+1)</code> forward of micro-batch <var>i</var>, <code>−(i+1)</code> backward. You fill in two functions.</p>
+
+<pre>uv run python learnzone/LLM101/16-pipeline-parallel/exercises/l0001_gpipe_schedule.py</pre>
+
+<p>You’re done when every row prints <code>OK</code>: a legal schedule whose measured bubble equals (<var>P</var>−1)/(<var>M</var>+<var>P</var>−1).</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Create <code>grid = np.zeros((P, T), dtype=int)</code> with <code>T = 2 * (M + P - 1)</code>. In the visualiser, stage <var>s</var> starts its forwards <var>s</var> slots late, and micro-batch <var>i</var> follows <var>i</var> slots after that.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Backwards start once the last stage finishes its last forward, at slot <code>M + P - 1</code>. The last stage goes first; each earlier stage is <code>P - 1 - s</code> slots later. Within a stage, micro-batch <var>i</var> is <var>i</var> slots after micro-batch 0.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>T = 2 * (M + P - 1)
+grid = np.zeros((P, T), dtype=int)
+for s in range(P):
+    for i in range(M):
+        grid[s, s + i] = i + 1
+        grid[s, (M + P - 1) + (P - 1 - s) + i] = -(i + 1)
+return grid
+
+# bubble_fraction:
+return float((grid == 0).sum() / grid.size)</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is pipeline parallelism, and what is the bubble?” Two or three sentences.</span>
+  </summary>
+  <p>We split the model by layers into <var>p</var> stages on <var>p</var> devices and pass activations from stage to stage. If you push a single batch through, only one device works at a time, so the others sit idle: that idle time is the bubble, (<var>p</var>−1)/<var>p</var> of the total.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How does GPipe reduce the bubble, and by how much?”</span>
+  </summary>
+  <p>It splits the batch into <var>m</var> micro-batches that stream through the stages, then accumulates gradients for one synchronous update. The bubble becomes (<var>p</var>−1)/(<var>m</var>+<var>p</var>−1), so it falls roughly like 1/<var>m</var>. The GPipe paper finds it negligible once <var>m</var> is at least 4 times <var>p</var>.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why is PP communication cheaper than TP?”</span>
+  </summary>
+  <p>PP sends one activation tensor of size <var>b·s·h</var> per micro-batch across each stage boundary, point to point. TP all-reduces tensors of that size several times per layer. So TP wants fast intra-node links, while PP tolerates slower ones.</p>
+  <p><b>Likely follow-up:</b> <em>“So why not m = 1000?”</em> Activation memory grows with in-flight micro-batches, and tiny micro-batches under-use each GPU.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/1811.06965">Huang et al.: “GPipe: Easy Scaling with Micro-Batch Pipeline Parallelism” (2018)</a>
+  <span class="why">Short and readable. Read section 2.3 (the bubble and communication paragraphs) and the Figure 2 schedules, then compare with your exercise grid. About 10 minutes.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the schedule 2(m+p−1) slots long?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Huang, Y. et al. (2019). <a href="https://arxiv.org/abs/1811.06965">“GPipe: Easy Scaling with Micro-Batch Pipeline Parallelism.”</a> <i>NeurIPS / arXiv:1811.06965.</i></li>
+    <li id="ref-2">Narayanan, D. et al. (2021). <a href="https://arxiv.org/abs/2104.04473">“Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM.”</a> <i>SC21 / arXiv:2104.04473.</i></li>
+    <li id="ref-3">Tazi, N. et al. (2025). <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook: Training LLMs on GPU Clusters.”</a> <i>Hugging Face.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/pipeline-parallel-cheatsheet.html">↗ Pipeline parallelism cheat sheet</a>
+  <a href="0002-one-forward-one-backward.html">02 One forward, one backward →</a>
+</nav>
+
+</main>
+
+<script src="../assets/pipeline-grid.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+PipelineGrid.mount(document.getElementById("pp-naive"), { p: 4, schedule: "naive", schedules: ["naive"], maxP: 8 });
+PipelineGrid.mount(document.getElementById("pp-gpipe"), { p: 4, m: 4, schedule: "gpipe", schedules: ["gpipe"], maxP: 8, maxM: 12 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "pp-lesson-0001",
+  questions: [
+    {
+      q: "A model is split over 4 GPUs and fed one batch with no micro-batching. Roughly how busy is each GPU?",
+      options: ["About 100% of peak", "About 75% of peak", "About 50% of peak", "About 25% of peak"],
+      answer: 3,
+      explain: "Only one stage computes at a time, so each GPU is busy 1/<var>p</var> = 25% of the time. The bubble is (<var>p</var>−1)/<var>p</var> = 75%."
+    },
+    {
+      q: "GPipe with <var>p</var> = 4 stages and <var>m</var> = 12 micro-batches. What fraction of GPU time is bubble?",
+      options: ["About 20 percent idle", "About 25 percent idle", "About 75 percent idle", "About 33 percent idle"],
+      answer: 0,
+      explain: "(<var>p</var>−1)/(<var>m</var>+<var>p</var>−1) = 3/15 = 20%. The 25% distractor is (<var>p</var>−1)/<var>m</var>, Megatron’s bubble relative to <em>ideal</em> time, a different (also valid) quantity."
+    },
+    {
+      q: "Which change shrinks the GPipe bubble, holding everything else fixed?",
+      options: ["Increase pipeline stages p", "Use a faster interconnect", "Raise micro-batches per batch", "Shrink the hidden size"],
+      answer: 2,
+      explain: "The bubble is (<var>p</var>−1)/(<var>m</var>+<var>p</var>−1). More micro-batches <var>m</var> shrinks it; more stages <var>p</var> grows it. A faster link does not change idle slots (the dependency is the cause, not bandwidth)."
+    },
+    {
+      q: "Why is pipeline-parallel communication cheap compared with tensor parallelism?",
+      options: ["Each layer reduces its output", "Only boundary activations are sent", "Weights are copied every step", "Gradients never cross any boundary"],
+      answer: 1,
+      explain: "PP sends one <var>b·s·h</var> activation (and its gradient) point to point at each stage boundary per micro-batch. TP all-reduces tensors of that size several times in every layer."
+    },
+    {
+      q: "GPipe is run with <var>p</var> = 8 stages but <var>m</var> = 1 micro-batch. What happens?",
+      options: ["All GPUs compute together", "Two GPUs compute alternately", "The bubble vanishes entirely", "Exactly one GPU computes"],
+      answer: 3,
+      explain: "With one micro-batch each stage waits for the previous one, so throughput stays flat as you add GPUs. The GPipe paper: “effectively no pipeline parallelism.”"
+    },
+    {
+      q: "With <var>p</var> = 4, <var>m</var> = 4, and one slot per forward or backward, how long is the GPipe schedule?",
+      options: ["10 slots", "14 slots", "16 slots", "12 slots"],
+      answer: 1,
+      explain: "2(<var>m</var>+<var>p</var>−1) = 2 × 7 = 14. Each GPU does 2<var>m</var> = 8 busy slots, so 6 of 14 are idle: 6/14 = 3/7 ≈ 43%."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Forward, One Backward</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/pipeline-grid.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Pipeline Parallelism · Lesson 02 · ~30 min · <a href="../reference/pipeline-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>One forward, one backward</h1>
+<p class="subtitle">1F1B keeps the same bubble but stores far fewer activations. Then: interleaving, zero bubble, and how PP fits into 3D parallelism.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> say why 1F1B beats GPipe on memory (at most <var>p</var> micro-batches in flight, not <var>m</var>), what interleaving trades for a smaller bubble, and where PP sits next to TP and DP. Then prove the memory claim by simulation.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">From <a href="0001-split-the-model-pipeline-it.html">lesson 1</a>: GPipe on 4 GPUs runs all forwards, then all backwards. With <var>m</var> = 16 micro-batches, how many micro-batches’ activations must GPU 1 hold at the busiest moment? Could you lower it without changing the bubble?</span>
+  </summary>
+  <p>Hold your guess. Sections 1 and 2 answer it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>GPipe’s hidden cost: memory</h2>
+
+<p>To make the bubble small you want <var>m</var> ≫ <var>p</var>. But GPipe finishes <em>all</em> forwards before any backward,<sup class="cite"><a href="#ref-1">1</a></sup> so every stage keeps activations for all <var>m</var> micro-batches. Megatron-LM says exactly this: such a schedule “requires stashed intermediate activations … to be kept in memory for all <var>m</var> microbatches.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Call a micro-batch <b>in flight</b> on a stage if its forward has run there but its backward has not. Its activations must stay in memory. Use <b>GPipe</b> in the picture below and read the right-hand column.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>1F1B: start backwards early</h2>
+
+<p>Backward passes are what free activations. So start them as soon as possible. In the <b>one-forward-one-backward</b> (1F1B) schedule each stage does a few warm-up forwards, then alternates one forward with one backward, then drains the remaining backwards. The idea comes from PipeDream, which schedules forward and backward passes in a round-robin fashion.<sup class="cite"><a href="#ref-4">4</a></sup> Megatron-LM uses the flushed variant (“PipeDream-Flush”) that keeps strict synchronous updates.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<figure>
+  <div id="pp-1f1b"></div>
+  <figcaption>Toggle GPipe / 1F1B with <var>p</var> = 4 and <var>m</var> = 8 or more. Compare the schedule length and bubble (unchanged) with the peak column (GPipe <var>m</var>, 1F1B at most <var>p</var>). Drag the <b>time cursor</b> to see how many micro-batches each GPU holds at that moment.</figcaption>
+</figure>
+
+<p>Megatron-LM states the result: “The time spent in the bubble is the same for this new schedule, but the number of outstanding forward passes is at most the number of pipeline stages,” so activations are stashed for <var>p</var> or fewer micro-batches rather than <var>m</var>.<sup class="cite"><a href="#ref-2">2</a></sup> The Ultra-Scale Playbook makes the same point.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>In the picture, stage <var>s</var> (counting from 0) does <var>p</var>−<var>s</var>−1 warm-up forwards, so it peaks at min(<var>p</var>−<var>s</var>, <var>m</var>) in flight. Stage 0 holds the most, the last stage holds one. Answer to the prediction: 16 for GPipe, 4 for 1F1B, with the same bubble.</p>
+
+<div class="callout">
+  <span class="label">Why this matters</span>
+  Same bubble means 1F1B alone does not speed anything up. What it buys is room: with memory capped at <var>p</var> micro-batches, you can raise <var>m</var> freely, and a larger <var>m</var> is what shrinks the bubble.<sup class="cite"><a href="#ref-3">3</a></sup> The price is a more complex schedule, because each device switches between forward and backward on its own.<sup class="cite"><a href="#ref-3">3</a></sup>
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Interleaving: more, smaller stages per GPU</h2>
+
+<p>To shrink the bubble itself, give each device several small, non-adjacent chunks of layers instead of one contiguous block. Megatron-LM’s example: if each device had 4 layers, device 1 could instead hold layers 1, 2, 9, 10 and device 2 layers 3, 4, 11, 12.<sup class="cite"><a href="#ref-2">2</a></sup> With <var>v</var> chunks per device each chunk’s forward and backward take 1/<var>v</var> as long, so</p>
+
+<p class="math">bubble ratio = (1/<var>v</var>) · (<var>p</var> − 1)/<var>m</var></p>
+
+<p>(Megatron’s “relative to ideal time” form.) The bubble drops by <var>v</var>, “however, … the amount of communication also increases by <var>v</var>,” because each micro-batch crosses device boundaries <var>v</var> times as often. The schedule also needs <var>m</var> to be a multiple of <var>p</var>.<sup class="cite"><a href="#ref-2">2</a></sup> Megatron-LM reports that this interleaved schedule improves throughput by 10+% with comparable memory.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<figure>
+  <div id="il" class="callout">
+    <label>stages p = <b id="il-p">4</b> <input id="il-ps" type="range" min="2" max="16" value="4"></label>
+    &nbsp; <label>micro-batches m = <b id="il-m">8</b> <input id="il-ms" type="range" min="1" max="64" value="8"></label>
+    &nbsp; <label>chunks v = <b id="il-v">2</b> <input id="il-vs" type="range" min="1" max="8" value="2"></label>
+    <p id="il-out" style="margin:0.8rem 0 0"></p>
+  </div>
+  <figcaption>Bubble relative to ideal time, <var>v</var> = 1 versus your <var>v</var>, and the relative point-to-point traffic.</figcaption>
+</figure>
+
+<h3>Zero bubble, in one line</h3>
+<p>Qi et al. split each backward pass into the part that feeds the previous stage and the part that only computes weight gradients, which can be scheduled anywhere later, filling the bubble; they report up to 23% higher throughput than 1F1B at similar memory under synchronous semantics.<sup class="cite"><a href="#ref-5">5</a></sup> DeepSeek’s DualPipe builds on this idea.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>3D parallelism: where PP lives</h2>
+
+<p>Real training combines data parallelism (DP), tensor parallelism (TP) and PP. Megatron-LM calls the combination PTD-P: “pipeline parallelism across multi-GPU servers, tensor parallelism within a multi-GPU server, and data parallelism.”<sup class="cite"><a href="#ref-2">2</a></sup> Its guidance is the same:</p>
+<blockquote>
+  “Tensor model parallelism should generally be used up to degree <var>g</var> when using <var>g</var>-GPU servers, and then pipeline model parallelism can be used to scale up to larger models across servers.”
+  <cite>Narayanan et al., Takeaway #1<sup class="cite"><a href="#ref-2">2</a></sup></cite>
+</blockquote>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Dimension</th><th>Splits</th><th>Traffic</th><th>Where</th></tr>
+  <tr><td>TP</td><td>inside each layer</td><td>all-reduce every layer</td><td>within a node (NVLink)</td></tr>
+  <tr><td>PP</td><td>between layers</td><td>point-to-point activations</td><td>across nodes</td></tr>
+  <tr><td>DP</td><td>the batch (model replicas)</td><td>gradient sync once per step</td><td>outermost, scales out</td></tr>
+</table>
+</div>
+
+<p>Takeaway #2 completes it: the model-parallel size <var>t·p</var> should be just enough for the model to fit in GPU memory, and data parallelism then scales to more GPUs.<sup class="cite"><a href="#ref-2">2</a></sup> So the GPU count factors as <var>n</var> = <var>p·t·d</var>. As an illustration only: 64 GPUs on 8-GPU nodes could be <var>t</var> = 8 (one node per tensor group), <var>p</var> = 4, <var>d</var> = 2. The Playbook adds that TP groups “should be kept inside nodes.”<sup class="cite"><a href="#ref-3">3</a></sup> With these ideas Megatron-LM trained a 1-trillion-parameter model at 502 petaFLOP/s on 3072 GPUs, 52% of theoretical peak per GPU.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Simulate 1F1B</h2>
+
+<p>The exercise gives you a simulator and the GPipe order as a worked example. You write the 1F1B order for one stage and a function that counts the peak in-flight micro-batches per stage, then compare with GPipe.</p>
+
+<pre>uv run python learnzone/LLM101/16-pipeline-parallel/exercises/l0002_one_f_one_b.py</pre>
+
+<p>You’re done when every row prints <code>OK</code>: same length and bubble as GPipe, GPipe peak = <var>M</var>, 1F1B peak on stage <var>s</var> = min(<var>P</var>−<var>s</var>, <var>M</var>).</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>An order is a list of ints: <code>[1, 2, 3, -1, ...]</code>. Start with <code>warm = min(P - s - 1, M)</code> forwards <code>[1 .. warm]</code>. Keep two counters, forwards issued and backwards issued.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Steady state: while forwards remain, append the next forward, then the next backward. Afterwards append the remaining backwards. For <code>peak_in_flight</code>, loop over each row: add 1 on <code>v &gt; 0</code>, take the max, subtract 1 on <code>v &lt; 0</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>warm = min(P - s - 1, M)
+ops = [i + 1 for i in range(warm)]
+f, b = warm, 0
+while f < M:
+    f += 1; ops.append(f)
+    b += 1; ops.append(-b)
+while b < M:
+    b += 1; ops.append(-b)
+return ops
+
+# peak_in_flight:
+out = []
+for row in grid:
+    cur = peak = 0
+    for v in row:
+        if v > 0: cur += 1
+        peak = max(peak, cur)
+        if v < 0: cur -= 1
+    out.append(peak)
+return np.array(out)</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Why is 1F1B better than GPipe’s all-forward-all-backward?”</span>
+  </summary>
+  <p>Same bubble, (<var>p</var>−1)/(<var>m</var>+<var>p</var>−1), but 1F1B starts backwards early, so each stage holds activations for at most <var>p</var> micro-batches instead of all <var>m</var>. That lets you raise <var>m</var> to shrink the bubble without running out of memory.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How do you shrink the bubble further?”</span>
+  </summary>
+  <p>More micro-batches; or interleaved (virtual) stages: each GPU holds <var>v</var> small chunks of layers, which divides the bubble by <var>v</var> but multiplies pipeline communication by <var>v</var>. Zero-bubble schedules go further by splitting the backward pass so weight-gradient work fills the gaps.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“You have 512 GPUs in 8-GPU nodes and a model too big for one node. How do you lay out parallelism?”</span>
+  </summary>
+  <p>TP up to 8 inside each node, where the all-reduces get NVLink. PP across nodes, since its point-to-point activations tolerate slower links. Pick <var>t·p</var> just big enough to fit the model, then use DP over the remaining GPUs. Keep <var>m</var> well above <var>p</var> to keep the bubble small.</p>
+  <p><b>Likely follow-up:</b> <em>“Where is the cost of PP?”</em> The bubble, schedule complexity, and uneven stage balance (the slowest stage sets the pace).</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Hugging Face: “The Ultra-Scale Playbook”, Pipeline Parallelism section</a>
+  <span class="why">Draws AFAB, 1F1B, interleaving and zero bubble side by side, then shows how to choose a layout. Read the pipeline section (about 15 minutes), then Megatron-LM section 2.2 (<a href="https://arxiv.org/abs/2104.04473">arXiv:2104.04473</a>) for the formulas.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is 1F1B’s in-flight limit exactly <var>p</var>−<var>s</var>?” or “give me a mock interview on parallelism.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Huang, Y. et al. (2019). <a href="https://arxiv.org/abs/1811.06965">“GPipe.”</a> arXiv:1811.06965. (Lesson 1.)</li>
+    <li id="ref-2">Narayanan, D. et al. (2021). <a href="https://arxiv.org/abs/2104.04473">“Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM.”</a> arXiv:2104.04473.</li>
+    <li id="ref-3">Tazi, N. et al. (2025). <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook: Training LLMs on GPU Clusters.”</a> <i>Hugging Face.</i></li>
+    <li id="ref-4">Harlap, A. et al. (2018). <a href="https://arxiv.org/abs/1806.03377">“PipeDream: Fast and Efficient Pipeline Parallel DNN Training.”</a> arXiv:1806.03377.</li>
+    <li id="ref-5">Qi, P. et al. (2024). <a href="https://arxiv.org/abs/2401.10241">“Zero Bubble Pipeline Parallelism.”</a> arXiv:2401.10241.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-split-the-model-pipeline-it.html">← 01 Split the model, pipeline it</a>
+  <a href="../reference/pipeline-parallel-cheatsheet.html">↗ Pipeline parallelism cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/pipeline-grid.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+PipelineGrid.mount(document.getElementById("pp-1f1b"), { p: 4, m: 8, schedule: "gpipe", schedules: ["gpipe", "1f1b"], maxP: 8, maxM: 12 });
+
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function upd() {
+    var p = +$("il-ps").value, m = +$("il-ms").value, v = +$("il-vs").value;
+    $("il-p").textContent = p; $("il-m").textContent = m; $("il-v").textContent = v;
+    var b1 = (p - 1) / m, bv = b1 / v;
+    $("il-out").innerHTML = "Bubble (p−1)/m: <b>" + (100 * b1).toFixed(1) + "%</b> at v = 1; <b>" +
+      (100 * bv).toFixed(1) + "%</b> at v = " + v + ". Pipeline traffic: <b>" + v + "×</b>." +
+      (m % p ? " <i>Note: the interleaved schedule needs m to be a multiple of p.</i>" : "");
+  }
+  ["il-ps", "il-ms", "il-vs"].forEach(function (id) { $(id).oninput = upd; });
+  upd();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "pp-lesson-0002",
+  questions: [
+    {
+      q: "Review: GPipe with <var>p</var> = 8 stages and <var>m</var> = 8 micro-batches. What fraction of GPU time is bubble?",
+      options: ["About 47 percent", "About 88 percent", "About 13 percent", "About 50 percent"],
+      answer: 0,
+      explain: "(<var>p</var>−1)/(<var>m</var>+<var>p</var>−1) = 7/15 ≈ 47%. The 88% option is (<var>p</var>−1)/<var>m</var>, a different measure, and 13% is 1/<var>p</var>."
+    },
+    {
+      q: "Review: why is PP communication lighter than TP communication?",
+      options: ["Only boundary activations cross GPUs", "All-reduce on every single layer", "Weights shipped between devices constantly", "Activations compressed before every transfer"],
+      answer: 0,
+      explain: "PP sends one <var>b·s·h</var> activation per micro-batch across each stage boundary. TP all-reduces tensors that size several times in every layer."
+    },
+    {
+      q: "1F1B with <var>p</var> = 4 and <var>m</var> = 16. How many micro-batches’ activations does GPU 1 (the first stage) hold at its peak?",
+      options: ["16 micro-batches", "8 micro-batches", "1 micro-batch", "4 micro-batches"],
+      answer: 3,
+      explain: "The first stage runs <var>p</var>−1 warm-up forwards then starts alternating, peaking at <var>p</var> = 4 in flight. GPipe would hold all 16."
+    },
+    {
+      q: "Compared with GPipe, what does 1F1B change?",
+      options: ["Smaller bubble, same memory", "Same bubble, less memory", "Smaller bubble, less memory", "Same bubble, same memory"],
+      answer: 1,
+      explain: "The bubble is still (<var>p</var>−1)/(<var>m</var>+<var>p</var>−1). 1F1B only reorders work so that backwards free activations early."
+    },
+    {
+      q: "Interleaved pipeline with <var>v</var> = 2 chunks per GPU. What is the trade?",
+      options: ["Bubble doubles, communication halves", "Bubble unchanged, communication doubles", "Bubble halves, communication unchanged", "Bubble halves, communication doubles"],
+      answer: 3,
+      explain: "Each chunk takes 1/<var>v</var> as long, so the bubble divides by <var>v</var>; but a micro-batch crosses device boundaries <var>v</var> times as often, so communication multiplies by <var>v</var>."
+    },
+    {
+      q: "In 3D parallelism, which kind of group should stay inside a single node?",
+      options: ["Pipeline parallel groups", "Data parallel groups", "Optimizer state shards", "Tensor parallel groups"],
+      answer: 3,
+      explain: "TP all-reduces on every layer and needs NVLink-class bandwidth. PP (point-to-point) goes across nodes; DP is outermost."
+    }
+  ]
+});
+</script>
+</body>
+</html>

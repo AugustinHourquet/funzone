@@ -1,0 +1,32 @@
+{
+ "_note": "Sizes and timings for the fake model client and the toy harness. Every number is a DESIGN VALUE chosen for the lab (from the lesson 4 brief), not a measurement of any real model.",
+ "fixed_slots": {
+  "system_prompt": 1500,
+  "tool_definitions": 2500,
+  "task": 1000
+ },
+ "output_reserve": 2000,
+ "step_output_tokens": 200,
+ "final_output_tokens": 200,
+ "write_note_result_tokens": 20,
+ "note_entry_tokens": 50,
+ "summary_tokens": 1500,
+ "summarizer_prompt_tokens": 500,
+ "latency": {
+  "model_base_ms": 400,
+  "model_per_output_token_ms": 20,
+  "tool_ms": 10
+ },
+ "script": "Call k (k = 0..19) asks for read_section(k + 1). If write_note is offered and the section read on the previous call has a 'note', the same call also asks for write_note. Call 20 is the final answer, computed only from the facts visible in its context.",
+ "summary_policy": {
+  "keep": [
+   "units",
+   "kpi",
+   "comparative"
+  ],
+  "drop": [
+   "restatement"
+  ],
+  "why": "Deliberately lossy: the summary keeps the units and the running KPI table but not the restatement, to show that compaction loses facts."
+ }
+}

@@ -1,0 +1,156 @@
+{
+ "_note": "Recorded-style replies for the fake client, keyed model/variant/section. Every number here is a DESIGN VALUE for the lab, not a measurement of a real model. output_tokens is the natural length of the reply before any cap. When the cap is below it, the fake client keeps cap tokens and cuts the text in proportion, so the JSON breaks. small/*/s04 is scripted to return amounts as strings with parentheses (schema-invalid).",
+ "_design": {
+  "prefix_tokens": 6000,
+  "section_tokens": 4000,
+  "cache_hit_share": 0.9,
+  "latency_s": {
+   "large": {
+    "ttft": 0.8,
+    "ttft_cached": 0.5,
+    "tpot": 0.01
+   },
+   "small": {
+    "ttft": 0.4,
+    "ttft_cached": 0.25,
+    "tpot": 0.005
+   }
+  }
+ },
+ "large/verbose/s01": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"revenue\": 1240.0, \"cost_of_sales\": 790.0, \"gross_profit\": 450.0, \"operating_expenses\": 268.0, \"operating_profit\": 182.0, \"net_income\": 121.0}, \"explanations\": {\"revenue\": \"Read from the line for revenue in 'Consolidated income statement'; units as stated in the section heading.\", \"cost_of_sales\": \"Read from the line for cost of sales in 'Consolidated income statement'; units as stated in the section heading.\", \"gross_profit\": \"Read from the line for gross profit in 'Consolidated income statement'; units as stated in the section heading.\", \"operating_expenses\": \"Read from the line for operating expenses in 'Consolidated income statement'; units as stated in the section heading.\", \"operating_profit\": \"Read from the line for operating profit in 'Consolidated income statement'; units as stated in the section heading.\", \"net_income\": \"Read from the line for net income in 'Consolidated income statement'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s01": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"revenue\": 1240.0, \"cost_of_sales\": 790.0, \"gross_profit\": 450.0, \"operating_expenses\": 268.0, \"operating_profit\": 182.0, \"net_income\": 121.0}}"
+ },
+ "small/verbose/s01": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"revenue\": 1240.0, \"cost_of_sales\": 790.0, \"gross_profit\": 450.0, \"operating_expenses\": 268.0, \"operating_profit\": 182.0, \"net_income\": 121.0}, \"explanations\": {\"revenue\": \"Read from the line for revenue in 'Consolidated income statement'; units as stated in the section heading.\", \"cost_of_sales\": \"Read from the line for cost of sales in 'Consolidated income statement'; units as stated in the section heading.\", \"gross_profit\": \"Read from the line for gross profit in 'Consolidated income statement'; units as stated in the section heading.\", \"operating_expenses\": \"Read from the line for operating expenses in 'Consolidated income statement'; units as stated in the section heading.\", \"operating_profit\": \"Read from the line for operating profit in 'Consolidated income statement'; units as stated in the section heading.\", \"net_income\": \"Read from the line for net income in 'Consolidated income statement'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s01": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"revenue\": 1240.0, \"cost_of_sales\": 790.0, \"gross_profit\": 450.0, \"operating_expenses\": 268.0, \"operating_profit\": 182.0, \"net_income\": 121.0}}"
+ },
+ "large/verbose/s02": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"total_assets\": 2050.0, \"non_current_assets\": 1310.0, \"current_assets\": 740.0, \"inventories\": 210.0, \"trade_receivables\": 285.0, \"cash\": 245.0}, \"explanations\": {\"total_assets\": \"Read from the line for total assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"non_current_assets\": \"Read from the line for non current assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"current_assets\": \"Read from the line for current assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"inventories\": \"Read from the line for inventories in 'Balance sheet: assets'; units as stated in the section heading.\", \"trade_receivables\": \"Read from the line for trade receivables in 'Balance sheet: assets'; units as stated in the section heading.\", \"cash\": \"Read from the line for cash in 'Balance sheet: assets'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s02": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"total_assets\": 2050.0, \"non_current_assets\": 1310.0, \"current_assets\": 740.0, \"inventories\": 210.0, \"trade_receivables\": 285.0, \"cash\": 245.0}}"
+ },
+ "small/verbose/s02": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"total_assets\": 2050.0, \"non_current_assets\": 1310.0, \"current_assets\": 740.0, \"inventories\": 210.0, \"trade_receivables\": 285.0, \"cash\": 245.0}, \"explanations\": {\"total_assets\": \"Read from the line for total assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"non_current_assets\": \"Read from the line for non current assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"current_assets\": \"Read from the line for current assets in 'Balance sheet: assets'; units as stated in the section heading.\", \"inventories\": \"Read from the line for inventories in 'Balance sheet: assets'; units as stated in the section heading.\", \"trade_receivables\": \"Read from the line for trade receivables in 'Balance sheet: assets'; units as stated in the section heading.\", \"cash\": \"Read from the line for cash in 'Balance sheet: assets'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s02": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"total_assets\": 2050.0, \"non_current_assets\": 1310.0, \"current_assets\": 740.0, \"inventories\": 210.0, \"trade_receivables\": 285.0, \"cash\": 245.0}}"
+ },
+ "large/verbose/s03": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"total_equity\": 905.0, \"non_current_liabilities\": 690.0, \"current_liabilities\": 455.0, \"total_liabilities\": 1145.0, \"borrowings_non_current\": 540.0, \"borrowings_current\": 95.0}, \"explanations\": {\"total_equity\": \"Read from the line for total equity in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"non_current_liabilities\": \"Read from the line for non current liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"current_liabilities\": \"Read from the line for current liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"total_liabilities\": \"Read from the line for total liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"borrowings_non_current\": \"Read from the line for borrowings non current in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"borrowings_current\": \"Read from the line for borrowings current in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s03": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"total_equity\": 905.0, \"non_current_liabilities\": 690.0, \"current_liabilities\": 455.0, \"total_liabilities\": 1145.0, \"borrowings_non_current\": 540.0, \"borrowings_current\": 95.0}}"
+ },
+ "small/verbose/s03": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"total_equity\": 905.0, \"non_current_liabilities\": 690.0, \"current_liabilities\": 455.0, \"total_liabilities\": 1145.0, \"borrowings_non_current\": 540.0, \"borrowings_current\": 95.0}, \"explanations\": {\"total_equity\": \"Read from the line for total equity in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"non_current_liabilities\": \"Read from the line for non current liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"current_liabilities\": \"Read from the line for current liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"total_liabilities\": \"Read from the line for total liabilities in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"borrowings_non_current\": \"Read from the line for borrowings non current in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\", \"borrowings_current\": \"Read from the line for borrowings current in 'Balance sheet: equity and liabilities'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s03": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"total_equity\": 905.0, \"non_current_liabilities\": 690.0, \"current_liabilities\": 455.0, \"total_liabilities\": 1145.0, \"borrowings_non_current\": 540.0, \"borrowings_current\": 95.0}}"
+ },
+ "large/verbose/s04": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"operating_cf\": 214.0, \"investing_cf\": -132.0, \"financing_cf\": -58.0, \"capex\": 128.0, \"dividends_paid\": 44.0, \"net_change_in_cash\": 24.0}, \"explanations\": {\"operating_cf\": \"Read from the line for operating cf in 'Cash flow statement'; units as stated in the section heading.\", \"investing_cf\": \"Read from the line for investing cf in 'Cash flow statement'; units as stated in the section heading.\", \"financing_cf\": \"Read from the line for financing cf in 'Cash flow statement'; units as stated in the section heading.\", \"capex\": \"Read from the line for capex in 'Cash flow statement'; units as stated in the section heading.\", \"dividends_paid\": \"Read from the line for dividends paid in 'Cash flow statement'; units as stated in the section heading.\", \"net_change_in_cash\": \"Read from the line for net change in cash in 'Cash flow statement'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s04": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"operating_cf\": 214.0, \"investing_cf\": -132.0, \"financing_cf\": -58.0, \"capex\": 128.0, \"dividends_paid\": 44.0, \"net_change_in_cash\": 24.0}}"
+ },
+ "small/verbose/s04": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"operating_cf\": \"214.0\", \"investing_cf\": \"(132.0)\", \"financing_cf\": \"(58.0)\", \"capex\": \"128.0\", \"dividends_paid\": \"44.0\", \"net_change_in_cash\": \"24.0\"}, \"explanations\": {\"operating_cf\": \"Read from the line for operating cf in 'Cash flow statement'; units as stated in the section heading.\", \"investing_cf\": \"Read from the line for investing cf in 'Cash flow statement'; units as stated in the section heading.\", \"financing_cf\": \"Read from the line for financing cf in 'Cash flow statement'; units as stated in the section heading.\", \"capex\": \"Read from the line for capex in 'Cash flow statement'; units as stated in the section heading.\", \"dividends_paid\": \"Read from the line for dividends paid in 'Cash flow statement'; units as stated in the section heading.\", \"net_change_in_cash\": \"Read from the line for net change in cash in 'Cash flow statement'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s04": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"operating_cf\": \"214.0\", \"investing_cf\": \"(132.0)\", \"financing_cf\": \"(58.0)\", \"capex\": \"128.0\", \"dividends_paid\": \"44.0\", \"net_change_in_cash\": \"24.0\"}}"
+ },
+ "large/verbose/s05": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"eps_basic\": 1.21, \"eps_diluted\": 1.19, \"dividend_per_share\": 0.48, \"shares_outstanding_m\": 100.0, \"weighted_avg_shares_m\": 99.8, \"payout_ratio_pct\": 39.7}, \"explanations\": {\"eps_basic\": \"Read from the line for eps basic in 'Per-share data'; units as stated in the section heading.\", \"eps_diluted\": \"Read from the line for eps diluted in 'Per-share data'; units as stated in the section heading.\", \"dividend_per_share\": \"Read from the line for dividend per share in 'Per-share data'; units as stated in the section heading.\", \"shares_outstanding_m\": \"Read from the line for shares outstanding m in 'Per-share data'; units as stated in the section heading.\", \"weighted_avg_shares_m\": \"Read from the line for weighted avg shares m in 'Per-share data'; units as stated in the section heading.\", \"payout_ratio_pct\": \"Read from the line for payout ratio pct in 'Per-share data'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s05": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"eps_basic\": 1.21, \"eps_diluted\": 1.19, \"dividend_per_share\": 0.48, \"shares_outstanding_m\": 100.0, \"weighted_avg_shares_m\": 99.8, \"payout_ratio_pct\": 39.7}}"
+ },
+ "small/verbose/s05": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"eps_basic\": 1.21, \"eps_diluted\": 1.19, \"dividend_per_share\": 0.48, \"shares_outstanding_m\": 100.0, \"weighted_avg_shares_m\": 99.8, \"payout_ratio_pct\": 39.7}, \"explanations\": {\"eps_basic\": \"Read from the line for eps basic in 'Per-share data'; units as stated in the section heading.\", \"eps_diluted\": \"Read from the line for eps diluted in 'Per-share data'; units as stated in the section heading.\", \"dividend_per_share\": \"Read from the line for dividend per share in 'Per-share data'; units as stated in the section heading.\", \"shares_outstanding_m\": \"Read from the line for shares outstanding m in 'Per-share data'; units as stated in the section heading.\", \"weighted_avg_shares_m\": \"Read from the line for weighted avg shares m in 'Per-share data'; units as stated in the section heading.\", \"payout_ratio_pct\": \"Read from the line for payout ratio pct in 'Per-share data'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s05": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"eps_basic\": 1.21, \"eps_diluted\": 1.19, \"dividend_per_share\": 0.48, \"shares_outstanding_m\": 100.0, \"weighted_avg_shares_m\": 99.8, \"payout_ratio_pct\": 39.7}}"
+ },
+ "large/verbose/s06": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"q1\": 290.0, \"q2\": 305.0, \"q3\": 312.0, \"q4\": 333.0, \"h1\": 595.0, \"h2\": 645.0}, \"explanations\": {\"q1\": \"Read from the line for q1 in 'Quarterly revenue'; units as stated in the section heading.\", \"q2\": \"Read from the line for q2 in 'Quarterly revenue'; units as stated in the section heading.\", \"q3\": \"Read from the line for q3 in 'Quarterly revenue'; units as stated in the section heading.\", \"q4\": \"Read from the line for q4 in 'Quarterly revenue'; units as stated in the section heading.\", \"h1\": \"Read from the line for h1 in 'Quarterly revenue'; units as stated in the section heading.\", \"h2\": \"Read from the line for h2 in 'Quarterly revenue'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s06": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"q1\": 290.0, \"q2\": 305.0, \"q3\": 312.0, \"q4\": 333.0, \"h1\": 595.0, \"h2\": 645.0}}"
+ },
+ "small/verbose/s06": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"q1\": 290.0, \"q2\": 305.0, \"q3\": 312.0, \"q4\": 333.0, \"h1\": 595.0, \"h2\": 645.0}, \"explanations\": {\"q1\": \"Read from the line for q1 in 'Quarterly revenue'; units as stated in the section heading.\", \"q2\": \"Read from the line for q2 in 'Quarterly revenue'; units as stated in the section heading.\", \"q3\": \"Read from the line for q3 in 'Quarterly revenue'; units as stated in the section heading.\", \"q4\": \"Read from the line for q4 in 'Quarterly revenue'; units as stated in the section heading.\", \"h1\": \"Read from the line for h1 in 'Quarterly revenue'; units as stated in the section heading.\", \"h2\": \"Read from the line for h2 in 'Quarterly revenue'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s06": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"q1\": 290.0, \"q2\": 305.0, \"q3\": 312.0, \"q4\": 333.0, \"h1\": 595.0, \"h2\": 645.0}}"
+ },
+ "large/verbose/s07": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"headcount_year_end\": 4820, \"average_headcount\": 4760, \"wages_and_salaries\": 236.0, \"social_charges\": 71.0, \"pension_costs\": 18.0, \"share_based_payments\": 4.0}, \"explanations\": {\"headcount_year_end\": \"Read from the line for headcount year end in 'Employees'; units as stated in the section heading.\", \"average_headcount\": \"Read from the line for average headcount in 'Employees'; units as stated in the section heading.\", \"wages_and_salaries\": \"Read from the line for wages and salaries in 'Employees'; units as stated in the section heading.\", \"social_charges\": \"Read from the line for social charges in 'Employees'; units as stated in the section heading.\", \"pension_costs\": \"Read from the line for pension costs in 'Employees'; units as stated in the section heading.\", \"share_based_payments\": \"Read from the line for share based payments in 'Employees'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s07": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"headcount_year_end\": 4820, \"average_headcount\": 4760, \"wages_and_salaries\": 236.0, \"social_charges\": 71.0, \"pension_costs\": 18.0, \"share_based_payments\": 4.0}}"
+ },
+ "small/verbose/s07": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"headcount_year_end\": 4820, \"average_headcount\": 4760, \"wages_and_salaries\": 236.0, \"social_charges\": 71.0, \"pension_costs\": 18.0, \"share_based_payments\": 4.0}, \"explanations\": {\"headcount_year_end\": \"Read from the line for headcount year end in 'Employees'; units as stated in the section heading.\", \"average_headcount\": \"Read from the line for average headcount in 'Employees'; units as stated in the section heading.\", \"wages_and_salaries\": \"Read from the line for wages and salaries in 'Employees'; units as stated in the section heading.\", \"social_charges\": \"Read from the line for social charges in 'Employees'; units as stated in the section heading.\", \"pension_costs\": \"Read from the line for pension costs in 'Employees'; units as stated in the section heading.\", \"share_based_payments\": \"Read from the line for share based payments in 'Employees'; units as stated in the section heading.\"}}"
+ },
+ "small/json/s07": {
+  "output_tokens": 600,
+  "content": "{\"fields\": {\"headcount_year_end\": 4820, \"average_headcount\": 4760, \"wages_and_salaries\": 236.0, \"social_charges\": 71.0, \"pension_costs\": 18.0, \"share_based_payments\": 4.0}}"
+ },
+ "large/verbose/s08": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"term_loan\": 400.0, \"bond\": 140.0, \"revolving_credit_drawn\": 95.0, \"revolving_credit_facility_size\": 250.0, \"weighted_avg_interest_rate_pct\": 4.1, \"earliest_maturity_year\": 2028}, \"explanations\": {\"term_loan\": \"Read from the line for term loan in 'Note 14: borrowings (H1)'; units as stated in the section heading.\", \"bond\": \"Read from the line for bond in 'Note 14: borrowings (H1)'; units as stated in the section heading.\", \"revolving_credit_drawn\": \"Read from the line for revolving credit drawn in 'Note 14: borrowings (H1)'; units as stated in the section heading.\", \"revolving_credit_facility_size\": \"Read from the line for revolving credit facility size in 'Note 14: borrowings (H1)'; units as stated in the section heading.\", \"weighted_avg_interest_rate_pct\": \"Read from the line for weighted avg interest rate pct in 'Note 14: borrowings (H1)'; units as stated in the section heading.\", \"earliest_maturity_year\": \"Read from the line for earliest maturity year in 'Note 14: borrowings (H1)'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s08": {
+  "output_tokens": 800,
+  "content": "{\"fields\": {\"term_loan\": 400.0, \"bond\": 140.0, \"revolving_credit_drawn\": 95.0, \"revolving_credit_facility_size\": 250.0, \"weighted_avg_interest_rate_pct\": 4.1, \"earliest_maturity_year\": 2028}}"
+ },
+ "large/verbose/s09": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"industrial_revenue\": 780.0, \"industrial_operating_profit\": 131.0, \"aerospace_revenue\": 460.0, \"aerospace_operating_profit\": 69.0, \"unallocated_costs\": -18.0, \"segment_count\": 2}, \"explanations\": {\"industrial_revenue\": \"Read from the line for industrial revenue in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\", \"industrial_operating_profit\": \"Read from the line for industrial operating profit in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\", \"aerospace_revenue\": \"Read from the line for aerospace revenue in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\", \"aerospace_operating_profit\": \"Read from the line for aerospace operating profit in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\", \"unallocated_costs\": \"Read from the line for unallocated costs in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\", \"segment_count\": \"Read from the line for segment count in 'Note 4: segment reporting (H2)'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s09": {
+  "output_tokens": 800,
+  "content": "{\"fields\": {\"industrial_revenue\": 780.0, \"industrial_operating_profit\": 131.0, \"aerospace_revenue\": 460.0, \"aerospace_operating_profit\": 69.0, \"unallocated_costs\": -18.0, \"segment_count\": 2}}"
+ },
+ "large/verbose/s10": {
+  "output_tokens": 1500,
+  "content": "{\"fields\": {\"auditor_name\": \"Varenne Audit Partners\", \"opinion\": \"unqualified\", \"report_date\": \"2026-03-04\", \"key_audit_matters\": 3, \"going_concern_uncertainty\": false, \"emphasis_of_matter\": false}, \"explanations\": {\"auditor_name\": \"Read from the line for auditor name in 'Independent auditor's report (H3)'; units as stated in the section heading.\", \"opinion\": \"Read from the line for opinion in 'Independent auditor's report (H3)'; units as stated in the section heading.\", \"report_date\": \"Read from the line for report date in 'Independent auditor's report (H3)'; units as stated in the section heading.\", \"key_audit_matters\": \"Read from the line for key audit matters in 'Independent auditor's report (H3)'; units as stated in the section heading.\", \"going_concern_uncertainty\": \"Read from the line for going concern uncertainty in 'Independent auditor's report (H3)'; units as stated in the section heading.\", \"emphasis_of_matter\": \"Read from the line for emphasis of matter in 'Independent auditor's report (H3)'; units as stated in the section heading.\"}}"
+ },
+ "large/json/s10": {
+  "output_tokens": 200,
+  "content": "{\"fields\": {\"auditor_name\": \"Varenne Audit Partners\", \"opinion\": \"unqualified\", \"report_date\": \"2026-03-04\", \"key_audit_matters\": 3, \"going_concern_uncertainty\": false, \"emphasis_of_matter\": false}}"
+ }
+}

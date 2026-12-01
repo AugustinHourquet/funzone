@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RLHF: The RL Step, KL and PPO</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/rlhf-widgets.css">
+<style>
+  .kl td, .kl th { font-family: var(--mono); font-size: 0.78rem; text-align: right; }
+  .kl td:first-child, .kl th:first-child { text-align: left; }
+  .beta { display: flex; align-items: center; gap: 0.8rem; font-family: var(--mono); font-size: 0.78rem; margin-bottom: 0.4rem; }
+  .beta input { flex: 1; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<p class="kicker">RLHF · Lesson 02 · ~30 min · <a href="../reference/rlhf-cheatsheet.html">cheat sheet</a></p>
+<h1>The RL step: a reward with a leash, and PPO in one screen</h1>
+<p class="subtitle">Maximise the reward model’s score, stay close to the SFT model, and don’t take big steps.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> write the RLHF objective, explain the PPO clipped objective and why PPO needs four models in memory, say in one breath what GRPO and RLVR change, and compute the per-token KL-penalised reward and the clipped objective in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">The reward model gives +2.0 for a response. The policy’s per-token log-probs are higher than the reference’s on some tokens and lower on others. Should the KL penalty be charged once per response, or on every token? And what would happen with no penalty at all?</span>
+  </summary>
+  <p>Hold your guesses. Sections 1 and 3 answer them.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Reward minus a leash</h2>
+
+<p>From <a href="0001-three-stages-and-bradley-terry.html">lesson 1</a> you have a frozen reward model <var>r</var>. Stage 3 treats generation as a one-step “bandit”: the environment shows a random prompt, the policy writes a response, the reward model scores it, the episode ends.<sup class="cite"><a href="#ref-1">1</a></sup> To stop the policy from over-optimising the reward model, InstructGPT adds “a per-token KL penalty from the SFT model at each token.”<sup class="cite"><a href="#ref-1">1</a></sup> The objective (their eq. 2, first term):<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">maximise  E<sub>y ~ π</sub> [ <var>r</var>(<var>x</var>, <var>y</var>) − β · log( π(<var>y</var>|<var>x</var>) / π<sub>ref</sub>(<var>y</var>|<var>x</var>) ) ]</p>
+
+<p>Here π is the policy being trained and π<sub>ref</sub> the frozen SFT model (the “reference”). The expected log-ratio over samples from π is exactly KL(π ‖ π<sub>ref</sub>), so this is “reward minus β times KL.” InstructGPT’s PPO-ptx variant adds a third term mixing in pretraining log-likelihood to fix regressions on public NLP benchmarks.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>In token-level form, the log-ratio splits across tokens. DeepSeekMath writes the reward at token <var>t</var> as the reward model’s score minus β times the log-ratio of that token, and notes that “usually only the last token is assigned a reward score by the reward model.”<sup class="cite"><a href="#ref-3">3</a></sup> So: <b>penalty on every token, reward-model score only on the last.</b> That answers the first predict-first question. Drag β:</p>
+
+<figure>
+  <div class="beta"><label for="beta">β</label><input id="beta" type="range" min="0" max="1" step="0.05" value="0.1"><output id="betaOut">0.10</output></div>
+  <div class="table-wrap">
+  <table class="kl" id="kl"></table>
+  </div>
+  <figcaption>Reward-model score = +2.0, added to the last token. Per-token reward = −β·(log π − log π<sub>ref</sub>), plus the score on the last row. Tokens where the policy became <em>more</em> likely than the reference are charged; tokens it made less likely are credited. These exact numbers are the first check in your exercise.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>PPO in one screen</h2>
+
+<p>Plain policy gradient takes one update per batch of samples. PPO’s “novel objective function … enables multiple epochs of minibatch updates” on the same batch.<sup class="cite"><a href="#ref-2">2</a></sup> The trick is a probability ratio and a clip:</p>
+
+<p class="math"><var>r</var><sub>t</sub>(θ) = π<sub>θ</sub>(<var>a</var><sub>t</sub>|<var>s</var><sub>t</sub>) / π<sub>old</sub>(<var>a</var><sub>t</sub>|<var>s</var><sub>t</sub>) &nbsp;&nbsp; L<sup>CLIP</sup> = E<sub>t</sub> [ min( <var>r</var><sub>t</sub> Â<sub>t</sub> , clip(<var>r</var><sub>t</sub>, 1−ε, 1+ε) Â<sub>t</sub> ) ]</p>
+
+<p>Here <var>a</var><sub>t</sub> is the sampled token, <var>s</var><sub>t</sub> the prefix, Â<sub>t</sub> the advantage (how much better than expected this token was), and ε is “say, ε = 0.2.”<sup class="cite"><a href="#ref-2">2</a></sup> Taking the min makes the objective “a lower bound (i.e., a pessimistic bound)”: the ratio’s change is ignored only when it would make the objective <em>look better</em>.<sup class="cite"><a href="#ref-2">2</a></sup> Play with it:</p>
+
+<figure>
+  <div id="ppo"></div>
+  <figcaption>With A = +1, push the ratio above 1+ε: the red line goes flat, the gradient is zero, and the token has “used up” its allowed improvement. With A = −1, the flat part is on the low side. On the <em>other</em> side the unclipped term is the smaller one, so the gradient stays alive and can undo a mistake.</figcaption>
+</figure>
+
+<p><b>Where the advantage comes from: the critic.</b> In RLHF-PPO the advantage is computed by Generalized Advantage Estimation from the rewards and a learned value function <var>V</var><sub>ψ</sub>.<sup class="cite"><a href="#ref-3">3</a></sup> PPO’s full objective adds a squared-error value loss and an entropy bonus to <var>L</var><sup>CLIP</sup>.<sup class="cite"><a href="#ref-2">2</a></sup> InstructGPT initialises the value function from the reward model.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Why it is expensive: four models</span>
+  <p>One RLHF-PPO run needs, at the same time: the <b>policy</b> (being trained), a frozen <b>reference</b> model (for the KL term), the frozen <b>reward model</b> (for the score), and the <b>value model</b> (being trained). DeepSeekMath notes the value function is “typically another model of comparable size as the policy model,” which “brings a substantial memory and computational burden.”<sup class="cite"><a href="#ref-3">3</a></sup> The count of four is my tally from these sources; neither paper states it in one sentence.</p>
+</div>
+
+<p>Connection back: before any update, the policy must <em>generate</em> responses token by token, the decode loop from <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">the KV-caching course</a>, so the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">cache-memory</a> pressure you computed there competes with these four models for GPU memory. (My inference, not a sourced claim.)</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Reward hacking, and why the leash helps</h2>
+
+<p>The reward model is a proxy, trained on a limited set of comparisons. Optimise a proxy hard enough and the policy finds outputs the proxy likes and humans do not. Gao et al. measured this with a fixed “gold” reward model standing in for humans: pushing the proxy score up too far “can hinder ground truth performance,” with a relationship that depends on reward-model size, data size, and the KL coefficient.<sup class="cite"><a href="#ref-4">4</a></sup> This is Goodhart’s law, in a training loop.</p>
+
+<p>The KL term is the leash. A reasonable reading (mine): the reward model is only trustworthy near the kind of text it was trained on, and the SFT model’s distribution is that neighbourhood; the penalty makes drifting away costly. Predict-first answer, part two: with no penalty the policy is free to chase the proxy anywhere.</p>
+
+<table>
+  <tr><th>β too small</th><th>β too large</th></tr>
+  <tr><td>policy drifts, exploits reward-model blind spots</td><td>policy barely moves from SFT, little gained</td></tr>
+</table>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Two variations, one paragraph each</h2>
+
+<p><b>GRPO</b> (DeepSeekMath) “foregoes the critic model, instead estimating the baseline from group scores.”<sup class="cite"><a href="#ref-3">3</a></sup> For each question it samples a group of <var>G</var> outputs, scores them, and normalises each reward by the group’s mean and standard deviation: Â<sub>i</sub> = (<var>r</var><sub>i</sub> − mean(<b>r</b>)) / std(<b>r</b>), the same advantage for every token of output <var>i</var> under outcome supervision.<sup class="cite"><a href="#ref-3">3</a></sup> Two differences from PPO: no value model (so three models instead of four), and the KL goes “directly” into the loss instead of into the reward.<sup class="cite"><a href="#ref-3">3</a></sup> The paper’s setup sampled 64 outputs per question with KL coefficient 0.04.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p><b>RL with verifiable rewards (RLVR)</b> drops the learned reward model for tasks whose answers can be checked. Tülu 3 defines it as training “on verifiable rewards instead of a reward model”: reward only when the output is verified correct, with gains on GSM8K, MATH and IFEval.<sup class="cite"><a href="#ref-5">5</a></sup> DeepSeek-R1 pushed this further: reasoning “can be incentivized through pure reinforcement learning” without human-labeled reasoning trajectories.<sup class="cite"><a href="#ref-6">6</a></sup> A checker cannot be flattered the way a learned reward model can, which sidesteps much of the hacking problem for those domains (my inference).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Why is there a KL penalty in RLHF?”</span>
+  </summary>
+  <p><b>A strong answer:</b> The reward model is an imperfect proxy for human preference. Without a constraint, RL finds outputs that score high but are bad, which is reward hacking or over-optimisation. A per-token KL penalty against the frozen SFT model keeps the policy near the region where the reward model is reliable, and also keeps the language fluent. β trades reward gained against drift: too small and it hacks, too large and it barely learns.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Explain PPO’s clipping, and why RLHF with PPO is memory-hungry.”</span>
+  </summary>
+  <p><b>A strong answer:</b> PPO reuses a batch for several updates by weighting each token’s advantage by the ratio of new to old probability. Clipping that ratio to [1−ε, 1+ε] and taking the min makes the objective pessimistic: once a token’s probability has moved far enough in the direction the advantage wants, the gradient vanishes, so updates stay close to the data-collecting policy. For memory: policy, reference, reward model and value model, two of them trained, and the critic is about the size of the policy.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“How does GRPO differ from PPO, and what is RLVR?”</span>
+  </summary>
+  <p><b>A strong answer:</b> GRPO removes the critic: sample a group of outputs per prompt, and use each reward minus the group mean, divided by the group std, as the advantage. That saves a model, and the KL is added to the loss rather than the reward. RLVR replaces the learned reward model with a programmatic check, such as a correct math answer or a passing unit test, so the reward cannot be gamed the way a learned scorer can.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<div class="callout">
+  <span class="label">Exercise</span>
+  <p>Open <code>learnzone/LLM101/10-rlhf/exercises/l0002_kl_reward_and_ppo.py</code>. Implement <code>kl_penalised_rewards</code> and <code>ppo_clipped_objective</code>. Shapes are in the docstrings, with worked numbers in the checker.</p>
+<pre>uv run python learnzone/LLM101/10-rlhf/exercises/l0002_kl_reward_and_ppo.py</pre>
+  <p>Done when every line prints <code>OK</code>.</p>
+</div>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Copy-safe: <code>r = -beta * (logp_pi - logp_ref)</code> creates a new array, then <code>r[-1] += rm_score</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p><code>ratio = np.exp(logp_new - logp_old)</code>. Then compute both candidates and take <code>np.minimum</code> elementwise (not <code>np.min</code>, which collapses the array), and average at the end.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def kl_penalised_rewards(logp_pi, logp_ref, rm_score, beta):
+    r = -beta * (logp_pi - logp_ref)
+    r[-1] += rm_score
+    return r
+
+def ppo_clipped_objective(logp_new, logp_old, advantages, eps=0.2):
+    ratio = np.exp(logp_new - logp_old)
+    term = np.minimum(ratio * advantages,
+                      np.clip(ratio, 1 - eps, 1 + eps) * advantages)
+    return float(term.mean())</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">In the checker, token 3 has A = −1 and ratio 1.5, and the objective keeps the unclipped −1.5. Why is it right to <em>not</em> clip there?</span>
+  </summary>
+  <p>The policy made a bad token more likely (ratio above 1 with negative advantage). Clipping would hide that and give zero gradient; the min keeps the larger penalty so the gradient can push the probability back down. Clipping only removes incentives to go further in the <em>good</em> direction.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://rlhfbook.com/c/06-policy-gradients">Nathan Lambert, <i>RLHF Book</i>, chapter 6: Policy Gradients</a>
+  <span class="why">PPO and GRPO as they are implemented for language models, with loss code, and the per-token KL discussion. Then skim <a href="https://arxiv.org/abs/2402.03300">DeepSeekMath</a> section 4.1 for the PPO-to-GRPO derivation.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the KL estimated per token?” or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Ouyang, L. et al. (2022). <a href="https://arxiv.org/abs/2203.02155">“Training language models to follow instructions with human feedback.”</a> arXiv:2203.02155. Section 3.5.</li>
+    <li id="ref-2">Schulman, J. et al. (2017). <a href="https://arxiv.org/abs/1707.06347">“Proximal Policy Optimization Algorithms.”</a> arXiv:1707.06347. Sections 3 and 5.</li>
+    <li id="ref-3">Shao, Z. et al. (2024). <a href="https://arxiv.org/abs/2402.03300">“DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models.”</a> arXiv:2402.03300. Section 4.1.</li>
+    <li id="ref-4">Gao, L., Schulman, J., Hilton, J. (2022). <a href="https://arxiv.org/abs/2210.10760">“Scaling Laws for Reward Model Overoptimization.”</a> arXiv:2210.10760 (abstract).</li>
+    <li id="ref-5"><a href="https://arxiv.org/abs/2411.15124">Tülu 3 technical report</a>, arXiv:2411.15124 (abstract and HTML version, RLVR section).</li>
+    <li id="ref-6"><a href="https://arxiv.org/abs/2501.12948">DeepSeek-R1 paper</a>, arXiv:2501.12948 (abstract).</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-three-stages-and-bradley-terry.html">← 01 Three stages and Bradley-Terry</a>
+  <a href="../reference/rlhf-cheatsheet.html">↗ RLHF cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/rlhf-widgets.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+PPOClip.mount(document.getElementById("ppo"));
+
+(function () {
+  var tok = ["The", "cat", "sat", "down"], lp = [-1.0, -0.5, -2.0, -0.2], lr = [-1.5, -0.5, -1.0, -1.2], RM = 2.0;
+  var slider = document.getElementById("beta"), out = document.getElementById("betaOut"), tbl = document.getElementById("kl");
+  function f(x) { return (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2); }
+  function draw() {
+    var b = +slider.value, tot = 0;
+    out.textContent = b.toFixed(2);
+    var rows = "<tr><th>token</th><th>log π</th><th>log π_ref</th><th>log-ratio</th><th>−β·ratio</th><th>reward</th></tr>";
+    tok.forEach(function (t, i) {
+      var d = lp[i] - lr[i], pen = -b * d, rew = pen + (i === tok.length - 1 ? RM : 0);
+      tot += rew;
+      rows += "<tr><td>" + t + "</td><td>" + lp[i].toFixed(1) + "</td><td>" + lr[i].toFixed(1) + "</td><td>" + f(d) + "</td><td>" + f(pen) + "</td><td>" + f(rew) + "</td></tr>";
+    });
+    tbl.innerHTML = rows + "<tr><td colspan='5'>total return</td><td>" + f(tot) + "</td></tr>";
+  }
+  slider.addEventListener("input", draw); draw();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rlhf-lesson-0002",
+  questions: [
+    {
+      q: "Retrieval from lesson 1: which expression is the Bradley-Terry loss for one pair?",
+      options: [
+        "−log σ(r_c − r_r)",
+        "−log σ(r_c + r_r)",
+        "−log σ(r_r − r_c)",
+        "+log σ(r_c − r_r)"
+      ],
+      answer: 0,
+      explain: "Minimise the negative log-likelihood that the chosen response wins: −log σ(r_chosen − r_rejected). Swapping the order would train the model to prefer the rejected answer."
+    },
+    {
+      q: "In InstructGPT’s RL stage, where does the KL penalty against the SFT model enter?",
+      options: [
+        "Added to critic loss",
+        "Subtracted from per-token reward",
+        "Multiplied into the advantage",
+        "Applied after reward clipping"
+      ],
+      answer: 1,
+      explain: "A per-token KL penalty is subtracted from the reward at each token. GRPO, by contrast, adds the KL directly to the loss."
+    },
+    {
+      q: "PPO term for one token: advantage +1, ratio 1.5, ε = 0.2. What is the term’s value, and its gradient?",
+      options: [
+        "1.5, with full gradient",
+        "1.0, with full gradient",
+        "0.8, with zero gradient",
+        "1.2, with zero gradient"
+      ],
+      answer: 3,
+      explain: "min(1.5·1, clip(1.5, 0.8, 1.2)·1) = min(1.5, 1.2) = 1.2. The clipped branch is flat in the ratio, so the gradient is zero: the token has already gained as much as PPO allows."
+    },
+    {
+      q: "Which four models does one RLHF-PPO step keep in memory?",
+      options: [
+        "Policy, critic, teacher, student",
+        "Actor, critic, judge, planner",
+        "Policy, reference, reward, tokenizer",
+        "Policy, reference, reward, value"
+      ],
+      answer: 3,
+      explain: "Policy and value model are trained; the reference (for KL) and reward model (for the score) are frozen. The value model is about the size of the policy, which is what GRPO removes."
+    },
+    {
+      q: "Retrieval from lesson 1: what are reward-model scores meaningful as?",
+      options: [
+        "Calibrated probabilities of quality",
+        "Percentile ranks across models",
+        "Gaps between same-prompt responses",
+        "Points on absolute scales"
+      ],
+      answer: 2,
+      explain: "The loss only compares responses to the same prompt, so only differences carry meaning, and a constant shift changes nothing. That is also why the policy optimises a proxy it can exploit."
+    },
+    {
+      q: "What does GRPO use as its baseline instead of a learned value function?",
+      options: [
+        "Sampled group’s mean reward",
+        "Moving average of rewards",
+        "Reward model’s last-token score",
+        "Reference model’s own estimate"
+      ],
+      answer: 0,
+      explain: "For each prompt, sample G outputs and normalise each reward by the group’s mean and standard deviation. No critic to train, so one fewer large model in memory."
+    },
+    {
+      q: "You raise the KL coefficient β a lot. What is the most likely effect?",
+      options: [
+        "Removes the reward model",
+        "Doubles the clipping range",
+        "Lets policy drift further",
+        "Keeps policy nearer reference"
+      ],
+      answer: 3,
+      explain: "A larger β makes every bit of drift from the reference costly: less reward hacking, but also less improvement. Too small a β lets the policy chase reward-model blind spots."
+    }
+  ]
+});
+</script>
+</body>
+</html>

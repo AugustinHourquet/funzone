@@ -1,0 +1,37 @@
+/* Styles for assets/kv-calculator.js. Relies on course.css tokens and the
+   .dg-btn button style from decode-grid.css. */
+.kvc {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1rem;
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+.kvc-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.9rem; }
+.kvc-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 0.6rem 0.8rem;
+}
+.kvc-form label { display: flex; flex-direction: column; gap: 0.2rem; }
+.kvc-form label span { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.kvc-form input, .kvc-form select {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+  width: 100%;
+  min-width: 0;
+}
+.kvc-form input:focus-visible, .kvc-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kvc-out { margin-top: 1rem; border-top: 1px solid var(--rule); padding-top: 0.8rem; }
+.kvc-formula { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.kvc-formula b { color: var(--ink); font-weight: 600; }
+.kvc-total { font-family: var(--mono); font-size: 1.5rem; margin: 0.3rem 0 0.4rem; font-variant-numeric: tabular-nums; }
+.kvc-note { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.2rem; }
+.kvc-note b { color: var(--accent); }
+@media print { .kvc-presets, .kvc-form { display: none; } }

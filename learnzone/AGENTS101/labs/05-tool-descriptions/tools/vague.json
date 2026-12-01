@@ -1,0 +1,29 @@
+[
+  {"type": "function", "function": {
+    "name": "filings_search_report",
+    "description": "Searches documents.",
+    "parameters": {"type": "object",
+      "properties": {
+        "company": {"type": "string"},
+        "fiscal_year": {"type": "string"},
+        "query": {"type": "string"}},
+      "required": ["query"]}}},
+  {"type": "function", "function": {
+    "name": "filings_get_line_item",
+    "description": "Gets data.",
+    "parameters": {"type": "object",
+      "properties": {
+        "company": {"type": "string"},
+        "fiscal_year": {"type": "string"},
+        "line_item": {"type": "string"}},
+      "required": ["company"]}}},
+  {"type": "function", "function": {
+    "name": "fx_get_closing_rate",
+    "description": "Converts currency.",
+    "parameters": {"type": "object",
+      "properties": {
+        "base_currency": {"type": "string"},
+        "quote_currency": {"type": "string"},
+        "rate_date": {"type": "string"}},
+      "required": ["base_currency"]}}}
+]

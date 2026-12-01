@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linear Attention as an RNN</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Linear Attention · Lesson 01 · ~30 min · <a href="../reference/linear-attention-cheatsheet.html">cheat sheet</a></p>
+<h1>Linear attention: a transformer that is secretly an RNN</h1>
+<p class="subtitle">Move one pair of brackets, and the growing KV cache becomes a fixed-size matrix.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain in three sentences why removing the softmax makes attention linear in sequence length, and prove in NumPy that the masked “attention” form and the one-token-at-a-time “RNN” form give identical outputs.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Drop the softmax, so the output at step <var>t</var> is just the sum over <var>j</var> ≤ <var>t</var> of (<span class="q">q</span><sub>t</sub>·<span class="k">k</span><sub>j</sub>) <span class="v">v</span><sub>j</sub>. Can you compute that without storing every old <span class="k">k</span><sub>j</sub> and <span class="v">v</span><sub>j</sub>? What would you keep instead, and what shape is it?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it. If you got “one matrix of sums of outer products”, you already have the whole lesson.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The quadratic wall</h2>
+
+<p>Softmax attention builds an <var>n</var>×<var>n</var> score matrix. Katharopoulos et al. state that its cost grows quadratically with sequence length, and that “the full attention matrix must be stored” for the backward pass, so memory is quadratic too.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Decoding with a KV cache (<a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">KV caching, lesson 01</a>) removes the repeated work, but not the growth: the cache gains one <span class="k">k</span> and one <span class="v">v</span> row per token, forever. That growth is what caps batch size at long context (<a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV caching, lesson 03</a>).</p>
+
+<p>The question this course asks: can attention keep a <em>fixed-size</em> memory instead?</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Drop the softmax, move the brackets</h2>
+
+<p>Generic attention is a normalised, weighted average of values. All it needs from the similarity function is that it is non-negative.<sup class="cite"><a href="#ref-1">1</a></sup> Softmax uses <code>exp(q·k/√d)</code>. The paper replaces it with a kernel, <var>sim</var>(<span class="q">q</span>, <span class="k">k</span>) = φ(<span class="q">q</span>)·φ(<span class="k">k</span>), for a feature map φ applied to each vector separately. Their choice is φ(<var>x</var>) = elu(<var>x</var>) + 1, picked over ReLU “to avoid setting the gradients to 0 when x is negative.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Now stack all tokens into matrices, <span class="q">Q</span>, <span class="k">K</span> of shape (<var>n</var>, <var>d<sub>k</sub></var>) and <span class="v">V</span> of shape (<var>n</var>, <var>d<sub>v</sub></var>). Matrix multiplication is associative:</p>
+
+<p class="math">( φ(<span class="q">Q</span>) φ(<span class="k">K</span>)<sup>⊤</sup> ) <span class="v">V</span> &nbsp;=&nbsp; φ(<span class="q">Q</span>) ( φ(<span class="k">K</span>)<sup>⊤</sup> <span class="v">V</span> )</p>
+
+<p>The left side builds an <var>n</var>×<var>n</var> matrix first. The right side builds <span class="k">K</span><sup>⊤</sup><span class="v">V</span>, which is only (<var>d<sub>k</sub></var>, <var>d<sub>v</sub></var>), and reuses it for every query. The paper gives this as its Eq. 6 and reports O(<var>N</var>) time and memory.<sup class="cite"><a href="#ref-1">1</a></sup> Softmax cannot do this: it normalises each row of scores non-linearly, and the paper notes the exponential kernel’s feature map is infinite-dimensional, so it cannot be factored exactly.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">Simplification used in the rest of the course: drop φ and the normaliser, writing the state as the sum of <span class="k">k</span><span class="v">v</span><sup>⊤</sup>. The paper keeps both (a running sum <var>z</var> of φ(<span class="k">k</span>)); the exercise implements them. Later models (Gated DeltaNet, Kimi Linear) use the simpler form with normalised keys.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-3">3</a></sup></span>
+
+<p><b>Try the arithmetic.</b> Slide the sequence length and compare the two bracketings for one head with <var>d</var> = 128 (the head size Kimi Linear uses<sup class="cite"><a href="#ref-4">4</a></sup>).</p>
+
+<figure>
+  <div class="callout" id="cost">
+    <label>Sequence length <var>n</var> = <b id="cost-n"></b>
+      <input id="cost-slider" type="range" min="8" max="20" value="14" style="width:100%">
+    </label>
+    <p id="cost-out" style="margin:0.8rem 0 0; font-family:var(--mono); font-size:0.78rem; line-height:1.7"></p>
+  </div>
+  <figcaption>Order-of-magnitude multiply-adds for one head over the whole sequence, ignoring constants: (QKᵀ)V is about <var>n</var>²<var>d</var>, Q(KᵀV) is about <var>n</var><var>d</var>². Memory compares what decoding must keep: a KV cache (2<var>nd</var> numbers) versus the state (<var>d</var>² numbers).</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>The causal case is an RNN</h2>
+
+<p>For a decoder we only sum over <var>j</var> ≤ <var>t</var>. Define the running sum</p>
+
+<p class="math"><b>S</b><sub>t</sub> = <b>S</b><sub>t−1</sub> + <span class="k">k</span><sub>t</sub> <span class="v">v</span><sub>t</sub><sup>⊤</sup> &nbsp;&nbsp;&nbsp; <b>o</b><sub>t</sub> = <b>S</b><sub>t</sub><sup>⊤</sup> <span class="q">q</span><sub>t</sub></p>
+
+<p><b>S</b> has shape (<var>d<sub>k</sub></var>, <var>d<sub>v</sub></var>). Each token adds one outer product, and the output is one matrix–vector product. The paper’s version (its Eq. 18–20) adds the normaliser <var>z</var> and says the sums can be updated “in constant time.”<sup class="cite"><a href="#ref-1">1</a></sup> Its framing: any causal transformer layer can be written as a model that “modifies an internal state and then predicts an output,” which is why the title says <i>Transformers are RNNs</i>.<sup class="cite"><a href="#ref-1">1</a></sup> The recurrence runs over time, not depth.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Softmax + KV cache</th><th>Linear attention</th></tr>
+  <tr><td>Memory kept per head</td><td>2 · <var>t</var> · <var>d</var> numbers, grows</td><td><var>d<sub>k</sub></var> · <var>d<sub>v</sub></var> numbers, fixed</td></tr>
+  <tr><td>Work to decode one token</td><td>read all <var>t</var> keys and values</td><td>one outer product, one read</td></tr>
+  <tr><td>Whole sequence</td><td>O(<var>n</var>²)</td><td>O(<var>n</var>)</td></tr>
+</table>
+</div>
+
+<p>Two forms, one function: the <b>parallel</b> form (masked score matrix) handles a whole sequence in big matrix multiplies, and the <b>recurrent</b> form handles one token at a time. Same idea as prefill versus decode in the KV caching course.<span class="sidenote">The authors report “up to 4000x” speed-up on autoregressive prediction of very long sequences, compared with softmax transformers.<sup class="cite"><a href="#ref-1">1</a></sup></span></p>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  Linear attention is <em>not</em> softmax attention computed faster. Changing the kernel changes the model, so the outputs differ. The speed-up is real, and so is a quality cost (next section).
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>What you pay: finite memory</h2>
+
+<p>Reading with <span class="q">q</span> returns Σ<sub>j</sub> (<span class="q">q</span>·<span class="k">k</span><sub>j</sub>) <span class="v">v</span><sub>j</sub>, a <em>blend</em> of everything written. If the keys were orthonormal, querying with <span class="k">k</span><sub>i</sub> would return exactly <span class="v">v</span><sub>i</sub>. But a <var>d<sub>k</sub></var>-dimensional space holds at most <var>d<sub>k</sub></var> orthonormal keys; past that, entries interfere. That is the standard linear-algebra argument for why a fixed matrix cannot recall unlimited detail. Schlag et al. “infer a memory capacity limitation” in linearised attention,<sup class="cite"><a href="#ref-2">2</a></sup> and Gated DeltaNet’s authors summarise the practical result: linear transformers are efficient but perform poorly on retrieval and long-context tasks.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>Note the second flaw: writes are purely additive. Nothing is ever erased or overwritten, so a stale value sits in <b>S</b> forever. <a href="0002-gating-delta-rule-and-kda.html">Lesson 02</a> fixes exactly that, and ends at Kimi Delta Attention.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">In at most three sentences: “Why is linear attention O(n), and what do you give up?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Replace the softmax similarity with a kernel φ(q)·φ(k), and attention factorises: φ(Q)(φ(K)<sup>⊤</sup>V) builds a small d×d matrix once instead of an n×n score matrix, so cost is linear in n. The price is that the model is no longer softmax attention, and its fixed-size state cannot keep every detail, so exact recall of earlier tokens is weaker.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Show me that causal linear attention is an RNN.” Name the state, its shape, the update, the readout.</span>
+  </summary>
+  <p>State <b>S</b> of shape (d<sub>k</sub>, d<sub>v</sub>), starting at zero. Update: <b>S</b> ← <b>S</b> + k v<sup>⊤</sup> (an outer product). Readout: o = <b>S</b><sup>⊤</sup>q. (The original paper adds a normaliser z ← z + φ(k) and divides by φ(q)·z.) Memory and per-token work stay constant however long the sequence is.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“How does this relate to the KV cache you just told me about?”</span>
+  </summary>
+  <p>The KV cache stores every past k and v, so it grows linearly with length and dominates memory at long context. Linear attention folds them into one fixed-size matrix, so the “cache” stops growing. The cost is lossy memory: a cache can look up any token exactly, a state can only hold a blend.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_parallel_vs_recurrent.py</code>. Implement <code>parallel_form</code> (masked score matrix) and <code>recurrent_form</code> (running <b>S</b> and <var>z</var>). A slow, obvious-loop reference checks both, then checks they match each other and that the final state equals φ(<span class="k">K</span>)<sup>⊤</sup><span class="v">V</span>. Shapes are in the docstrings; <var>d<sub>k</sub></var> = 4 and <var>d<sub>v</sub></var> = 3 on purpose, so a mixed-up shape fails loudly.</p>
+
+<pre>uv run python learnzone/LLM101/03-linear-attention-kda/exercises/l0001_parallel_vs_recurrent.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Parallel: <code>s = np.tril(phi(Q) @ phi(K).T)</code> has shape (T, T) with the future zeroed. There is no softmax, so normalise by dividing each row by <code>s.sum(axis=1, keepdims=True)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Recurrent: start <code>S = np.zeros((D_K, D_V))</code> and <code>z = np.zeros(D_K)</code>. Per token use <code>np.outer(phi(K[t]), V[t])</code>. Collect outputs in a Python list and convert at the end with <code>np.array(outs)</code>, a single call, no vstack needed.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre># parallel_form
+s = np.tril(phi(Q) @ phi(K).T)
+return (s @ V) / s.sum(axis=1, keepdims=True)
+
+# recurrent_form
+S, z, outs = np.zeros((D_K, D_V)), np.zeros(D_K), []
+for t in range(Q.shape[0]):
+    S = S + np.outer(phi(K[t]), V[t])
+    z = z + phi(K[t])
+    outs.append((phi(Q[t]) @ S) / (phi(Q[t]) @ z))
+return np.array(outs), S</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The recurrent form needs no mask. Why?</span>
+  </summary>
+  <p>Same reason as the cached decoder in the KV caching course: at step <var>t</var> the state only contains tokens 1…<var>t</var>. The loop order enforces causality, and the <code>np.tril</code> in the parallel form is doing the same job in one shot.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2006.16236">Katharopoulos, Vyas, Pappas, Fleuret: “Transformers are RNNs” (2020)</a>
+  <span class="why">Short and readable. Read the method section (§3): Eq. 4 (kernel attention), Eq. 6 (the bracket swap), Eq. 16–20 (the RNN). Compare Eq. 18–19 with your <code>recurrent_form</code>.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does a d×d state hold at most d exact memories?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Katharopoulos, A., Vyas, A., Pappas, N., Fleuret, F. (2020). <a href="https://arxiv.org/abs/2006.16236">“Transformers are RNNs: Fast Autoregressive Transformers with Linear Attention.”</a> <i>arXiv:2006.16236.</i></li>
+    <li id="ref-2">Schlag, I., Irie, K., Schmidhuber, J. (2021). <a href="https://arxiv.org/abs/2102.11174">“Linear Transformers Are Secretly Fast Weight Programmers.”</a> <i>arXiv:2102.11174.</i></li>
+    <li id="ref-3">Yang, S., Kautz, J., Hatamizadeh, A. (2024). <a href="https://arxiv.org/abs/2412.06464">“Gated Delta Networks: Improving Mamba2 with Delta Rule.”</a></li>
+    <li id="ref-4">Kimi Team (2025). <a href="https://arxiv.org/abs/2510.26692">“Kimi Linear: An Expressive, Efficient Attention Architecture.”</a> (d<sub>k</sub> = d<sub>v</sub> = 128, §4.)</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../../01-kv-caching/reference/kv-cache-cheatsheet.html">↗ KV cache cheat sheet</a>
+  <a href="../reference/linear-attention-cheatsheet.html">↗ linear attention cheat sheet</a>
+  <a href="0002-gating-delta-rule-and-kda.html">02 Gating, delta rule, KDA →</a>
+</nav>
+
+</main>
+
+<script src="../../assets/quiz.js"></script>
+<script>
+(function () {
+  var D = 128, slider = document.getElementById("cost-slider");
+  function sci(x) { var e = Math.floor(Math.log10(x)); return (x / Math.pow(10, e)).toFixed(1) + " × 10^" + e; }
+  function update() {
+    var n = Math.pow(2, +slider.value);
+    document.getElementById("cost-n").textContent = n.toLocaleString("en-US");
+    document.getElementById("cost-out").innerHTML =
+      "(QKᵀ)V   ~ n²·d  = " + sci(n * n * D) + " multiply-adds<br>" +
+      "Q(KᵀV)   ~ n·d²  = " + sci(n * D * D) + " multiply-adds<br>" +
+      "ratio    = n/d   = " + (n / D).toLocaleString("en-US", { maximumFractionDigits: 1 }) + "×<br>" +
+      "KV cache = 2·n·d = " + (2 * n * D).toLocaleString("en-US") + " numbers  vs  state = d² = " + (D * D).toLocaleString("en-US");
+  }
+  slider.addEventListener("input", update); update();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-lin-0001",
+  questions: [
+    {
+      q: "Which part of softmax attention blocks the regrouping (<b>QK</b><sup>⊤</sup>)<b>V</b> → <b>Q</b>(<b>K</b><sup>⊤</sup><b>V</b>)?",
+      options: [
+        "Scaling the scores by √d",
+        "The row-wise softmax on scores",
+        "Multiplying the weights by values",
+        "Masking out the future positions"
+      ],
+      answer: 1,
+      explain: "Softmax normalises each row of scores non-linearly, so the scores can’t be split into a product of a query part and a key part. A kernel similarity φ(q)·φ(k) can, and then associativity applies. Causal masking is handled separately, by the running sum."
+    },
+    {
+      q: "A linear-attention head has d<sub>k</sub> = d<sub>v</sub> = 128. How does its state change from 1,000 to 100,000 tokens?",
+      options: [
+        "Roughly 100× larger at 100k",
+        "Grows quadratically with token count",
+        "Grows linearly with token count",
+        "Same 128×128 matrix both times"
+      ],
+      answer: 3,
+      explain: "The state is a fixed (d<sub>k</sub>, d<sub>v</sub>) matrix, here 128×128 = 16,384 numbers, however many tokens were folded in. A KV cache is the thing that grows linearly."
+    },
+    {
+      q: "A new token arrives during decoding. What does the linear-attention layer do?",
+      options: [
+        "Update S with k·vᵀ, then read Sᵀq",
+        "Append k and v, rescan every key",
+        "Recompute the whole n×n score matrix again",
+        "Store q too, then recompute all outputs"
+      ],
+      answer: 0,
+      explain: "One outer product is added to <b>S</b>, and the output is <b>S</b><sup>⊤</sup>q: constant work and constant memory per token. The other options describe a KV cache scan or a no-cache recompute."
+    },
+    {
+      q: "What does “Transformers are RNNs” mean in Katharopoulos et al.?",
+      options: [
+        "Attention weights are shared across time",
+        "Depth is looped like Universal Transformers",
+        "Causal layers update state, then predict",
+        "Softmax attention secretly contains LSTM gates"
+      ],
+      answer: 2,
+      explain: "A causal linear-attention layer can be written as “modifies an internal state and then predicts an output.” The recurrence is over time, not depth, unlike Universal Transformers, and there are no LSTM gates."
+    },
+    {
+      q: "What is the main quality cost of a fixed-size attention state?",
+      options: [
+        "Worse training speed on GPUs",
+        "Weaker exact recall of details",
+        "Larger memory use per token",
+        "Impossible to train by backprop"
+      ],
+      answer: 1,
+      explain: "A d<sub>k</sub>×d<sub>v</sub> matrix can’t store unlimited key-value pairs without interference. Linear models are known to trail softmax on retrieval-heavy tasks. Training is fine (the parallel form), and memory per token is constant, not larger."
+    },
+    {
+      q: "Head size d is fixed and sequence length n grows. How does total attention compute scale for softmax versus linear attention?",
+      options: [
+        "Softmax is n; linear is n squared",
+        "Both stay linear for very long inputs",
+        "Both are n squared at long lengths",
+        "Softmax is n squared; linear is n"
+      ],
+      answer: 3,
+      explain: "Softmax forms an n×n score matrix: O(n²). Linear attention builds (d<sub>k</sub>, d<sub>v</sub>) sums once and reuses them: O(n·d²), linear in n."
+    },
+    {
+      q: "Per head with d = 128, a KV cache holds 2·t·128 numbers. A linear state holds 128×128. When does the cache first exceed the state?",
+      options: [
+        "After 128 tokens",
+        "After 16 tokens",
+        "After 64 tokens",
+        "After 256 tokens"
+      ],
+      answer: 2,
+      explain: "256·t &gt; 16,384 when t &gt; 64. The break-even is tiny: the memory advantage is about long contexts, where the cache keeps growing and the state doesn’t. (Retrieval from KV caching lesson 03: that growth is what limits batch size.)"
+    }
+  ]
+});
+</script>
+</body>
+</html>

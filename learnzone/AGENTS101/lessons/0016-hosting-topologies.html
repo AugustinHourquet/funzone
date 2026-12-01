@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hosting topologies and inference engines</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 16 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Hosting topologies and inference engines</h1>
+<p class="subtitle">Where the model runs is decided by where the data may go. Price comes second.</p>
+
+<div class="win"><strong>Today's win:</strong> you place four customer profiles on the hosting ladder, from managed API to air-gapped, and name the one constraint that decides each.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An EU bank sends 400 annual reports a month through an extraction agent on Mistral Large 4's API. Guess the monthly model and OCR bill. Would running the model on its own GPUs cut it?</span>
+  </summary>
+  <p>Hold your guess. Section 05 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>Place the model, then the harness</h2>
+<p>An <a href="../reference/glossary.html#agent">agent</a> is a <a href="../reference/glossary.html#model">model</a> plus a <a href="../reference/glossary.html#harness">harness</a>. In this course, a hosting topology is where the model runs and who operates it. The harness is placed separately: Mistral's <code>agents serve</code> “runs the harness and your tools on your servers”, while the model runs on “Mistral's API, or behind your own gateway.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>So “the model is on-prem” says nothing about tools, logs or <a href="../reference/glossary.html#trace">traces</a>. Ask about each. This course keeps “self-hosted” for model weights.</p>
+
+<h2><span class="num">02</span>The ladder</h2>
+<p>This course orders the options as a ladder, from least to most customer control. It is course framing; no vendor-neutral comparison was found. Each rung moves one more thing inside the customer's boundary.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Rung</th><th>What it is</th><th>Data leaves the network?</th><th>Models</th></tr></thead>
+  <tbody>
+    <tr><td>1. Managed API, global</td><td>The provider runs the model; you call it over the internet and pay per token. No committed location.</td><td>Yes</td><td>All API models and features<sup class="cite"><a href="#ref-4">4</a></sup></td></tr>
+    <tr><td>2. Regional endpoint</td><td>A managed API endpoint that commits to processing inference in one geography.</td><td>Yes, to that region</td><td>Models hosted there; no Agents, Batch, Files<sup class="cite"><a href="#ref-4">4</a></sup></td></tr>
+    <tr><td>3a. Cloud-provider endpoint</td><td>A model served by a hyperscaler, such as Amazon Bedrock, in the customer's cloud account and region.</td><td>To the cloud provider, not the model maker<sup class="cite"><a href="#ref-6">6</a></sup></td><td>What the provider lists<sup class="cite"><a href="#ref-9">9</a></sup></td></tr>
+    <tr><td>3b. Self-hosted in the VPC</td><td>Self-hosted means the customer runs the weights on infrastructure it controls, with an inference engine (section 04). Here, its cloud GPUs.</td><td>No</td><td>Open-weight only (section 03)<sup class="cite"><a href="#ref-11">11</a></sup></td></tr>
+    <tr><td>4. On-prem</td><td>Self-hosted on hardware in the customer's own data centre.</td><td>No</td><td>Open-weight only</td></tr>
+    <tr><td>5. Air-gapped</td><td>On-prem with no automated network link; data crosses “only manually, under human control”.<sup class="cite"><a href="#ref-3">3</a></sup></td><td>Never</td><td>Open-weight only</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="sidenote">A customer's VPC resembles NIST's private cloud, which “may exist on or off premises”,<sup class="cite"><a href="#ref-2">2</a></sup> but it runs on the provider's hardware. This course gives it its own rung.</p>
+
+<h3>Five questions, in order</h3>
+<p>The first hard “no” sets the minimum rung.</p>
+<ol>
+  <li><strong>Where may data be processed and stored?</strong> Anywhere: 1. The EU: 2 or higher. Our tenancy: 3a or higher. DORA, applying since 17 January 2025, makes EU financial entities' ICT contracts state where functions run and where data is processed and stored.<sup class="cite"><a href="#ref-18">18</a></sup></li>
+  <li><strong>May a third party operate the model?</strong> No: 3b or higher.</li>
+  <li><strong>Can the system reach any outside network?</strong> No: 5.</li>
+  <li><strong>Is the model available there?</strong> 3b to 5 need open weights.</li>
+  <li><strong>Which features are needed?</strong> Regional endpoints lack Batch, Agents and Files.</li>
+</ol>
+<p>Only then cost. Self-hosting swaps a per-token bill for fixed infrastructure; Mistral's pricing page says only “Costs depend on your own infrastructure”.<sup class="cite"><a href="#ref-20">20</a></sup></p>
+
+<h2><span class="num">03</span>What each rung costs you</h2>
+<p><strong>Regional endpoint.</strong> For the global endpoint, Mistral “does not commit to a specific inference location”. Regional inference “controls where eligible inference requests are processed” but “does not provide regional storage for all control-plane data”: account configuration, API keys, billing and usage analytics may be handled elsewhere.<sup class="cite"><a href="#ref-4">4</a></sup> The control plane is the provider's systems for accounts, keys and billing, separate from inference. Tokens cost 1.1 times list price. Agents, Batch and the Files API are unavailable; function calling is the only <a href="../reference/glossary.html#tool">tool</a>.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p><strong>Zero data retention.</strong> Zero data retention (ZDR) is a provider setting under which supported API inputs and outputs are not stored after the response. It covers “supported stateless API calls” on paid plans, not Agents, batch files or Studio Observability traces, and Mistral reviews each request.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p><strong>Cloud-provider endpoint.</strong> On Bedrock, “Model providers don't have any access to those accounts”, the AWS accounts that serve the models.<sup class="cite"><a href="#ref-6">6</a></sup> PrivateLink keeps traffic off the internet.<sup class="cite"><a href="#ref-7">7</a></sup> Retention is a per-Region setting, and cross-region inference stores retained data in destination Regions;<sup class="cite"><a href="#ref-8">8</a></sup> state both in the design. Mistral's cloud page names no models per provider,<sup class="cite"><a href="#ref-9">9</a></sup> so check the customer's region.</p>
+<p><strong>Open weights.</strong> An open-weight model has downloadable weights under a licence that may still restrict use. Small 4 and Ministral 3 are Apache 2.0; Large 4 uses the Mistral Ecosystem Open-Weight License; OCR 4.1 and OCR 3 show no open-weight status.<sup class="cite"><a href="#ref-10">10</a></sup> For Large 4, “operating a Model-as-a-Service business requires a separate commercial license with Mistral”;<sup class="cite"><a href="#ref-12">12</a></sup> internal use is exempt.<sup class="cite"><a href="#ref-13">13</a></sup> Not legal advice.</p>
+<p><strong>Air gap.</strong> Mistral's vLLM guide needs an <code>HF_TOKEN</code> with read permission.<sup class="cite"><a href="#ref-14">14</a></sup> Behind an air gap, weights, updates and logs cross by hand.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<h2><span class="num">04</span>Inference engines</h2>
+<p>An inference engine is the server that loads weights, manages the <a href="../reference/glossary.html#kv-cache">KV cache</a>, batches requests and exposes an API; rungs 3b to 5 need one. vLLM lists PagedAttention, “Continuous batching of incoming requests, chunked prefill, prefix caching” and an “OpenAI-compatible API server”,<sup class="cite"><a href="#ref-15">15</a></sup> so harness code stays the same across rungs.</p>
+<ul>
+  <li><strong>Default: vLLM.</strong> The Large 4 card lists “vllm (recommended)”, then SGLang, and serves on “a node of 8 GPUs”.<sup class="cite"><a href="#ref-12">12</a></sup></li>
+  <li><strong>Not TGI.</strong> “text-generation-inference is now in maintenance mode.”<sup class="cite"><a href="#ref-16">16</a></sup> Mistral's deployment page still lists it;<sup class="cite"><a href="#ref-11">11</a></sup> treat that as stale.</li>
+  <li><strong>llm-d.</strong> A Kubernetes framework built on vLLM, with routing aware of the <a href="../reference/glossary.html#prefix-cache">prefix cache</a>. CNCF maturity: “Sandbox” stage, since March 12, 2026.<sup class="cite"><a href="#ref-17">17</a></sup></li>
+</ul>
+<p>GPU sizing for <a href="../reference/glossary.html#ttft">TTFT</a> and <a href="../reference/glossary.html#throughput">throughput</a> is lesson 17.</p>
+
+<h2><span class="num">05</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Volumes, pages and tokens are illustrative assumptions, as in lesson 3. Prices are Mistral docs list prices in USD, read 2026-11-12; prices change. Weight sizes are derived arithmetic.</p>
+</div>
+<p>An EU bank extracts figures from 400 annual reports a month, 150 pages each, with Mistral Large 4: 500,000 input and 10,000 output tokens per report, $0.7 in and $2.1 out per million tokens, OCR 4.1 at $4 per 1,000 pages.<sup class="cite"><a href="#ref-20">20</a></sup></p>
+<ol>
+  <li><strong>Rung 1.</strong> Input 200 M × $0.7 = $140.00. Output 4 M × $2.1 = $8.40. OCR 60,000 pages = $240.00. <strong>$388.40 a month</strong>.</li>
+  <li><strong>Rung 2.</strong> Tokens $148.40 × 1.1 = $163.24, plus OCR $240.00 if served there at list price; the EU model list was not checked.<sup class="cite"><a href="#ref-4">4</a></sup> <strong>$403.24 a month</strong>, and no Batch discount.</li>
+  <li><strong>Rung 4.</strong> 1.05T parameters, 52B active.<sup class="cite"><a href="#ref-19">19</a></sup> Weights alone: about 1.05 TB at 8 bits, 0.53 TB at 4 bits, before KV cache; the card uses one 8-GPU node.<sup class="cite"><a href="#ref-12">12</a></sup> Token bill $0; instead a node, power and staff, with no sourced price. OCR 4.1 shows no open-weight status,<sup class="cite"><a href="#ref-10">10</a></sup> so OCR needs another on-prem step.</li>
+</ol>
+<p>A bill of a few hundred dollars a month does not decide this. Constraints choose the topology, not <a href="../reference/glossary.html#cost-per-task">cost per task</a>. Each rung up removes a feature or a model, and reselling Large 4 as an API would need a commercial licence.<sup class="cite"><a href="#ref-13">13</a></sup></p>
+
+<h2><span class="num">06</span>Practice: four customers</h2>
+<p>All four profiles are invented. Pick the rung. The feedback names the deciding constraint, and the engine if self-hosted.</p>
+<div id="practice"></div>
+
+<h2><span class="num">07</span>Your hosting decision (5 minutes)</h2>
+<p>Pick one real or imagined customer. ARES is fine. Mark each fact S (sourced, with date), C (customer said) or A (assumed). Copy it to your teacher for feedback.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. This is profile 2 from the practice.</span></summary>
+  <ul>
+    <li><strong>Customer.</strong> EU asset manager. Extract fields from client onboarding packs for the KYC team.</li>
+    <li><strong>1. Data.</strong> EU only (client contracts) [C].</li>
+    <li><strong>2. Third-party operator.</strong> Yes, if processing is in the EU and inputs are not retained [C].</li>
+    <li><strong>3. Outside network.</strong> Yes [C].</li>
+    <li><strong>4. Model.</strong> Mistral Small 4, Apache 2.0, API price $0.15 in and $0.60 out per million tokens, read 2026-11-12 [S].<sup class="cite"><a href="#ref-10">10</a>, <a href="#ref-20">20</a></sup></li>
+    <li><strong>5. Features.</strong> Chat completions with function calling; no Batch, no Agents [C].</li>
+    <li><strong>Choice.</strong> Minimum rung 2. Rung 2, <code>api.eu.mistral.ai</code>, ZDR requested. Engine: none. Deciding constraint: EU processing is contractual, and there is no team to run GPUs.</li>
+    <li><strong>Cost of the rung.</strong> Lost: Batch, Agents, Files, tools other than function calling [S, 2026-11-12]. Fixed infrastructure: none; 1.1x token price [S]. Still leaves: account configuration, API keys, billing and usage analytics may be outside the EU [S].<sup class="cite"><a href="#ref-4">4</a></sup></li>
+    <li><strong>Exit.</strong> Small 4 is open-weight. The same OpenAI-style API on vLLM in a VPC (rung 3b) needs no harness rewrite.</li>
+  </ul>
+</details>
+
+<h2><span class="num">08</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Where the model runs is decided first by where your data is allowed to go, and only second by price. At your volume the cloud service costs a few hundred dollars a month, while running it in your own building means owning servers and a team to operate them. We recommend the most managed option your rules allow, with an open-weight model as the exit route if your regulator or your contract later requires bringing it in-house.</p>
+</div>
+<p class="sidenote">Volumes and costs are the illustrative figures of section 05.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A European bank wants Mistral Large 4 on its own premises to extract figures from annual reports. Walk me through the design and what you would check before committing.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Confirm the constraint.</strong> Why on-prem: a DORA location clause (Art. 30(2)(b)) or an internal policy? If the need is only EU processing, a regional endpoint or a cloud-provider endpoint in their region may meet it with no GPUs to run.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-6">6</a>, <a href="#ref-7">7</a>, <a href="#ref-18">18</a></sup></li>
+      <li><strong>Licence.</strong> Large 4 is open-weight under the Mistral Ecosystem Open-Weight License. Internal use is fine. If any affiliate would expose it to third parties as a service, a separate commercial licence is needed.<sup class="cite"><a href="#ref-13">13</a></sup></li>
+      <li><strong>Hardware.</strong> 1.05T total parameters, 52B active (MoE).<sup class="cite"><a href="#ref-19">19</a></sup> Weights alone are about 1 TB at 8 bits and 0.5 TB at 4 bits (derived), before KV cache. The card serves it on one 8-GPU node with tensor parallelism 8; the NVFP4 checkpoint targets Blackwell GPUs.<sup class="cite"><a href="#ref-12">12</a></sup> MoE lowers compute per token, not the memory needed to hold all experts.</li>
+      <li><strong>Engine.</strong> vLLM, recommended on the card: PagedAttention for KV-cache memory, continuous batching, prefix caching, and an OpenAI-compatible server so the harness code does not change.<sup class="cite"><a href="#ref-15">15</a></sup> SGLang as the alternative. Not TGI, which is in maintenance mode.<sup class="cite"><a href="#ref-16">16</a></sup> On Kubernetes, llm-d adds prefix-cache-aware routing but is a CNCF Sandbox-stage project.<sup class="cite"><a href="#ref-17">17</a></sup></li>
+      <li><strong>Pipeline gaps.</strong> OCR 4.1 shows no open-weight status, so the bank needs an on-prem OCR step.<sup class="cite"><a href="#ref-10">10</a></sup> Studio Observability traces are outside ZDR,<sup class="cite"><a href="#ref-5">5</a></sup> so send OpenTelemetry traces to an on-prem backend instead (lesson 12).</li>
+      <li><strong>Model choice is an <a href="../reference/glossary.html#eval">eval</a> question.</strong> Run Large 4 and Small 4 (Apache 2.0) on the same labelled reports and compare cost per task, as in lesson 3. If Small 4 passes, the hardware shrinks.</li>
+      <li><strong>Exit and operations.</strong> DORA Art. 28(8): for critical or important functions, “financial entities shall put in place exit strategies”, and exit plans “shall be sufficiently tested and reviewed periodically.”<sup class="cite"><a href="#ref-18">18</a></sup> Same weights and the same OpenAI-compatible API make a move to a regional or cloud endpoint a configuration change. Name who patches the engine and who upgrades the model.</li>
+      <li><strong>Sizing</strong> GPUs for the latency target is lesson 17.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://docs.mistral.ai/studio/regional-inference">“Regional inference”</a>, Mistral Docs (undated, read 2026-11-12)</span>
+  <span class="why">One short page shows a whole topology trade-off: what is committed, what is not, what it costs and what you lose. About five minutes. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste your hosting decision and ask which constraint a regulated customer would challenge first. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Mistral AI, <a href="https://docs.mistral.ai/studio/agents/introduction">Managed Agents introduction</a>, docs, undated, read 2026-11-12. Run modes table.</li>
+    <li id="ref-2">NIST CSRC, <a href="https://csrc.nist.gov/glossary/term/private_cloud">glossary: “private cloud”</a>, from NIST SP 800-145, Mell and Grance, Sept 2011. Read 2026-11-12.</li>
+    <li id="ref-3">NIST CSRC, <a href="https://csrc.nist.gov/glossary/term/air_gap">glossary: “air gap”</a>, from CNSSI 4009-2022 (IETF RFC 4949). Read 2026-11-12.</li>
+    <li id="ref-4">Mistral AI, <a href="https://docs.mistral.ai/studio/regional-inference">“Regional inference”</a>, docs, undated, read 2026-11-12. Unquoted parts are paraphrase.</li>
+    <li id="ref-5">Mistral AI, <a href="https://docs.mistral.ai/admin/monitor-comply/zero-data-retention">“Zero data retention”</a>, docs, undated, read 2026-11-12. Lists of covered and excluded endpoints paraphrased.</li>
+    <li id="ref-6">AWS, <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html">“Data protection”</a>, Amazon Bedrock User Guide, undated, read 2026-11-12. Vendor docs.</li>
+    <li id="ref-7">AWS, <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/usingVPC.html">“Protect your data using Amazon VPC and AWS PrivateLink”</a>, Amazon Bedrock User Guide, undated, read 2026-11-12. Paraphrased.</li>
+    <li id="ref-8">AWS, <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html">“Data retention”</a>, Amazon Bedrock User Guide, undated, read 2026-11-12.</li>
+    <li id="ref-9">Mistral AI, <a href="https://docs.mistral.ai/inference/deployment/cloud-deployments">“Cloud Deployments”</a>, docs, undated, read 2026-11-12. Provider list only.</li>
+    <li id="ref-10">Mistral AI, <a href="https://docs.mistral.ai/models">Models overview</a>, docs, undated, read 2026-11-12. Model table.</li>
+    <li id="ref-11">Mistral AI, <a href="https://docs.mistral.ai/models/deployment">Deployment</a>, docs, undated, read 2026-11-12.</li>
+    <li id="ref-12">Mistral AI, <a href="https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B">model card “Mistral-Large-4-1T-A52B”</a>, Hugging Face, no date shown, read 2026-11-12. Intro, key features, serving sections.</li>
+    <li id="ref-13">Mistral AI, <a href="https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/LICENSE">LICENSE, Mistral Ecosystem Open-Weight License</a>, “2026 - Mistral”, read 2026-11-12. Sections 2 and 3(a), paraphrased. Not legal advice.</li>
+    <li id="ref-14">Mistral AI, <a href="https://docs.mistral.ai/models/deployment/local-deployment/vllm">vLLM self-deployment</a>, docs, undated, read 2026-11-12. Prerequisites. Its examples use 2024 models.</li>
+    <li id="ref-15">vLLM project, <a href="https://docs.vllm.ai/en/stable/">documentation landing page</a>, dated 9 Apr 2026, read 2026-11-12.</li>
+    <li id="ref-16">Hugging Face, <a href="https://huggingface.co/docs/text-generation-inference/index">“Text Generation Inference”</a>, docs, undated, read 2026-11-12. Maintenance-mode notice; recommendations paraphrased.</li>
+    <li id="ref-17">CNCF, <a href="https://www.cncf.io/projects/llm-d/">llm-d project page</a>, read 2026-11-12. Architecture paraphrased.</li>
+    <li id="ref-18">European Parliament and Council, <a href="https://eur-lex.europa.eu/eli/reg/2022/2554/oj">Regulation (EU) 2022/2554 (DORA)</a>, OJ L 333, 27 Dec 2022. Articles 28(8), 30(2)(b), 64.</li>
+    <li id="ref-19">Mistral AI, <a href="https://docs.mistral.ai/models/mistral-large-4-0">Mistral Large 4 model page</a>, docs, dated 5 Nov 2026, read 2026-11-12. The Hugging Face card gives 49B active in its intro and ~52B in its feature list.</li>
+    <li id="ref-20">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, read 2026-11-12. Generalist and OCR tables, USD. Prices change.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0015-guardrails-human-in-the-loop.html">← Previous: guardrails and human-in-the-loop</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0017-capacity-planning-scaling.html">Next: capacity planning and scaling →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0016-classify",
+  categories: [
+    { key: "r1", label: "1 · API global" },
+    { key: "r2", label: "2 · Regional" },
+    { key: "r3a", label: "3a · Cloud endpoint" },
+    { key: "r3b", label: "3b · VPC self-host" },
+    { key: "r4", label: "4 · On-prem" },
+    { key: "r5", label: "5 · Air-gapped" }
+  ],
+  items: [
+    { text: "<strong>Fintech startup.</strong> Extracts figures from public annual reports. Five engineers, no GPU team. Needs OCR and wants Batch for overnight runs. No contractual location requirement.",
+      answer: "r1",
+      explain: "Deciding constraint: none on location, and OCR and Batch are fully available only here.<sup class=\"cite\"><a href=\"#ref-4\">4</a></sup> Public documents keep data risk low; request ZDR if wanted.<sup class=\"cite\"><a href=\"#ref-5\">5</a></sup> Self-hosting adds fixed cost for no constraint." },
+    { text: "<strong>EU asset manager.</strong> Extracts data from client onboarding documents (personal data). Client contracts require processing in the EU. No GPU team, no hyperscaler contract. Interactive use only.",
+      answer: "r2",
+      explain: "Deciding constraint: EU processing. Add a ZDR request. Tell them control-plane data may sit outside the EU, and Batch, Agents and Files are unavailable there. Check the needed model is hosted in the EU region before production.<sup class=\"cite\"><a href=\"#ref-4\">4</a></sup>" },
+    { text: "<strong>EU bank on AWS.</strong> Traffic to AI services only over private links from its VPC. Every ICT contract must list processing locations and have a tested exit plan (DORA). Platform team runs Kubernetes; no GPU experience.",
+      answer: "r3a",
+      explain: "Bedrock in their AWS region over PrivateLink.<sup class=\"cite\"><a href=\"#ref-7\">7</a></sup> Deciding constraint: private network path plus DORA locations and exit plan.<sup class=\"cite\"><a href=\"#ref-18\">18</a></sup> The model maker has no access to Bedrock's deployment accounts.<sup class=\"cite\"><a href=\"#ref-6\">6</a></sup> Confirm which Mistral models Bedrock lists in their region, and set the retention mode explicitly.<sup class=\"cite\"><a href=\"#ref-8\">8</a></sup> Document rung 3b (vLLM on open weights in the VPC) as the exit." },
+    { text: "<strong>Supervisory authority, classified unit.</strong> Analyses confidential filings on a network with no outside connection. Has a data centre and budget for one GPU node. Needs extraction from scanned PDFs.",
+      answer: "r5",
+      explain: "Deciding constraint: no automated network link.<sup class=\"cite\"><a href=\"#ref-3\">3</a></sup> Engine: vLLM. Model: Small 4 (Apache 2.0) or Large 4 for internal use. Weights move in by hand, not via <code>HF_TOKEN</code>.<sup class=\"cite\"><a href=\"#ref-14\">14</a></sup> OCR 4.1, Batch and Studio traces are out of reach; scanned-PDF OCR must be an on-prem component.<sup class=\"cite\"><a href=\"#ref-10\">10</a></sup> Large 4 weights alone need about 0.5 to 1 TB of GPU memory (derived). On a smaller node, Small 4 is the realistic choice, pending evals." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0016-hosting-decision",
+  title: "Hosting decision",
+  fields: [
+    { key: "usecase", label: "Customer and use case", hint: "One task, one role, one output.", rows: 2 },
+    { key: "data", label: "1. Where may data be processed and stored?", hint: "Contract, regulator or policy. [S/C/A]", rows: 2 },
+    { key: "operator", label: "2. May a third party operate the model on this data?", hint: "Yes or no. [C]", rows: 1 },
+    { key: "network", label: "3. Can the system reach outside networks?", hint: "Yes or no. [C]", rows: 1 },
+    { key: "model", label: "4. Model needed, and its licence", hint: "Open weights? Model-as-a-Service clause? [S, date]", rows: 2 },
+    { key: "features", label: "5. Features needed", hint: "OCR, Batch, Agents, Files, tools. [S]", rows: 2 },
+    { key: "choice", label: "Choice", hint: "Minimum rung (1, 2, 3a, 3b, 4, 5). Rung chosen. Engine, if 3b to 5. Model. The deciding constraint in one line.", rows: 3 },
+    { key: "costs", label: "What this rung costs you", hint: "Features or models lost. Fixed infrastructure and team. Data that still leaves the boundary: control plane, logs, traces.", rows: 3 },
+    { key: "exit", label: "Exit", hint: "How you would move one rung up or down without rewriting the harness.", rows: 2 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0016",
+  questions: [
+    { q: "A customer requires EU inference and wants the Batch discount. What does Mistral's regional inference page imply?",
+      options: [
+        "The EU endpoint includes Batch, billed at 1.1 times standard",
+        "The global endpoint already keeps all inference inside the EU",
+        "The EU endpoint fixes inference location but offers no Batch",
+        "The EU endpoint offers Batch, but only for open-weight models"
+      ],
+      answer: 2,
+      explain: "Agents, Batch and the Files API are unavailable on regional endpoints, so lesson 3's 50% batch discount is lost. The global endpoint commits to no inference location." },
+    { q: "A bank's policy says no data may cross any automated network link. Which rung fits?",
+      options: [
+        "Self-hosted on GPUs inside the bank's cloud VPC",
+        "Bedrock endpoint in its own region, over PrivateLink",
+        "The EU regional endpoint with zero data retention",
+        "Air-gapped on-prem, with weights moved in by hand"
+      ],
+      answer: 3,
+      explain: "An air gap means no physical connection and no automated logical connection. The other three all rely on a network link, private or not." },
+    { q: "A hosting company wants to sell API access to Mistral Large 4 running on its own GPUs. What does the licence require?",
+      options: [
+        "Nothing, because weights ship under the unmodified MIT licence",
+        "A separate commercial licence with Mistral, agreed before use",
+        "Nothing, provided that the original weights are never modified",
+        "Only an attribution notice placed inside the API documentation"
+      ],
+      answer: 1,
+      explain: "The licence is a modified MIT licence. Operating a Model-as-a-Service business needs a separate commercial licence with Mistral; internal use is exempt." },
+    { q: "Which engine choice do the sources best support for a new self-hosted Mistral deployment?",
+      options: [
+        "vLLM, which the Large 4 model card marks recommended",
+        "TGI, which Hugging Face still maintains as its default",
+        "llm-d, which the CNCF graduated as a vLLM replacement",
+        "llama.cpp, which the Large 4 card marks as recommended"
+      ],
+      answer: 0,
+      explain: "The card lists vLLM as recommended, then SGLang. TGI is in maintenance mode. llm-d is a CNCF Sandbox-stage project built on vLLM, not a replacement." },
+    { q: "Lesson 3. In the glossary, what does cost per task include?",
+      options: [
+        "Prompt tokens, completion tokens, cache reads, discounts",
+        "Build costs, licensing, salaries and staff onboarding",
+        "Tokens, infrastructure, human review and error handling",
+        "Infrastructure only, because tokens are variable spending"
+      ],
+      answer: 2,
+      explain: "Self-hosting moves spend from the token line to the infrastructure line. Both stay inside cost per task, next to review and errors." },
+    { q: "Lesson 1. A bank runs Mistral Large 4 on its own servers. What has that placed on-prem?",
+      options: [
+        "The whole agent, because the harness is bundled",
+        "Only the model; the harness is placed separately",
+        "The harness and tools, never the model weights",
+        "The traces and logs, kept by Studio Observability"
+      ],
+      answer: 1,
+      explain: "Agent = model + harness. The loop, context, tools, persistence and stop conditions can run elsewhere, and traces may still leave unless you send them to an on-prem backend." }
+  ]
+});
+</script>
+</body>
+</html>

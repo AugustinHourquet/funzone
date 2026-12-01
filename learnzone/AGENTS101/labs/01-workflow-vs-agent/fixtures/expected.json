@@ -1,0 +1,6 @@
+{
+  "_note": "Reference answers in EUR millions for the fictional reports. C_tool_error cannot be passed: the FX table has no rate for its period end.",
+  "A_standard":   {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0},
+  "B_derived":    {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0},
+  "C_tool_error": {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0}
+}

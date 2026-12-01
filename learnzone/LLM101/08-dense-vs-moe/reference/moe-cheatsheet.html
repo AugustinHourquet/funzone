@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dense vs MoE Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Dense vs MoE · Reference</p>
+<h1>Dense vs MoE cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>The layer</h2>
+  <p>MoE replaces each block’s FFN with <var>E</var> expert FFNs plus a linear router. Attention, embeddings and norms stay dense and shared.</p>
+  <p class="math">y = Σ<sub>i</sub> Softmax( Top<sub>k</sub>( x·W<sub>g</sub> ) )<sub>i</sub> · FFN<sub>i</sub>(x)</p>
+<pre>logits = x @ W_gate                 # (E,)
+idx    = top-k indices of logits    # (k,)
+w      = softmax(logits[idx])       # sums to 1; others get 0
+y      = sum(w[j] * expert[idx[j]](x) for j in range(k))</pre>
+  <p>Routing is per token and per layer. Softmax over top-<var>k</var> logits equals softmax over all, then renormalise the kept ones.</p>
+  <p class="from">Lesson <a href="../lessons/0001-the-moe-layer.html">01</a> · <a href="https://arxiv.org/abs/2401.04088">Mixtral</a>, <a href="https://arxiv.org/abs/1701.06538">Shazeer 2017</a></p>
+</section>
+
+<section class="card">
+  <h2>Mixtral 8x7B numbers</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Config (paper Table 1)</th><th>Value</th></tr>
+    <tr><td>dim · layers · heads · KV heads · head_dim</td><td>4096 · 32 · 32 · 8 · 128</td></tr>
+    <tr><td>expert hidden_dim · experts · top-k</td><td>14336 · 8 · 2</td></tr>
+    <tr><td>vocab · context</td><td>32000 · 32768</td></tr>
+    <tr><td>Total / active (paper)</td><td><b>47B</b> / <b>13B</b></td></tr>
+  </table>
+  </div>
+<pre>attn   = 2·dim·heads·hd + 2·dim·kv_heads·hd   ≈ 42 M / layer
+expert = 3·dim·hidden (SwiGLU)                ≈ 176 M
+emb    = 2·vocab·dim                          ≈ 0.26 B
+total  = L·(attn + E·expert) + emb            ≈ 46.7 B
+active = L·(attn + k·expert) + emb            ≈ 12.9 B</pre>
+  <p><b>Compute follows active; memory follows total.</b> KV cache is unchanged (dense attention): 128 KiB/token in FP16 for Mixtral’s shape (derived).</p>
+  <p class="from">Exercise: <code>exercises/l0001_top2_moe.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Switch load-balancing loss</h2>
+  <p class="math">loss = α · N · Σ f<sub>i</sub> · P<sub>i</sub></p>
+  <p><var>f</var><sub>i</sub> = fraction of tokens dispatched to <var>i</var> (argmax, no gradient). <var>P</var><sub>i</sub> = mean router probability for <var>i</var> (carries gradient). α = 10<sup>−2</sup>.</p>
+  <p>Uniform → α. Total collapse → α·<var>N</var>. If <var>P</var> = <var>f</var>: Σ<var>f</var>² ≥ 1/<var>N</var> (Cauchy–Schwarz), so the minimum is at uniform.</p>
+  <p class="from">Lesson <a href="../lessons/0002-making-moe-work.html">02</a> · <a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a> · Exercise: <code>exercises/l0002_switch_balance_loss.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Capacity and dropping</h2>
+  <p class="math">capacity = (tokens per batch / E) × capacity factor</p>
+  <p>Overflow tokens skip the expert and ride the residual (Switch: typically under 1% dropped). Bigger factor: fewer drops, more wasted compute and memory. Example: 1024 tokens, 8 experts, factor 1.25 → 160 slots each. DeepSeek-V3 drops no tokens.</p>
+</section>
+
+<section class="card">
+  <h2>Fixes at a glance</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Idea</th><th>Source</th><th>What it does</th></tr>
+    <tr><td>Importance + load losses (CV²)</td><td>Shazeer 2017</td><td>First balancing penalties</td></tr>
+    <tr><td>Switch loss, top-1, capacity</td><td>Switch 2021</td><td>One simple loss, <var>k</var> = 1, fixed buffers</td></tr>
+    <tr><td>Fine-grained experts (<var>m</var> splits, activate <var>mK</var>)</td><td>DeepSeekMoE</td><td>More combinations, same compute; less hybridity</td></tr>
+    <tr><td>Shared experts</td><td>DeepSeekMoE</td><td>Always-on; absorb common knowledge, less redundancy</td></tr>
+    <tr><td>Bias on selection only, ±γ per step</td><td>DeepSeek-V3</td><td>Balance without a strong aux loss; gate value unbiased</td></tr>
+  </table>
+  </div>
+  <p>Scale: DeepSeekMoE 16B = 16.4B total, ~2.8B active (2 shared + 64 routed, 6 active). DeepSeek-V3 = 671B total, 37B active (1 shared + 256 routed, 8 active, ≤ 4 nodes per token).</p>
+  <p class="from"><a href="https://arxiv.org/abs/2401.06066">DeepSeekMoE</a> · <a href="https://arxiv.org/abs/2412.19437">DeepSeek-V3</a></p>
+</section>
+
+<section class="card">
+  <h2>Dense vs MoE</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Dense</th><th>MoE</th></tr>
+    <tr><td>Training</td><td>simple</td><td>more capacity per FLOP; balancing, capacity, instability</td></tr>
+    <tr><td>Serving memory</td><td>= params</td><td>all experts resident (total)</td></tr>
+    <tr><td>Serving compute</td><td>= params</td><td>active params + router overhead; likes big batches</td></tr>
+    <tr><td>Multi-GPU</td><td>TP / PP</td><td>expert parallelism: all-to-all, load imbalance stalls</td></tr>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“MoE swaps the FFN for many experts and a top-k router, so each token only uses a fraction of the parameters: Mixtral is 47B total but 13B active. Compute follows active parameters, memory follows total. The cost is routing collapse, which a load-balancing loss (Switch) or a selection bias (DeepSeek-V3) fixes, plus capacity limits and all-to-all communication when experts are spread across GPUs.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

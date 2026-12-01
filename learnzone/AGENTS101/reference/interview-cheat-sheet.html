@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGENTS101 Interview Cheat Sheet</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Reference · <a href="glossary.html">glossary</a> · <a href="deployment-design-review-checklist.html">review checklist</a></p>
+<h1>Interview cheat sheet</h1>
+<p class="subtitle">One page. Left brain for 17 Nov, right brain for 18 Nov. Prices read 2026-11-12; figures marked (ill.) are the lessons' illustrative values.</p>
+
+<h2><span class="num">01</span>Technical deep dive</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Topic</th><th>Know cold</th><th>Lesson</th></tr></thead>
+<tbody>
+<tr><td>Workflow vs agent</td><td>Who decides the next step: code (workflow) or model (agent). Agents ≈4× chat tokens, multi-agent ≈15× (Anthropic data, Jun 2025). Start simplest.<sup class="cite"><a href="https://www.anthropic.com/engineering/multi-agent-research-system">s</a></sup></td><td><a href="../lessons/0001-agent-model-harness.html">L1</a></td></tr>
+<tr><td>Context</td><td>Finite budget, diminishing returns; all 18 models tested degrade with input length. Smallest set of high-signal tokens. Clearing old tool results: 3.3× less input (ill.). Subagent returns 1,000–2,000 tokens.<sup class="cite"><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">s</a>,<a href="https://www.trychroma.com/research/context-rot">s</a></sup></td><td><a href="../lessons/0004-harness-context-engineering.html">L4</a></td></tr>
+<tr><td>Tools, MCP, sandbox</td><td>Tool execution error (<code>isError: true</code>, model can self-correct) ≠ protocol error (JSON-RPC). Sandbox needs filesystem <em>and</em> network isolation; −84% permission prompts (Anthropic internal).<sup class="cite"><a href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">s</a>,<a href="https://www.anthropic.com/engineering/claude-code-sandboxing">s</a></sup></td><td><a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></td></tr>
+<tr><td>RAG</td><td>Split first: retrieval (recall@k) vs generation (faithfulness = supported statements ÷ statements). Top-20 failure 5.7% → 1.9% with contextual embeddings + BM25 + rerank (vendor data). Under ~200k tokens: long prompt + cache.<sup class="cite"><a href="https://arxiv.org/html/2309.15217v2">s</a>,<a href="https://www.anthropic.com/engineering/contextual-retrieval">s</a></sup></td><td><a href="../lessons/0006-rag-in-production.html">L6</a></td></tr>
+<tr><td>Error analysis, judges</td><td>Read ≥100 traces to saturation; note the first upstream failure. Judge: TPR and TNR, never raw agreement (always-Pass = 95% agreement at 5% failures). Split 10–20 / 40–45 / 40–45%. Corrected pass rate <span class="math">θ = (p<sub>obs</sub> + TNR − 1) ÷ (TPR + TNR − 1)</span>: 88.1% observed → 95.0% (ill.).<sup class="cite"><a href="https://hamel.dev/blog/posts/evals-faq/">s</a>,<a href="https://github.com/ai-evals-course/judgy">s</a></sup></td><td><a href="../lessons/0007-evals-error-analysis.html">L7</a> <a href="../lessons/0008-evals-binary-judges.html">L8</a></td></tr>
+<tr><td>Agent evals</td><td>pass@k: at least one of k passes; pass^k: all k pass. 75% per trial → 0.75³ ≈ 42%. Regression suite ≈100%, blocks merge; capability suite starts low. Grade the outcome, not the path.<sup class="cite"><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents">s</a></sup></td><td><a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></td></tr>
+<tr><td>Benchmarks</td><td><span class="math">SE = √(p(1−p)/n)</span>. 80% vs 83% at n = 200: 95% CI on the gap [−4.6, +10.6] pts, noise. Infrastructure alone moved Terminal-Bench 2.0 by 6 pts; doubt gaps &lt; 3 pts. A score belongs to model + harness + effort + runs.<sup class="cite"><a href="https://arxiv.org/html/2411.00640">s</a>,<a href="https://www.anthropic.com/engineering/infrastructure-noise">s</a></sup></td><td><a href="../lessons/0010-benchmarks-critical-reading.html">L10</a></td></tr>
+<tr><td>Hallucination</td><td>Binary grading rewards guessing. Answer only if confidence &gt; t; a wrong answer costs t/(1−t): t = 0.5 → 1, 0.75 → 2, 0.9 → 9. Stated confidence is overstated; use consistency sampling.<sup class="cite"><a href="https://arxiv.org/html/2509.04664">s</a>,<a href="https://arxiv.org/abs/2411.04368">s</a></sup></td><td><a href="../lessons/0011-hallucination-management.html">L11</a></td></tr>
+<tr><td>Observability</td><td>OTel GenAI spans: <code>invoke_agent {agent}</code> INTERNAL, <code>chat {model}</code> CLIENT, <code>execute_tool {tool}</code> INTERNAL. Spec in Development: pin the library. Content capture off by default. Page at burn rate 14.4 over 1 h and 5 min (2% of a 30-day budget).<sup class="cite"><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md">s</a>,<a href="https://sre.google/workbook/alerting-on-slos/">s</a></sup></td><td><a href="../lessons/0012-observability-monitoring.html">L12</a></td></tr>
+<tr><td>EU AI Act</td><td>Art. 12 automatic logs; keep ≥6 months (Art. 19, 26(6)); documentation 10 years (Art. 18); serious incident ≤15 days (Art. 73). Annex III 5(b): creditworthiness of natural persons; profiling is always high-risk. Annex III duties from 2 Dec 2027.<sup class="cite"><a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02024R1689-20260727">s</a></sup></td><td><a href="../lessons/0013-auditability-governance.html">L13</a></td></tr>
+<tr><td>Security, guardrails</td><td>Rule of Two: per session at most two of untrusted input, private data, external communication or state change; all three → HITL. 95% detection is a failing grade. Guardrail: inline, fast, blocks. Eval: after, async, does not block.<sup class="cite"><a href="https://ai.meta.com/blog/practical-ai-agent-security/">s</a>,<a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/">s</a></sup></td><td><a href="../lessons/0014-security-prompt-injection.html">L14</a> <a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></td></tr>
+<tr><td>Hosting</td><td>Global API → regional (1.1×, no Agents, Batch, Files) → cloud endpoint or VPC → on-prem → air-gapped. First hard "no" on data location, operator or network sets the rung. ZDR: stateless calls only. Large 4 as Model-as-a-Service needs a commercial licence.<sup class="cite"><a href="https://docs.mistral.ai/studio/regional-inference">s</a>,<a href="https://huggingface.co/mistralai/Mistral-Large-4-1T-A52B/raw/main/LICENSE">s</a></sup></td><td><a href="../lessons/0016-hosting-topologies.html">L16</a></td></tr>
+<tr><td>Capacity</td><td><span class="math">latency = TTFT + TPOT × output tokens</span>. KV per token = 2 × layers × KV heads × head dim × bytes (Mistral 7B: 128 KiB). L4: 24 GB, 300 GB/s → 7B BF16 decode floor 48 ms/step at batch 1, ≈16 concurrent 2,800-token sequences. <span class="math">L = λW</span>. GPUs = ⌈peak RPS ÷ (goodput × (1 − headroom))⌉. Disaggregation does not raise throughput.<sup class="cite"><a href="https://www.databricks.com/blog/llm-inference-performance-engineering-best-practices">s</a>,<a href="https://www.nvidia.com/en-us/data-center/l4/">s</a>,<a href="https://docs.vllm.ai/en/stable/features/disagg_prefill.html">s</a></sup></td><td><a href="../lessons/0017-capacity-planning-scaling.html">L17</a></td></tr>
+<tr><td>Cost, latency</td><td><span class="math">call = [S(h·p<sub>cached</sub> + (1−h)p<sub>in</sub>) + V·p<sub>in</sub> + O·p<sub>out</sub>] ÷ 10⁶</span>. Mistral cached input 10% of input; batch −50%; priority ×1.75. Halve output ≈ halve latency; halve prompt ≈ 1–5%. Large 4 $0.7 / $2.1, Small 4 $0.15 / $0.6 per M tokens.<sup class="cite"><a href="https://docs.mistral.ai/inference/pricing">s</a>,<a href="https://developers.openai.com/api/docs/guides/latency-optimization">s</a></sup></td><td><a href="../lessons/0018-cost-latency-engineering.html">L18</a></td></tr>
+<tr><td>Customization, release</td><td>Missing knowledge → context (tool, long prompt, RAG); inconsistent behaviour → prompt, then fine-tune; cost → smaller model, then distill. Fine-tuning on new facts raises hallucination. Pin <code>major.minor</code>, not <code>-latest</code>; canary against a simultaneous control.<sup class="cite"><a href="https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy">s</a>,<a href="https://arxiv.org/abs/2405.05904">s</a>,<a href="https://docs.mistral.ai/models/model-lifecycle">s</a></sup></td><td><a href="../lessons/0019-customization-decision-tree.html">L19</a> <a href="../lessons/0020-llmops-lifecycle.html">L20</a></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2><span class="num">02</span>Business acumen</h2>
+
+<div class="callout">
+  <span class="label">ROI</span>
+  <p><span class="math">ROI = (benefit − cost) ÷ cost</span>, over a stated period. Benefit = baseline cost avoided. Cost = build + all run cost. Cost per task = tokens + infra + review + errors. Break-even: cumulative savings = cumulative spend. Example (ill.): $100 → $27.97 per report; 400 a month; $120k build → break-even month 5, ROI 72.5% over 12 months. Tokens were 1.3% of cost per task: 10× tokens leaves break-even in month 5; review minutes, error rate and realised time move it. Measure the baseline; self-reports can get the sign wrong (METR, 2025: developers expected to be 24% faster, measured 19% slower).<sup class="cite"><a href="https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/">s</a></sup> <a href="../lessons/0003-roi-value-realization.html">L3</a></p>
+</div>
+
+<div class="callout">
+  <span class="label">PoV</span>
+  <p>First use case: strategic, urgent, impactful, feasible (prototype in weeks, production in about three months).<sup class="cite"><a href="https://www.technologyreview.com/2026/02/02/1131822/the-crucial-first-step-for-designing-a-successful-enterprise-ai-system/">s</a></sup> Success criterion = metric + threshold + method, on a held-out set, against a baseline; three to five of them.<sup class="cite"><a href="https://platform.claude.com/docs/en/test-and-evaluate/define-success">s</a></sup> Example (ill.): field accuracy ≥95%; silent errors ≤1%; 100% of values with a page reference; pass^3 ≥90% of reports; review ≤20 min against 60. <strong>Kill</strong> (state + date, signed in week 0): end of week 4 if dev accuracy &lt;85% or silent errors &gt;5%; week 2 if gold labels are missing; any time the script baseline meets criteria 1 and 2. Week 6: all met → production; 1–3 met → one 2-week extension; else stop. <a href="../lessons/0002-discovery-pov-scoping.html">L2</a></p>
+</div>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>Lesson</th><th>Say it to an executive (compressed)</th></tr></thead>
+<tbody>
+<tr><td><a href="../lessons/0001-agent-model-harness.html">L1</a></td><td>Fixed process where steps are known; agents only where flexibility measurably pays.</td></tr>
+<tr><td><a href="../lessons/0002-discovery-pov-scoping.html">L2</a></td><td>Agree the numbers and a stop date up front; in six weeks you get a defensible go or no-go.</td></tr>
+<tr><td><a href="../lessons/0003-roi-value-realization.html">L3</a></td><td>$100 → $28 per report, payback in month 5; we measure review time and errors before you commit.</td></tr>
+<tr><td><a href="../lessons/0004-harness-context-engineering.html">L4</a></td><td>The software around the model decides what it sees; a bigger memory is not more accuracy; every run is logged.</td></tr>
+<tr><td><a href="../lessons/0005-tools-mcp-sandboxes-subagents.html">L5</a></td><td>Tools briefed like a new hire, one open standard to review, isolated from passwords and the internet.</td></tr>
+<tr><td><a href="../lessons/0006-rag-in-production.html">L6</a></td><td>We find whether it missed the page or misread it; better search often beats a bigger model; it says "not in the documents".</td></tr>
+<tr><td><a href="../lessons/0007-evals-error-analysis.html">L7</a></td><td>We read runs and count failures, so we fix what costs you money, not what a generic score flags.</td></tr>
+<tr><td><a href="../lessons/0008-evals-binary-judges.html">L8</a></td><td>The AI grader is tested against your expert, so the quality figure on the dashboard can be trusted.</td></tr>
+<tr><td><a href="../lessons/0009-evals-agents-ci-gates.html">L9</a></td><td>Every change re-passes past failures for a few dollars a run; every production problem becomes a test.</td></tr>
+<tr><td><a href="../lessons/0010-benchmarks-critical-reading.html">L10</a></td><td>Leaderboard points tell us little; we test two finalists on a few hundred of your reports.</td></tr>
+<tr><td><a href="../lessons/0011-hallucination-management.html">L11</a></td><td>You choose the trade-off: about 3 wrong in 100 with 30 reviewed, instead of 14 wrong and none reviewed (ill.).</td></tr>
+<tr><td><a href="../lessons/0012-observability-monitoring.html">L12</a></td><td>A timed record per report and six alerts: problems found in minutes, not from a complaint weeks later.</td></tr>
+<tr><td><a href="../lessons/0013-auditability-governance.html">L13</a></td><td>Every figure traces to its page, system version and approver, kept in your environment; we can meet the 15-day window.</td></tr>
+<tr><td><a href="../lessons/0014-security-prompt-injection.html">L14</a></td><td>Hidden text can trick the AI, so a tricked AI has no way out of the bank: a breach becomes a wrong draft.</td></tr>
+<tr><td><a href="../lessons/0015-guardrails-human-in-the-loop.html">L15</a></td><td>A person approves only the few actions that change records or leave the bank: hundreds of decisions, not thousands of clicks.</td></tr>
+<tr><td><a href="../lessons/0016-hosting-topologies.html">L16</a></td><td>Where your data may go decides hosting, price second; most managed option allowed, open weights as the exit route.</td></tr>
+<tr><td><a href="../lessons/0017-capacity-planning-scaling.html">L17</a></td><td>Sized from your peak and response times: about five small GPUs, three with repeated text processed once (ill.).</td></tr>
+<tr><td><a href="../lessons/0018-cost-latency-engineering.html">L18</a></td><td>10 cents → under 3 cents a report, three times faster, same fields correct; verified on your documents first (ill.).</td></tr>
+<tr><td><a href="../lessons/0019-customization-decision-tree.html">L19</a></td><td>"Train on our data" usually means "look it up"; we train only when measured results stop improving and savings pay.</td></tr>
+<tr><td><a href="../lessons/0020-llmops-lifecycle.html">L20</a></td><td>Every change, vendor updates included, goes to one report in ten first; worse means instant rollback and a blameless write-up.</td></tr>
+</tbody>
+</table>
+</div>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,338 @@
+/* ==========================================================================
+   KV Caching course — shared stylesheet
+   Every lesson and reference document links this file.
+   Tufte-inspired: one readable column, margin notes on wide screens,
+   quiet colour, prints cleanly.
+   ========================================================================== */
+
+@import url("https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=JetBrains+Mono:wght@400;600&display=swap");
+
+:root {
+  --bg: #fffff8;
+  --surface: #f6f4ea;
+  --ink: #1d1d1b;
+  --muted: #6b6a63;
+  --rule: #dcd9cc;
+  --accent: #a3312a;        /* key moments, links */
+  --accent-soft: #f3dcd8;
+  --k: #2f6db3;             /* keys   */
+  --k-soft: #dbe7f6;
+  --v: #2e8a5a;             /* values */
+  --v-soft: #d8efe2;
+  --q: #b6741a;             /* queries */
+  --q-soft: #f6e6cc;
+  --good: #2e8a5a;
+  --bad: #a3312a;
+  --code-bg: #f2f0e6;
+
+  --serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --measure: 40rem;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151513;
+    --surface: #1f1f1c;
+    --ink: #e9e6da;
+    --muted: #9c998e;
+    --rule: #34332e;
+    --accent: #e0796f;
+    --accent-soft: #3d2320;
+    --k: #7fb0ea;
+    --k-soft: #1d2d42;
+    --v: #72c99a;
+    --v-soft: #1b3428;
+    --q: #e6b260;
+    --q-soft: #3b2e19;
+    --good: #72c99a;
+    --bad: #e0796f;
+    --code-bg: #1d1d1a;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #151513; --surface: #1f1f1c; --ink: #e9e6da; --muted: #9c998e; --rule: #34332e;
+  --accent: #e0796f; --accent-soft: #3d2320; --k: #7fb0ea; --k-soft: #1d2d42;
+  --v: #72c99a; --v-soft: #1b3428; --q: #e6b260; --q-soft: #3b2e19;
+  --good: #72c99a; --bad: #e0796f; --code-bg: #1d1d1a;
+}
+
+* { box-sizing: border-box; }
+
+html { font-size: 18px; -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--serif);
+  line-height: 1.6;
+  font-feature-settings: "onum" 1, "kern" 1;
+}
+
+main, .page {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 3rem 16px 5rem;
+  position: relative;
+}
+
+/* ---------- Header ---------- */
+.kicker {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.6rem;
+}
+.kicker a { color: inherit; }
+
+h1 {
+  font-weight: 400;
+  font-size: 2.3rem;
+  line-height: 1.15;
+  margin: 0 0 0.6rem;
+  letter-spacing: -0.01em;
+}
+.subtitle {
+  font-style: italic;
+  font-size: 1.15rem;
+  color: var(--muted);
+  margin: 0 0 2rem;
+}
+h2 {
+  font-weight: 400;
+  font-style: italic;
+  font-size: 1.55rem;
+  margin: 3rem 0 0.8rem;
+}
+h2 .num {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-right: 0.6rem;
+  vertical-align: 0.25em;
+}
+h3 { font-weight: 600; font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: 0.35rem; }
+
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+
+hr { border: 0; border-top: 1px solid var(--rule); margin: 2.5rem 0; }
+
+/* ---------- The win box ---------- */
+.win {
+  border-left: 3px solid var(--accent);
+  padding: 0.4rem 0 0.4rem 1rem;
+  margin: 0 0 2rem;
+}
+.win strong { font-weight: 600; }
+
+/* ---------- Inline semantics: colour-coded Q / K / V ---------- */
+.q, .k, .v {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  font-weight: 600;
+  padding: 0 0.25em;
+  border-radius: 3px;
+}
+.q { color: var(--q); background: var(--q-soft); }
+.k { color: var(--k); background: var(--k-soft); }
+.v { color: var(--v); background: var(--v-soft); }
+
+/* ---------- Margin notes (Tufte sidenotes) ---------- */
+.sidenote {
+  display: block;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+  border-left: 2px solid var(--rule);
+  padding-left: 0.7rem;
+  margin: 0.5rem 0 1rem;
+}
+@media (min-width: 1180px) {
+  .sidenote {
+    float: right;
+    clear: right;
+    width: 15rem;
+    margin-right: -18rem;
+    margin-top: 0.2rem;
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+/* ---------- Quotes & citations ---------- */
+blockquote {
+  margin: 1.2rem 0;
+  padding: 0 0 0 1.1rem;
+  border-left: 2px solid var(--rule);
+  font-style: italic;
+}
+blockquote cite {
+  display: block;
+  font-style: normal;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.3rem;
+}
+sup.cite a {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-decoration: none;
+}
+
+/* ---------- Code ---------- */
+code, pre, kbd { font-family: var(--mono); font-size: 0.82rem; }
+:not(pre) > code {
+  background: var(--code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+}
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  line-height: 1.5;
+  margin: 0 0 1.2rem;
+}
+
+/* ---------- Maths display ---------- */
+.math {
+  font-family: var(--serif);
+  font-style: italic;
+  text-align: center;
+  font-size: 1.1rem;
+  margin: 1.2rem 0;
+  overflow-x: auto;
+}
+.math .q, .math .k, .math .v { font-style: normal; }
+
+/* ---------- Figures ---------- */
+figure { margin: 1.8rem 0; }
+figcaption {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-top: 0.5rem;
+  line-height: 1.45;
+}
+
+/* ---------- Callouts ---------- */
+.callout {
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 1rem 1.2rem;
+  margin: 1.5rem 0;
+}
+.callout > :last-child { margin-bottom: 0; }
+.callout .label {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 0.3rem;
+}
+
+/* ---------- Retrieval prompts: think first, then reveal ---------- */
+details.recall {
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+  padding: 0.8rem 1.1rem;
+  margin: 1.5rem 0;
+}
+details.recall > summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+details.recall > summary::-webkit-details-marker { display: none; }
+details.recall > summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 1.1em;
+  color: var(--accent);
+  transition: transform 0.15s;
+}
+details.recall[open] > summary::before { transform: rotate(90deg); }
+details.recall .prompt { font-weight: 400; display: block; margin-top: 0.3rem; color: var(--muted); font-style: italic; }
+details.recall[open] > summary { margin-bottom: 0.7rem; }
+details.recall > :last-child { margin-bottom: 0; }
+
+/* ---------- Ask-your-teacher reminder ---------- */
+.ask {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: 1rem 0;
+  margin: 2.5rem 0;
+  font-style: italic;
+}
+
+/* ---------- Source recommendation ---------- */
+.source {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 1rem;
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 1rem 1.2rem;
+  margin: 1.5rem 0;
+}
+.source .tag {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  grid-row: span 2;
+  padding-top: 0.25rem;
+}
+.source .title { font-weight: 600; }
+.source .why { font-size: 0.9rem; color: var(--muted); }
+
+/* ---------- Footer nav ---------- */
+nav.lesson-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  margin-top: 3rem;
+}
+.references { font-size: 0.82rem; color: var(--muted); }
+.references ol { padding-left: 1.4rem; }
+
+/* ---------- Tables ---------- */
+table { border-collapse: collapse; width: 100%; margin: 1rem 0 1.5rem; font-size: 0.9rem; }
+th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; border-bottom-width: 2px; }
+.table-wrap { overflow-x: auto; }
+
+/* ---------- Print ---------- */
+@media print {
+  @page { margin: 16mm; }
+  :root {
+    --bg: #fff; --surface: #f4f4f4; --ink: #000; --muted: #444; --rule: #bbb;
+    --code-bg: #f4f4f4;
+  }
+  html { font-size: 11pt; }
+  main, .page { max-width: none; padding: 0; }
+  .no-print, .quiz-controls, nav.lesson-nav { display: none !important; }
+  details.recall { border-style: solid; }
+  details.recall > *:not(summary) { display: block; }   /* print the reveals too */
+  a { color: inherit; }
+  h2, h3 { break-after: avoid; }
+  pre, figure, .callout, table, .card { break-inside: avoid; }
+  .sidenote { float: none; width: auto; margin: 0.3rem 0 0.8rem; border-left: 2px solid var(--rule); padding-left: 0.6rem; }
+}

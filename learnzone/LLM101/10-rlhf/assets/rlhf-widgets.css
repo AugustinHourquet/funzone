@@ -1,0 +1,23 @@
+/* rlhf-widgets.css: styles for BTLoss and PPOClip (rlhf-widgets.js). Reusable. */
+.rw { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); font-size: 0.9rem; }
+.rw .row { display: grid; grid-template-columns: 9.5rem 1fr 3.2rem; align-items: center; gap: 0.6rem; margin: 0.3rem 0; }
+.rw label { font-family: var(--mono); font-size: 0.74rem; }
+.rw output { font-family: var(--mono); font-size: 0.78rem; text-align: right; }
+.rw input[type="range"] { width: 100%; accent-color: var(--accent); }
+.rw .readout { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.6rem; margin-top: 0.9rem; }
+.rw .stat { border-top: 2px solid var(--rule); padding-top: 0.3rem; }
+.rw .stat b { display: block; font-family: var(--mono); font-size: 1.05rem; font-weight: 600; }
+.rw .stat span { font-size: 0.72rem; color: var(--muted); }
+.rw .bar { height: 8px; background: var(--rule); border-radius: 4px; margin-top: 0.3rem; overflow: hidden; }
+.rw .bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.1s; }
+.rw .verdict { margin: 0.8rem 0 0; font-style: italic; }
+.rw .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 4px; overflow: hidden; }
+.rw .seg button { font: inherit; font-family: var(--mono); font-size: 0.74rem; padding: 0.2rem 0.7rem; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
+.rw .seg button[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+.rw svg { width: 100%; height: auto; display: block; margin-top: 0.6rem; }
+.rw svg .axis { stroke: var(--rule); stroke-width: 1; }
+.rw svg .ghost { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
+.rw svg .live { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.rw svg .dot { fill: var(--accent); }
+.rw svg text { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
+@media (max-width: 480px) { .rw .row { grid-template-columns: 1fr 3rem; } .rw .row label { grid-column: 1 / -1; } }

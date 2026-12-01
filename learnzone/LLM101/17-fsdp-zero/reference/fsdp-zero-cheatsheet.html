@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FSDP and ZeRO Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">FSDP &amp; ZeRO · Reference</p>
+<h1>FSDP and ZeRO cheat sheet</h1>
+<p class="subtitle">Training memory per GPU, the three stages, and how a sharded step runs.</p>
+
+<section class="card">
+  <h2>The 16-byte rule (mixed-precision Adam)</h2>
+  <p class="math"><span class="k">2Ψ params (fp16)</span> + <span class="v">2Ψ grads (fp16)</span> + <span class="q"><i>K</i>Ψ optimizer (fp32 master, momentum, variance), <i>K</i> = 12</span> = 16Ψ bytes</p>
+  <p>Plain DP replicates all of it on every GPU. Activations are extra and ZeRO-DP does not shard them.</p>
+  <p class="from">Lesson <a href="../lessons/0001-where-training-memory-goes.html">01</a> · source: <a href="https://arxiv.org/abs/1910.02054">ZeRO paper §3.1</a></p>
+</section>
+
+<section class="card">
+  <h2>Per-GPU model states by stage (<var>N</var> GPUs)</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Stage</th><th>Shards</th><th>Memory</th><th>7.5B, <var>N</var>=64</th></tr>
+    <tr><td>Plain DP</td><td>none</td><td>2Ψ + 2Ψ + <i>K</i>Ψ</td><td>120 GB</td></tr>
+    <tr><td>ZeRO-1</td><td>optimizer</td><td>2Ψ + 2Ψ + <i>K</i>Ψ/<var>N</var></td><td>31.4 GB</td></tr>
+    <tr><td>ZeRO-2</td><td>+ gradients</td><td>2Ψ + (2Ψ + <i>K</i>Ψ)/<var>N</var></td><td>16.6 GB</td></tr>
+    <tr><td>ZeRO-3 / FSDP</td><td>+ parameters</td><td>16Ψ/<var>N</var></td><td>1.88 GB</td></tr>
+  </table>
+  </div>
+  <p>Floors as <var>N</var> → ∞: stage 1 → 4Ψ, stage 2 → 2Ψ, stage 3 → 0. Mental check: 7B × 16 B = 112 GB.</p>
+<pre>def model_state_bytes(psi, n, stage, k=12):
+    p, g, o = 2*psi, 2*psi, k*psi
+    if stage &gt;= 1: o /= n
+    if stage &gt;= 2: g /= n
+    if stage &gt;= 3: p /= n
+    return p, g, o</pre>
+  <p class="from">Exercise: <code>exercises/l0001_zero_memory.py</code> · source: ZeRO paper §5, Table 1</p>
+</section>
+
+<section class="card">
+  <h2>One sharded step (ZeRO-3 / FSDP full shard)</h2>
+<pre>for each layer (forward):        all-gather params -> compute -> free
+for each layer (backward, rev.): all-gather params -> grads -> reduce-scatter grads -> free
+each rank: update ITS shard with ITS optimizer states</pre>
+  <p>PyTorch FSDP flattens a unit’s parameters into one <code>FlatParameter</code> and shards that. Peak memory ≈ sharded states + about one or two full layers (+ activations).</p>
+  <p class="from">Lesson <a href="../lessons/0002-how-fsdp-runs.html">02</a> · exercise: <code>exercises/l0002_sharded_sgd.py</code> · source: <a href="https://arxiv.org/abs/2304.11277">FSDP paper §3</a></p>
+</section>
+
+<section class="card">
+  <h2>Communication per step</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Collectives</th><th>Volume</th></tr>
+    <tr><td>Plain DP</td><td>all-reduce (= reduce-scatter + all-gather)</td><td>2Ψ</td></tr>
+    <tr><td>ZeRO-1 / 2</td><td>reduce-scatter grads + all-gather params</td><td>2Ψ (same)</td></tr>
+    <tr><td>ZeRO-3</td><td>2 × all-gather params + reduce-scatter grads</td><td>3Ψ (1.5×)</td></tr>
+  </table>
+  </div>
+  <p>Hide it: separate CUDA stream for all-gathers; backward prefetch (~18% on GPT-175B in the FSDP paper); rate limiter (max two in-flight all-gathers). Playbook rule of thumb: overlap struggles beyond DP ≈ 512. Hybrid sharding = shard in node, replicate across nodes.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1910.02054">ZeRO §7</a>, <a href="https://arxiv.org/abs/2304.11277">FSDP §3.3–3.4</a>, <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale Playbook</a></p>
+</section>
+
+<section class="card">
+  <h2>Naming map and offload</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Idea</th><th>DeepSpeed</th><th>PyTorch FSDP</th></tr>
+    <tr><td>ZeRO-3</td><td><code>stage: 3</code></td><td><code>FULL_SHARD</code></td></tr>
+    <tr><td>ZeRO-2 (my mapping)</td><td><code>stage: 2</code></td><td><code>SHARD_GRAD_OP</code></td></tr>
+    <tr><td>No sharding</td><td>plain DP</td><td><code>NO_SHARD</code></td></tr>
+    <tr><td>Offload</td><td><code>offload_optimizer</code>, <code>offload_param</code></td><td><code>CPUOffload</code></td></tr>
+  </table>
+  </div>
+  <p>ZeRO-Offload: gradients, optimizer states and the optimizer update go to CPU; builds on ZeRO-2; over 13B parameters on one GPU. Cost: CPU-GPU traffic, slower step.</p>
+  <p class="from">sources: <a href="https://docs.pytorch.org/docs/2.15/fsdp.html">PyTorch FSDP docs</a>, <a href="https://www.deepspeed.ai/tutorials/zero/">DeepSpeed ZeRO</a>, <a href="https://arxiv.org/abs/2101.06840">ZeRO-Offload</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Mixed-precision Adam needs about 16 bytes per parameter, and plain data parallelism copies it onto every GPU. ZeRO shards optimizer states, then gradients, then parameters across the GPUs, taking per-GPU memory from 16Ψ down to 16Ψ/N. Stages 1 and 2 cost no extra communication; stage 3 (FSDP) all-gathers each layer before use and frees it after, costing 1.5× the communication, which prefetching tries to hide.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

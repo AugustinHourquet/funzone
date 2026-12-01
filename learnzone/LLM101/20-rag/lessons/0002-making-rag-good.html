@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making RAG Good</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/rag-viz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">RAG · Lesson 02 · ~30 min · <a href="../reference/rag-cheatsheet.html">cheat sheet</a></p>
+<h1>Making RAG good, and knowing whether it is</h1>
+<p class="subtitle">Hybrid search, re-ranking, honest metrics, and the failure modes interviewers ask about.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> given a RAG system that “gives bad answers”, say which half is broken (retrieval or generation), name the fix, and compute recall@k, MRR and reciprocal rank fusion by hand and in code.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">BM25 gives you one ranked list, dense retrieval another. Their scores live on different scales (BM25 scores are unbounded, cosines are in [−1, 1]). How could you merge the lists without ever comparing a BM25 score to a cosine?</span>
+  </summary>
+  <p>Hold your guess. Section 01 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Hybrid retrieval and rank fusion</h2>
+
+<p>Dense retrieval is good at meaning. DPR beat a strong BM25 system “largely by 9%–19% absolute in terms of top-20 passage retrieval accuracy” on open-domain QA sets.<sup class="cite"><a href="#ref-1">1</a></sup>
+But BM25 is a lexical ranker (a TF-IDF refinement with term-frequency saturation and length normalisation) and Anthropic notes it shines for “unique identifiers and technical terms”: an error code or a product SKU is a word to match, not a meaning to embed.<sup class="cite"><a href="#ref-2">2</a></sup>
+So run both and fuse. Anthropic’s pipeline “combine[s] and deduplicate[s]” the dense and BM25 results “using rank fusion techniques.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>The classic fusion method is <b>reciprocal rank fusion</b> (RRF) by Cormack, Clarke and Büttcher. It uses only <em>ranks</em>, so the score scales never meet (answer to the prediction):<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p class="math">RRFscore(<var>d</var>) = Σ<sub><var>r</var> ∈ rankings</sub> 1 / (<var>k</var> + <var>r</var>(<var>d</var>))  &nbsp;with <var>k</var> = 60</p>
+
+<p>The authors say the constant was “fixed during a pilot investigation and not altered during subsequent validation”, and that <var>k</var> = 60 was near-optimal but “not critical”. Their intuition: highly ranked documents matter more, yet lower-ranked ones should not vanish as they would under, say, an exponential, and <var>k</var> “mitigates the impact of high rankings by outlier systems.”<sup class="cite"><a href="#ref-3">3</a></sup>
+Across their experiments RRF beat CondorcetFuse, CombMNZ and the best single system by 4% to 5% on average (in MAP).<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>Play with it. Which document wins, and how does the winner change as you push <var>k</var> toward 0?</p>
+
+<figure>
+  <div id="fusion"></div>
+  <figcaption>doc-2 is high in both lists; doc-7 is first in one and third in the other. At small <var>k</var>, being rank 1 somewhere is worth a lot; at large <var>k</var>, agreement between lists matters more.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Re-ranking and query rewriting</h2>
+
+<p><b>Cross-encoder re-ranking.</b> A bi-encoder embeds query and passage <em>separately</em>, which is what makes pre-computed vectors possible. A cross-encoder feeds “the query and a possible document … simultaneously to transformer network” so attention runs across both, giving higher accuracy but “scoring thousands or millions of (query, document)-pairs would be rather slow.”<sup class="cite"><a href="#ref-4">4</a></sup>
+Hence two stages: a cheap retriever fetches many candidates (the Sentence-Transformers example uses about 100), and the cross-encoder re-scores only those.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p><b>Query rewriting.</b> The user’s words are not always the best search string. HyDE has an LLM draft a hypothetical answer document, embeds <em>that</em>, and retrieves real documents near it.<sup class="cite"><a href="#ref-5">5</a></sup>
+A second, very common form (standard practice, no paper cited here) is rewriting a chat follow-up such as “and in 2024?” into a standalone question before searching.</p>
+
+<p><b>Fixing chunks with context.</b> Anthropic’s Contextual Retrieval attaches chunk-specific context to each chunk before it is embedded and BM25-indexed. Their top-20 retrieval failure rates, measured on their own test sets:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Setup</th><th>Top-20 failure rate</th><th>Reduction</th></tr>
+  <tr><td>Baseline embeddings</td><td>5.7%</td><td>n/a</td></tr>
+  <tr><td>+ contextual embeddings</td><td>3.7%</td><td>35%</td></tr>
+  <tr><td>+ contextual BM25 (hybrid)</td><td>2.9%</td><td>49%</td></tr>
+  <tr><td>+ re-ranking</td><td>1.9%</td><td>67%</td></tr>
+</table>
+</div>
+<p>Each layer helps and they stack. The same post prices generating the contexts once, at $1.02 per million document tokens, under its stated assumptions and with prompt caching.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Evaluate retrieval and generation separately</h2>
+
+<p>If you only read final answers you cannot tell <em>why</em> they are bad. Split the system in two and score each half.</p>
+
+<p><b>Retrieval</b> needs a set of questions with known relevant chunks. Then:</p>
+<ul>
+  <li><b>recall@k</b> = (relevant chunks in the top <var>k</var>) / (all relevant chunks). “Did the evidence arrive?”</li>
+  <li><b>MRR</b> = mean over queries of 1 / (rank of the first relevant chunk), or 0 if none. “How high is the first hit?” Ranks 1, 2, 4 give (1 + ½ + ¼)/3 ≈ 0.583.</li>
+</ul>
+
+<p><b>Generation</b> is scored given whatever was retrieved. RAGAS defines three reference-free metrics, with an LLM as the judge:<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<ul>
+  <li><b>Faithfulness</b>: “the claims that are made in the answer can be inferred from the context.” Split the answer into statements, ask whether the context supports each, score = supported / total.</li>
+  <li><b>Answer relevance</b>: the answer “directly addresses the question.” Generate questions from the answer, embed them, and average their cosine similarity to the real question.</li>
+  <li><b>Context relevance</b>: the context “exclusively contains information that is needed.” Score = useful sentences / sentences in context.</li>
+</ul>
+
+<div class="callout">
+  <span class="label">Diagnosis table</span>
+  <b>Low recall@k</b>: retrieval is the problem (chunking, embeddings, hybrid, query rewriting, bigger k). <b>High recall but low faithfulness</b>: the evidence arrived and the model ignored or invented around it (prompt, ordering, model). <b>High faithfulness but low answer relevance</b>: a well-grounded answer to the wrong question.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Failure modes</h2>
+
+<p><b>Lost in the middle.</b> Liu et al. gave models 10, 20 or 30 documents, one of which held the answer, and moved it around. Performance “is often highest when relevant information occurs at the beginning or end of the input context”, and drops when it sits in the middle.<sup class="cite"><a href="#ref-7">7</a></sup>
+For GPT-3.5-Turbo the closed-book score (no documents at all) was 56.1%, and with the answer in the middle position it fell below that, for example to 50.5% with 30 documents.<sup class="cite"><a href="#ref-7">7</a></sup>
+More context is not free: a bad position can be worse than no retrieval. Mitigations: retrieve fewer, better chunks (re-rank), and put the strongest at the start or end. This is also why “just raise k” is not an answer.</p>
+
+<p><b>Bad chunking.</b> The answer is cut across a boundary or buried in a chunk that is about something else (lesson 01). Fix with overlap, structure-aware splitting, or contextual chunks.</p>
+
+<p><b>Vocabulary mismatch.</b> The question and the passage share meaning but not words (or the reverse for IDs). Fix with hybrid retrieval and query rewriting.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>RAG, long context, or fine-tuning?</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Option</th><th>Reach for it when</th><th>Evidence</th></tr>
+  <tr><td>Long context</td><td>The knowledge base is small enough to paste in</td><td>Anthropic: below about 200,000 tokens (about 500 pages), include it all in the prompt, no RAG; prompt caching cuts latency by over 2× and cost by up to 90%<sup class="cite"><a href="#ref-2">2</a></sup></td></tr>
+  <tr><td>RAG</td><td>Knowledge is large, private or changing, and you need citations</td><td>Index swap updates knowledge without retraining<sup class="cite"><a href="#ref-8">8</a></sup>; beat unsupervised fine-tuning for injecting both existing and new knowledge<sup class="cite"><a href="#ref-9">9</a></sup></td></tr>
+  <tr><td>Fine-tuning</td><td>You need to change <em>behaviour</em>: style, format, task skill</td><td>Rule of thumb, not from a source here. For facts, Ovadia et al. found it helps somewhat, but “RAG consistently outperforms it”<sup class="cite"><a href="#ref-9">9</a></sup></td></tr>
+</table>
+</div>
+<p>They combine: you can fine-tune a model to use retrieved context well and still retrieve the facts.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Check yourself</h2>
+<p>Seven questions; two revisit lesson 01.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Our RAG chatbot gives bad answers. How do you debug it?”</span>
+  </summary>
+  <p><b>A strong answer:</b> I split it into retrieval and generation. On a labelled question set I measure recall@k and MRR. If the right chunk is not in the top k, I fix retrieval: chunking, hybrid BM25 plus dense with rank fusion, query rewriting, a cross-encoder re-ranker. If the chunk is there but the answer is wrong, I check faithfulness against the context, then prompt, chunk order (lost in the middle) and the model. I change one thing at a time and re-run both metrics.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Explain reciprocal rank fusion and why you would use it.”</span>
+  </summary>
+  <p><b>A strong answer:</b> Each ranker returns an ordered list. A document’s score is the sum over lists of 1/(k + rank), with k around 60, and you sort by that. It uses ranks only, so you never have to normalise BM25 scores against cosine similarities, and it rewards documents that several rankers agree on. It needs no training, and in the original paper it beat the best single system and other fusion methods by a few percent.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“RAG, long context, or fine-tuning for a company-docs assistant?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Depends on size and change rate. If the whole corpus fits comfortably in the window (Anthropic says under about 200k tokens), paste it in, maybe with prompt caching. If it is bigger, private, frequently updated, or needs citations, RAG: update by re-indexing. Fine-tuning is for behaviour and format, and research suggests it is a weak way to inject new facts compared with retrieval. In practice I combine them.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Build it in Python</h2>
+
+<p>Open <code>exercises/l0002_retrieval_metrics.py</code>. You implement <code>recall_at_k</code>, <code>mrr</code> and <code>rrf</code>. Rankings are plain lists of ids and relevant sets are Python <code>set</code>s, so no arrays are needed. The expected values are worked out by hand in the comments of <code>main()</code>: read one calculation before coding it.</p>
+
+<pre>uv run python learnzone/LLM101/20-rag/exercises/l0002_retrieval_metrics.py</pre>
+
+<p>You’re done when all eight lines print <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1 (recall@k and MRR)
+    <span class="prompt">How do you count relevant ids inside the top k, and how do you get a 1-based rank?</span>
+  </summary>
+  <p><code>set(ranking[:k]) &amp; relevant</code> is the set of hits; divide its length by <code>len(relevant)</code>. For MRR loop <code>for rank, doc_id in enumerate(ranking, start=1)</code>, add <code>1 / rank</code> at the first id found in <code>relevant</code>, then <code>break</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2 (RRF)
+    <span class="prompt">What data structure accumulates a score per document across several lists?</span>
+  </summary>
+  <p>A dict <code>scores[doc_id]</code>. For each ranking, for each <code>(rank, doc_id)</code> from <code>enumerate(ranking, start=1)</code>, add <code>1 / (k + rank)</code> using <code>scores.get(doc_id, 0.0)</code>. Finish with <code>sorted(scores.items(), key=lambda p: (-p[1], p[0]))</code>, which returns the required list of <code>(id, score)</code> pairs.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def recall_at_k(ranking, relevant, k):
+    return len(set(ranking[:k]) &amp; relevant) / len(relevant)
+
+def mrr(runs):
+    total = 0.0
+    for ranking, relevant in runs:
+        for rank, doc_id in enumerate(ranking, start=1):
+            if doc_id in relevant:
+                total += 1 / rank
+                break
+    return total / len(runs)
+
+def rrf(rankings, k=60):
+    scores = {}
+    for ranking in rankings:
+        for rank, doc_id in enumerate(ranking, start=1):
+            scores[doc_id] = scores.get(doc_id, 0.0) + 1 / (k + rank)
+    return sorted(scores.items(), key=lambda p: (-p[1], p[0]))</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">recall@5 is 0.9 but MRR is 0.3. What does that say about the retriever, and which stage fixes it?</span>
+  </summary>
+  <p>The evidence is nearly always in the top 5, but rarely first: it sits around rank 3–5. A cross-encoder re-ranker over those candidates should push it up, and it also helps generation by putting the best chunk at the start of the prompt (lost in the middle).</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://www.anthropic.com/engineering/contextual-retrieval">Anthropic: “Introducing Contextual Retrieval”</a>
+  <span class="why">A short, concrete engineering post: why chunks lose context, BM25 plus embeddings plus re-ranking, the failure-rate numbers above, and when to skip RAG entirely. Read it with the exercise’s MRR and recall in mind: their metric is a top-20 failure rate, roughly 1 − recall@20.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “how does the RAGAS judge decompose an answer?”, “mock-interview me on RAG” or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Karpukhin, V. et al. (2020). <a href="https://arxiv.org/abs/2004.04906">“Dense Passage Retrieval for Open-Domain Question Answering.”</a> <i>EMNLP 2020.</i></li>
+    <li id="ref-2">Anthropic. <a href="https://www.anthropic.com/engineering/contextual-retrieval">“Introducing Contextual Retrieval.”</a> <i>Engineering blog.</i></li>
+    <li id="ref-3">Cormack, G. V., Clarke, C. L. A. &amp; Büttcher, S. (2009). <a href="http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf">“Reciprocal Rank Fusion outperforms Condorcet and individual Rank Learning Methods.”</a> <i>SIGIR 2009.</i></li>
+    <li id="ref-4">Sentence-Transformers docs. <a href="https://www.sbert.net/examples/sentence_transformer/applications/retrieve_rerank/README.html">“Retrieve &amp; Re-Rank.”</a></li>
+    <li id="ref-5">Gao, L., Ma, X., Lin, J. &amp; Callan, J. (2022). <a href="https://arxiv.org/abs/2212.10496">“Precise Zero-Shot Dense Retrieval without Relevance Labels”</a> (HyDE). arXiv:2212.10496.</li>
+    <li id="ref-6">Es, S., James, J., Espinosa-Anke, L. &amp; Schockaert, S. (2023). <a href="https://arxiv.org/abs/2309.15217">“Ragas: Automated Evaluation of Retrieval Augmented Generation.”</a> arXiv:2309.15217.</li>
+    <li id="ref-7">Liu, N. F. et al. (2023). <a href="https://arxiv.org/abs/2307.03172">“Lost in the Middle: How Language Models Use Long Contexts.”</a> <i>TACL.</i> arXiv:2307.03172.</li>
+    <li id="ref-8">Lewis, P. et al. (2020). <a href="https://arxiv.org/abs/2005.11401">“Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks.”</a> <i>NeurIPS 2020.</i></li>
+    <li id="ref-9">Ovadia, O. et al. (2023). <a href="https://arxiv.org/abs/2312.05934">“Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs.”</a> arXiv:2312.05934.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-the-rag-pipeline.html">← 01 The RAG pipeline</a>
+  <a href="../reference/rag-cheatsheet.html">↗ RAG cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/rag-viz.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+Fusion.mount(document.getElementById("fusion"), {
+  lists: {
+    "BM25": ["doc-7", "doc-2", "doc-9", "doc-4"],
+    "Dense": ["doc-2", "doc-5", "doc-7", "doc-1"]
+  },
+  k: 60
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "rag-lesson-0002",
+  questions: [
+    {
+      q: "A document is ranked 1st by BM25 and 3rd by dense search. With k = 60, its RRF score is closest to which value?",
+      options: ["0.0164", "0.0323", "0.0492", "0.0645"],
+      answer: 1,
+      explain: "1/(60+1) + 1/(60+3) = 0.01639 + 0.01587 = 0.0323. 0.0164 counts only the BM25 list, and the other two are inflated sums."
+    },
+    {
+      q: "Three queries have their first relevant result at ranks 1, 2 and 4. What is the MRR?",
+      options: ["0.333", "2.333", "0.583", "0.750"],
+      answer: 2,
+      explain: "(1/1 + 1/2 + 1/4) / 3 = 1.75 / 3 ≈ 0.583. The mean rank is 2.333, but MRR averages the reciprocals, and it only looks at the first relevant hit."
+    },
+    {
+      q: "recall@10 is high, but answers contradict the retrieved text. Where is the likely fault?",
+      options: [
+        "Embedding model or chunk size",
+        "Index type or distance metric",
+        "Query rewriting or fusion constant",
+        "Generation step or prompt wording"
+      ],
+      answer: 3,
+      explain: "High recall means the evidence arrived, so retrieval is doing its job. Answers that disagree with the context are low faithfulness: look at the prompt, chunk ordering and the model."
+    },
+    {
+      q: "Why not use a cross-encoder for first-stage retrieval over millions of chunks?",
+      options: [
+        "Scoring every query-document pair is slow",
+        "Their vectors cannot be cosine normalised",
+        "They only work on short queries",
+        "They cannot attend across query tokens"
+      ],
+      answer: 0,
+      explain: "A cross-encoder runs a transformer over each (query, document) pair, so nothing can be precomputed. That is why it re-scores only the shortlist a bi-encoder retrieved. It attends across query and document, which is its strength."
+    },
+    {
+      q: "A prompt holds 20 retrieved chunks. Where should the most relevant chunk go?",
+      options: [
+        "Anywhere, order never affects answers",
+        "At the start or end",
+        "Wherever the retriever scored lowest",
+        "In the exact middle slot"
+      ],
+      answer: 1,
+      explain: "Liu et al. found accuracy is typically highest when the relevant document is at the beginning or end and lower in the middle, in some cases below the no-documents baseline."
+    },
+    {
+      q: "Lesson 01: why can a plain dot product retrieve a wrong, off-topic chunk?",
+      options: [
+        "Short vectors always get negative scores",
+        "Dot product ignores the query vector",
+        "Long vectors can outscore aligned ones",
+        "Dot product only compares vector signs"
+      ],
+      answer: 2,
+      explain: "The dot product grows with vector length, so a long, mostly unrelated chunk can beat a short, well-aligned one. Dividing by the norms (cosine) removes that."
+    },
+    {
+      q: "Lesson 01: chunk overlap is raised from 0 to half the chunk size. What happens to storage?",
+      options: [
+        "It roughly doubles",
+        "It roughly halves",
+        "It stays unchanged",
+        "It grows tenfold"
+      ],
+      answer: 0,
+      explain: "With overlap S/2 the stride is S/2, so you start twice as many chunks: about twice the words embedded and stored. The chunker widget in lesson 01 shows the same ratio."
+    }
+  ]
+});
+</script>
+</body>
+</html>

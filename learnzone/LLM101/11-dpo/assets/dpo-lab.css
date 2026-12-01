@@ -1,0 +1,24 @@
+/* dpo-lab.css — styles for dpo-lab.js (derivation stepper, margin lab, batch weights). */
+.dpo-lab { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 1.5rem 0; background: var(--surface); }
+.dpo-lab .row { display: grid; grid-template-columns: 9.5rem 1fr 4rem; gap: 0.6rem; align-items: center; margin: 0.3rem 0; font-size: 0.85rem; }
+.dpo-lab .row label { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); }
+.dpo-lab .row output { font-family: var(--mono); font-size: 0.8rem; text-align: right; }
+.dpo-lab input[type=range] { width: 100%; accent-color: var(--accent); }
+.dpo-lab .readout { display: flex; flex-wrap: wrap; gap: 0.4rem 1.4rem; margin-top: 0.8rem; font-family: var(--mono); font-size: 0.8rem; }
+.dpo-lab .readout b { color: var(--accent); }
+.dpo-lab .note { font-size: 0.82rem; color: var(--muted); margin: 0.6rem 0 0; min-height: 2.6em; }
+.dpo-lab .bar { height: 0.9rem; background: var(--rule); border-radius: 3px; overflow: hidden; }
+.dpo-lab .bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.15s; }
+.dpo-lab .brow { display: grid; grid-template-columns: 8rem 1fr 3.5rem; gap: 0.6rem; align-items: center; margin: 0.35rem 0; font-size: 0.82rem; }
+.dpo-lab .brow span.nm { font-family: var(--mono); font-size: 0.72rem; }
+.dpo-lab .brow output { font-family: var(--mono); font-size: 0.78rem; text-align: right; }
+.dpo-lab .brow.top .bar > i { background: var(--good); }
+.dpo-lab .steps > div { border-left: 3px solid var(--accent); padding: 0.1rem 0 0.1rem 0.9rem; margin: 0.6rem 0; }
+.dpo-lab .steps h4 { margin: 0 0 0.2rem; font-family: var(--mono); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); }
+.dpo-lab .steps p { margin: 0.2rem 0; }
+.dpo-lab .steps .math { margin: 0.5rem 0; }
+.dpo-lab .ctl { display: flex; gap: 0.6rem; margin-top: 0.8rem; }
+.dpo-lab button { font-family: var(--mono); font-size: 0.75rem; padding: 0.35rem 0.8rem; border: 1px solid var(--rule); background: var(--bg); color: var(--ink); border-radius: 4px; cursor: pointer; }
+.dpo-lab button:disabled { opacity: 0.4; cursor: default; }
+.dpo-lab .cancel { text-decoration: line-through; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+@media (max-width: 520px) { .dpo-lab .row { grid-template-columns: 1fr 4rem; } .dpo-lab .row label { grid-column: 1 / -1; } }

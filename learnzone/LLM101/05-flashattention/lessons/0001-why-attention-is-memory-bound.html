@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why Attention Is Memory-Bound</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/io-calculator.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">FlashAttention · Lesson 01 · ~30 min · <a href="../reference/flashattention-cheatsheet.html">cheat sheet</a></p>
+<h1>Attention is slow because of bytes, not FLOPs</h1>
+<p class="subtitle">Two memories, one n×n matrix, and the idea of counting traffic.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain in three sentences why standard attention is memory-bound and what “IO-aware” and “exact” mean, then count the HBM bytes of naive versus tiled attention for a given <var>n</var>, <var>d</var> and tile size.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">FlashAttention does <em>more</em> arithmetic than standard attention, and it is not an approximation. Yet it is several times faster. What could possibly explain that?</span>
+  </summary>
+  <p>Hold your guess. Sections 3 and 4 answer it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>A GPU has two memories</h2>
+
+<p>The FlashAttention paper uses the A100 as its example. It has <b>HBM</b> (high-bandwidth memory): 40–80 GB at roughly 1.5–2.0 TB/s. It also has on-chip <b>SRAM</b>: 192 KB per streaming multiprocessor across 108 of them, with bandwidth estimated near 19 TB/s.<sup class="cite"><a href="#ref-1">1</a></sup>
+In the authors’ words, SRAM is “an order of magnitude faster than HBM but many orders of magnitude smaller in size.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>A GPU kernel loads its inputs from HBM into registers and SRAM, computes, and writes its outputs back to HBM.<sup class="cite"><a href="#ref-1">1</a></sup>
+Each kernel starts and ends in HBM, so anything handed from one kernel to the next makes a round trip through the slow memory.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Arithmetic intensity: compute-bound or memory-bound</h2>
+
+<p><b>Arithmetic intensity</b> is the number of arithmetic operations per byte moved. If an operation does a lot of math per byte, the compute units are the limit (<em>compute-bound</em>). If it does little, the memory system is the limit (<em>memory-bound</em>).<sup class="cite"><a href="#ref-1">1</a></sup>
+Large matrix multiplies are compute-bound. Elementwise operations and reductions such as softmax, layer norm and dropout are memory-bound.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">The paper adds that compute has grown faster than memory speed, so more and more operations end up limited by memory access.<sup class="cite"><a href="#ref-1">1</a></sup></span>
+
+<p>The usual cure for a memory-bound operation is <b>kernel fusion</b>: do several steps in one kernel so the data is loaded from HBM once.<sup class="cite"><a href="#ref-1">1</a></sup>
+Keep that in mind: the softmax in the middle of attention is a memory-bound operation sitting between two matrix multiplies.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Naive attention writes the n×n matrix, three times over</h2>
+
+<p>For <span class="q">Q</span>, <span class="k">K</span>, <span class="v">V</span> of shape <var>n</var>×<var>d</var>, standard attention is three separate steps, each with its own HBM trips:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Step</th><th>Reads from HBM</th><th>Writes to HBM</th></tr>
+  <tr><td>S = <span class="q">Q</span><span class="k">K</span><sup>⊤</sup></td><td><span class="q">Q</span>, <span class="k">K</span> (2<var>nd</var>)</td><td>S (<var>n</var>²)</td></tr>
+  <tr><td>P = softmax(S)</td><td>S (<var>n</var>²)</td><td>P (<var>n</var>²)</td></tr>
+  <tr><td>O = P<span class="v">V</span></td><td>P (<var>n</var>²), <span class="v">V</span> (<var>nd</var>)</td><td>O (<var>nd</var>)</td></tr>
+</table>
+</div>
+
+<p>Add it up: <b>4<var>nd</var> + 4<var>n</var>²</b> elements. For realistic <var>n</var> the <var>n</var>² terms dominate, and the paper states the cost as Θ(<var>nd</var> + <var>n</var>²) HBM accesses.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">The size of S alone: at <var>n</var> = 8192 in FP16 it is 8192² × 2 bytes ≈ 134 MB, per head, per sequence in the batch. Our arithmetic.</span>
+
+<p>The matmuls are not the problem. The middle step does a few arithmetic operations per element and moves two <var>n</var>×<var>n</var> matrices, so it is deeply memory-bound, and S and P exist only to be handed from one kernel to the next.
+Measured by the authors (GPT-2 medium, <var>n</var> = 1024, <var>d</var> = 64, 16 heads, batch 64, A100, forward + backward):<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>GFLOPs</th><th>HBM read/write</th><th>Runtime</th></tr>
+  <tr><td>Standard attention</td><td>66.6</td><td>40.3 GB</td><td>41.7 ms</td></tr>
+  <tr><td>FlashAttention</td><td>75.2</td><td>4.4 GB</td><td>7.3 ms</td></tr>
+</table>
+</div>
+
+<p>More FLOPs, about a tenth of the traffic, and about 5.7× faster. Runtime follows the bytes, not the FLOPs.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>IO-aware means: count the traffic, then tile</h2>
+
+<p>The paper calls FlashAttention an “IO-aware exact attention algorithm.”<sup class="cite"><a href="#ref-1">1</a></sup> The two words matter:</p>
+<ul>
+  <li><b>IO-aware:</b> the design target is HBM reads and writes, not FLOPs. Cut the matrix into tiles small enough for SRAM, finish all the work on a tile on-chip, and never write S or P to HBM.</li>
+  <li><b>Exact:</b> the output is the same attention, softmax(<span class="q">Q</span><span class="k">K</span><sup>⊤</sup>)<span class="v">V</span>, not a sparse or low-rank approximation. The paper’s Theorem 1 says the algorithm computes softmax(<span class="q">Q</span><span class="k">K</span><sup>⊤</sup>)<span class="v">V</span> with O(<var>n</var>) additional memory.<sup class="cite"><a href="#ref-1">1</a></sup> Only the order of computation changes. Lesson 2 shows the trick that makes this possible.</li>
+</ul>
+
+<p>The paper’s block sizes are <var>B<sub>c</sub></var> = ⌈<var>M</var>/4<var>d</var>⌉ for the <span class="k">K</span>/<span class="v">V</span> tiles, where <var>M</var> is the SRAM size.<sup class="cite"><a href="#ref-1">1</a></sup>
+The result, for <var>d</var> ≤ <var>M</var> ≤ <var>nd</var>: standard attention needs Θ(<var>nd</var> + <var>n</var>²) HBM accesses, FlashAttention needs Θ(<var>n</var>²<var>d</var>²<var>M</var><sup>−1</sup>).<sup class="cite"><a href="#ref-1">1</a></sup>
+For typical <var>d</var> (64–128) and <var>M</var> around 100 KB, <var>d</var>² is many times smaller than <var>M</var>, so the tiled version touches HBM many times less.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Try the counting model below. It uses the same formulas you will code in the exercise: naive = 4<var>nd</var> + 4<var>n</var>², tiled = 2<var>nd</var> + <var>T<sub>c</sub></var>(3<var>nd</var> + 4<var>n</var>) with <var>T<sub>c</sub></var> = ⌈<var>n</var>/<var>B<sub>c</sub></var>⌉.
+Taking <var>M</var> ≈ 100 KB as 51,200 FP16 elements, <var>B<sub>c</sub></var> = ⌈51200/256⌉ = 200 for <var>d</var> = 64 (our arithmetic). Push <var>n</var> up and shrink the tile to see the trade-offs.</p>
+
+<figure>
+  <div id="ioc"></div>
+  <figcaption>A teaching model of Algorithms 0 and 1, one head, forward pass: it ignores masking, dropout and the backward pass, so it will not reproduce the paper’s 40.3 vs 4.4 GB. It shows the shape of the effect.</figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  “FlashAttention is faster because it does less work” is wrong, and so is “it is faster because it approximates.” It does <em>slightly more</em> FLOPs (it recomputes things) and gives the same answer. It is faster because it moves fewer bytes. Also, it does not make attention’s compute sub-quadratic: FLOPs stay O(<var>n</var>²<var>d</var>); only the extra memory becomes linear.<sup class="cite"><a href="#ref-1">1</a></sup>
+</div>
+
+<p>This is the same story as in the KV-caching course: decode there was memory-bandwidth-bound too (<a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">lesson 2</a>). The common thread is that on modern GPUs, bytes moved are often the bill you pay, so you optimise those.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Why is standard attention memory-bound?” Three sentences, then compare.</span>
+  </summary>
+  <p>Standard attention runs as three kernels (QK<sup>⊤</sup>, softmax, times V), and each hands its result to the next through GPU HBM. That means writing and re-reading the n×n score matrix, which costs on the order of n² HBM accesses, while the softmax in the middle does very little arithmetic per byte. So the runtime is set by memory traffic, not by the tensor-core FLOPs.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What does IO-aware mean, and is FlashAttention an approximation?”</span>
+  </summary>
+  <p>IO-aware means the algorithm is designed around reads and writes between slow HBM and fast on-chip SRAM. FlashAttention tiles the computation so S and P stay in SRAM. It is exact: same output as softmax(QK<sup>⊤</sup>)V up to floating-point rounding, with extra memory linear in sequence length.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“It does more FLOPs than the standard implementation. Why is it faster?”</span>
+  </summary>
+  <p>Because the runtime is dominated by HBM traffic. In the paper’s GPT-2 benchmark it did 75.2 vs 66.6 GFLOPs, but moved 4.4 GB instead of 40.3 GB and ran 7.3 ms instead of 41.7 ms.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“What is arithmetic intensity, and where do matmul and softmax sit?”</span>
+  </summary>
+  <p>FLOPs per byte moved. Large matmuls have high intensity (compute-bound); softmax, layer norm and dropout have low intensity (memory-bound), so the cure is fewer trips to HBM, for example by fusing.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Count the bytes</h2>
+
+<p>Open <code>exercises/l0001_hbm_bytes.py</code>. Implement two one-line formulas, <code>naive_hbm_bytes(n, d)</code> and <code>tiled_hbm_bytes(n, d, bc)</code>. The checker compares them to a loop-by-loop simulation that counts every read and write.</p>
+
+<pre>uv run python learnzone/LLM101/05-flashattention/exercises/l0001_hbm_bytes.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. For <var>n</var> = 1024, <var>d</var> = 64, <var>B<sub>c</sub></var> = 200 you should see about 8.9 MB naive and 2.7 MB tiled.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Naive: sum the table in section 3, then multiply by <code>bytes_per_elem</code>. The terms are 4<var>nd</var> and 4<var>n</var>².</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Tiled: K and V are read once in total (2<var>nd</var>). Everything else is paid once <em>per tile</em>: read Q, read O, write O (3<var>nd</var>) plus the row statistics m and l, read and written (4<var>n</var>). Use <code>math.ceil(n / bc)</code> for the tile count.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>naive: (4*n*d + 4*n*n) * bytes_per_elem
+tiled: (2*n*d + math.ceil(n/bc) * (3*n*d + 4*n)) * bytes_per_elem</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">In the tiled formula, what happens to the traffic if you double the tile size <var>B<sub>c</sub></var>? And what stops you from making it huge?</span>
+  </summary>
+  <p>The number of passes <var>T<sub>c</sub></var> halves, so the dominant Q/O traffic roughly halves. The limit is SRAM: the tiles of Q, K, V, O and the score tile must fit on-chip, which is why the paper ties the tile size to <var>M</var>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2205.14135">Dao, Fu, Ermon, Rudra, Ré: “FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness” (2022)</a>
+  <span class="why">Read Section 2.1 (hardware) and Section 3.2 (IO complexity), and the figure comparing standard attention and FlashAttention. Skip the proofs.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the middle softmax step so bad?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Dao, T., Fu, D. Y., Ermon, S., Rudra, A., Ré, C. (2022). <a href="https://arxiv.org/abs/2205.14135">“FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness.”</a> <i>NeurIPS 2022.</i> arXiv:2205.14135.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/flashattention-cheatsheet.html">↗ FlashAttention cheat sheet</a>
+  <a href="0002-tiling-and-online-softmax.html">02 Tiling and online softmax →</a>
+</nav>
+
+</main>
+
+<script src="../assets/io-calculator.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+IOCalc.mount(document.getElementById("ioc"), { n: 1024, d: 64, bc: 200 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "fa-lesson-0001",
+  questions: [
+    {
+      q: "On an A100, which memory is large but comparatively slow?",
+      options: [
+        "SRAM: large and slower",
+        "HBM: large and slower",
+        "HBM: small and faster",
+        "SRAM: small and faster"
+      ],
+      answer: 1,
+      explain: "HBM holds tens of GB at roughly 1.5–2.0 TB/s. On-chip SRAM is about an order of magnitude faster but only 192 KB per streaming multiprocessor."
+    },
+    {
+      q: "What does “arithmetic intensity” measure?",
+      options: [
+        "Bytes moved per operation performed",
+        "Tensor-core operations per clock cycle",
+        "Arithmetic operations per byte moved",
+        "Memory bandwidth over peak throughput"
+      ],
+      answer: 2,
+      explain: "It is operations per byte moved. High intensity (big matmuls) means compute-bound; low intensity (softmax, layer norm, dropout) means memory-bound."
+    },
+    {
+      q: "Which cost dominates the runtime of naive attention?",
+      options: [
+        "Shuttling the score matrix through HBM",
+        "Multiplying Q by K-transpose in FP16",
+        "Running exponentials inside the softmax step",
+        "Launching far too many tiny kernels"
+      ],
+      answer: 0,
+      explain: "S and P are n×n and each is written to and read back from HBM. The matmuls are compute-efficient; the traffic is the bottleneck."
+    },
+    {
+      q: "How does FlashAttention’s output relate to standard attention’s output?",
+      options: [
+        "An approximation with small bounded error",
+        "A sparse approximation skipping weak blocks",
+        "A low-rank approximation of the scores",
+        "Same output up to floating-point rounding"
+      ],
+      answer: 3,
+      explain: "FlashAttention is exact. It reorders the computation (tiling) but computes softmax(QKᵀ)V. Approximate methods trade accuracy for speed; this one does not."
+    },
+    {
+      q: "N = 4096, FP16, one head. How large is the N×N score matrix S?",
+      options: [
+        "About 8.4 MB",
+        "About 33.6 MB",
+        "About 16.8 MB",
+        "About 67.1 MB"
+      ],
+      answer: 1,
+      explain: "4096² = 16,777,216 elements × 2 bytes ≈ 33.6 MB. Naive attention moves it four times in the counting model of this lesson (write S, read S, write P, read P)."
+    },
+    {
+      q: "FlashAttention did 75.2 GFLOPs versus 66.6 for standard attention, yet ran 5.7× faster. Why?",
+      options: [
+        "It uses lower precision in tensor cores",
+        "It skips scores that look quite unimportant",
+        "It moves far fewer bytes through HBM",
+        "It launches kernels across many more SMs"
+      ],
+      answer: 2,
+      explain: "HBM traffic fell from 40.3 GB to 4.4 GB. Runtime tracks bytes moved when an operation is memory-bound, even if the FLOP count goes up slightly."
+    }
+  ]
+});
+</script>
+</body>
+</html>

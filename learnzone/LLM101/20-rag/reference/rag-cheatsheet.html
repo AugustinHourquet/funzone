@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">RAG · Reference</p>
+<h1>RAG cheat sheet</h1>
+<p class="subtitle">Both lessons on one page.</p>
+
+<section class="card">
+  <h2>Why RAG</h2>
+  <p>Knowledge cutoff, private data, grounding against hallucination, citations. Parametric memory (weights) plus non-parametric memory (an index you can swap without retraining).</p>
+  <p class="from">Lesson <a href="../lessons/0001-the-rag-pipeline.html">01</a> · source: <a href="https://arxiv.org/abs/2005.11401">Lewis et al. 2020</a></p>
+</section>
+
+<section class="card">
+  <h2>The pipeline</h2>
+<pre>INDEX (offline): docs → chunk → embed → vector index
+QUERY (online):  question → embed → top-k by cosine → [re-rank] → prompt → LLM → answer + cited ids</pre>
+  <p>Prompt: “answer only from the context, cite ids, say you don’t know otherwise”, then chunks with ids, then the question.</p>
+</section>
+
+<section class="card">
+  <h2>Chunking and retrieval</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Knob</th><th>Up</th><th>Down</th></tr>
+    <tr><td>Chunk size</td><td>more context; blurry vectors; more prompt tokens</td><td>sharp vectors; lost context</td></tr>
+    <tr><td>Overlap</td><td>boundary facts survive; more storage, duplicate hits</td><td>cheaper; facts cut at edges</td></tr>
+    <tr><td><var>k</var></td><td>higher recall; longer prompt, distractors</td><td>cheaper; may miss the answer</td></tr>
+  </table>
+  </div>
+  <p>Reference points: Lewis et al. and DPR use 100-word chunks (about 21M for Wikipedia); Anthropic: “a few hundred tokens”. Stride = size − overlap. Overlap of half a chunk about doubles storage.</p>
+  <p class="math">cos(<var>q</var>, <var>d</var>) = <var>q</var>·<var>d</var> / (‖<var>q</var>‖ ‖<var>d</var>‖)  &nbsp;·&nbsp; normalised vectors: dot product = cosine</p>
+<pre>D = docs / norm(docs, axis=1, keepdims=True)   # (N, d)
+scores = D @ (q / norm(q))                      # (N,)
+top = np.argsort(-scores)[:k]</pre>
+  <p class="from">Exercise: <code>exercises/l0001_chunk_and_retrieve.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Exact vs approximate search</h2>
+  <p><b>Exact (flat):</b> compare to all <var>N</var> vectors, O(<var>N</var>·<var>d</var>) per query, always right. <b>ANN (HNSW):</b> multi-layer proximity graph, enter at sparse top layer and descend; logarithmic scaling claimed; may miss the true nearest neighbour. Measure ANN recall against an exact baseline.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1603.09320">Malkov &amp; Yashunin</a>, <a href="https://arxiv.org/abs/2004.04906">DPR</a></p>
+</section>
+
+<section class="card">
+  <h2>Improving retrieval</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Technique</th><th>What it does</th></tr>
+    <tr><td>Hybrid BM25 + dense</td><td>BM25 for exact terms and IDs, dense for meaning</td></tr>
+    <tr><td>Reciprocal rank fusion</td><td>merge lists by rank, no score normalisation</td></tr>
+    <tr><td>Cross-encoder re-rank</td><td>re-score ~100 candidates with query and doc together; too slow for first stage</td></tr>
+    <tr><td>Query rewriting / HyDE</td><td>search with a better string or a hypothetical answer</td></tr>
+    <tr><td>Contextual retrieval</td><td>prepend chunk-specific context before embedding and BM25</td></tr>
+  </table>
+  </div>
+  <p class="math">RRF(<var>d</var>) = Σ<sub>rankings</sub> 1 / (<var>k</var> + rank(<var>d</var>)),  <var>k</var> = 60, ranks 1-based</p>
+  <p>Anthropic top-20 failure rate: 5.7% baseline → 3.7% contextual embeddings → 2.9% + BM25 → 1.9% + re-ranking.</p>
+  <p class="from">Lesson <a href="../lessons/0002-making-rag-good.html">02</a> · sources: <a href="http://cormack.uwaterloo.ca/cormacksigir09-rrf.pdf">Cormack 2009</a>, <a href="https://www.anthropic.com/engineering/contextual-retrieval">Anthropic</a>, <a href="https://www.sbert.net/examples/sentence_transformer/applications/retrieve_rerank/README.html">SBERT</a>, <a href="https://arxiv.org/abs/2212.10496">HyDE</a></p>
+</section>
+
+<section class="card">
+  <h2>Evaluation: two halves</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Half</th><th>Metric</th><th>Meaning</th></tr>
+    <tr><td>Retrieval</td><td>recall@<var>k</var></td><td>relevant in top <var>k</var> / all relevant</td></tr>
+    <tr><td>Retrieval</td><td>MRR</td><td>mean of 1 / rank of first relevant (0 if none)</td></tr>
+    <tr><td>Generation</td><td>faithfulness</td><td>answer statements supported by context / all statements</td></tr>
+    <tr><td>Generation</td><td>answer relevance</td><td>answer addresses the question</td></tr>
+    <tr><td>Both</td><td>context relevance</td><td>retrieved context contains only what is needed</td></tr>
+  </table>
+  </div>
+  <p><b>Low recall:</b> fix retrieval. <b>High recall, low faithfulness:</b> fix prompt, order, model. Worked values: ranks 1, 2, 4 give MRR ≈ 0.583; ranked 1st and 3rd with <var>k</var> = 60 gives RRF ≈ 0.0323.</p>
+  <p class="from">Exercise: <code>exercises/l0002_retrieval_metrics.py</code> · source: <a href="https://arxiv.org/abs/2309.15217">RAGAS</a></p>
+</section>
+
+<section class="card">
+  <h2>Failure modes</h2>
+  <ul>
+    <li><b>Lost in the middle:</b> accuracy highest when the answer is at the start or end of the context; GPT-3.5-Turbo in the middle fell below its 56.1% closed-book score. Fewer, better chunks; best at the edges.</li>
+    <li><b>Bad chunking:</b> answer split across chunks, or diluted. Overlap, structure-aware splits, contextual chunks.</li>
+    <li><b>Vocabulary mismatch:</b> hybrid search, query rewriting.</li>
+  </ul>
+  <p class="from">source: <a href="https://arxiv.org/abs/2307.03172">Liu et al. 2023</a></p>
+</section>
+
+<section class="card">
+  <h2>RAG vs long context vs fine-tuning</h2>
+  <p><b>Long context:</b> corpus under about 200k tokens, paste it all (Anthropic), consider prompt caching. <b>RAG:</b> large, private, changing, needs citations. <b>Fine-tuning:</b> behaviour and format; weaker than RAG for injecting facts (Ovadia et al.). They combine. Retrieved tokens cost prefill time and KV-cache memory: see <a href="../../01-kv-caching/reference/kv-cache-cheatsheet.html">KV cache cheat sheet</a>.</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“RAG retrieves relevant chunks from an index at query time and puts them in the prompt, so the model can use fresh and private knowledge and cite it. I evaluate retrieval (recall@k, MRR) separately from generation (faithfulness, answer relevance), and improve retrieval with hybrid search fused by RRF, re-ranking and good chunking.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DPO in Practice</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/dpo-lab.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">DPO · Lesson 02 · ~30 min · <a href="../reference/dpo-cheatsheet.html">cheat sheet</a></p>
+<h1>DPO in practice: knobs, failure modes, variants</h1>
+<p class="subtitle">What β does, why chosen likelihood can fall, and when you would still reach for PPO.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> answer “when does DPO go wrong, and what would you change?” with three concrete failure modes and the variant that targets each, then show with NumPy which pairs a batch actually updates.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Recall lesson 1: the DPO loss depends only on the <em>margin</em> between two implicit rewards. Could the model’s probability of the <em>chosen</em> answer go <em>down</em> while the loss goes down?</span>
+  </summary>
+  <p>Hold your guess. Section 3 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The two knobs: β and the reference</h2>
+
+<p><b>β</b> scales the implicit reward, <var>r̂</var> = β log(π<sub>θ</sub>/π<sub>ref</sub>). It was the KL tax in lesson 1, so higher β means less deviation from the reference.<sup class="cite"><a href="#ref-1">1</a></sup> TRL’s default is 0.1.<sup class="cite"><a href="#ref-1">1</a></sup> The DPO paper used 0.1 as its default and 0.5 for TL;DR summarisation, and notes it did not meaningfully tune β.<sup class="cite"><a href="#ref-2">2</a></sup> Treat 0.1 as a starting point, not a law. β also sets how fast the gradient weights fall, as section 2 shows.</p>
+
+<p><b>The reference model</b> is a frozen copy of the starting policy. In TRL, <code>ref_model=None</code> means “use the initial policy”, i.e. the model state before DPO training starts.<sup class="cite"><a href="#ref-1">1</a></sup> It costs memory: a second set of weights next to the one being trained, roughly doubling weight memory (compare the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">cache-memory budget</a> from the KV course). TRL can ease that: <code>precompute_ref_log_probs</code> computes the reference log-probs for the whole dataset up front so the reference model need not stay in memory.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Which pairs get the update?</h2>
+
+<p>Differentiate the loss and you get a weight on each pair. The paper describes it as a <em>higher weight when the reward estimate is wrong</em>:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="math">∇<sub>θ</sub>L = − β · <b>σ(r̂(y<sub>l</sub>) − r̂(y<sub>w</sub>))</b> · [ ∇ log π<sub>θ</sub>(y<sub>w</sub>) − ∇ log π<sub>θ</sub>(y<sub>l</sub>) ]</p>
+
+<p>The bold weight equals σ(−margin). It is about 1 for a pair the implicit reward ranks <em>wrong</em>, 0.5 at margin 0 (every pair at step 0), and tends to 0 once a pair is comfortably right. Each pair is pushed up on <code>log π(chosen)</code> and down on <code>log π(rejected)</code>. Move β and watch the weights:</p>
+
+<div id="batch"></div>
+
+<p>Two consequences. First, DPO is self-pacing: easy pairs fade out and hard pairs dominate, so noisy or mislabelled pairs can dominate too. Second, larger β makes the same log-ratio changes count for more margin, so weights collapse faster. The exercise makes you compute and verify this.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Data: offline, on-policy, and the failure modes</h2>
+
+<p><b>Offline vs on-policy.</b> Plain DPO trains on a fixed set of pairs, usually written by other models or earlier policies, so it never sees the policy’s own mistakes. A study comparing alignment methods found PPO outperformed the others across dialogue and code benchmarks, and argued DPO “may have fundamental limitations.”<sup class="cite"><a href="#ref-3">3</a></sup> Another found that methods that sample from the current model, or push down the likelihood of certain responses, generally beat offline and pure maximum-likelihood approaches.<sup class="cite"><a href="#ref-4">4</a></sup> The DPO paper itself lists self-labelling with the DPO policy as open future work.<sup class="cite"><a href="#ref-2">2</a></sup> The practical reading: if you can regenerate pairs from the current policy and relabel them, do.</p>
+
+<p><b>Failure 1: chosen likelihood can fall.</b> The loss rewards only the <em>gap</em>. Pal et al. show standard DPO can lower the probability of preferred responses, especially when the two answers in a pair are very similar (low edit distance), and propose DPO-Positive to prevent it.<sup class="cite"><a href="#ref-5">5</a></sup> TRL’s docs say the same in practice: DPO is typically achieved “by suppressing the likelihood of dispreferred completions rather than by increasing the likelihood of preferred ones.”<sup class="cite"><a href="#ref-1">1</a></sup> Slide the lab below: set both Δ negative with the rejected one more negative and the loss still falls.</p>
+
+<div id="lab"></div>
+
+<p><b>Failure 2: over-optimisation.</b> The IPO authors argue that when preferences are deterministic, DPO’s implied reward gap grows without bound and “the strength of the KL-regularisation becomes weaker and weaker the more deterministic the preferences.”<sup class="cite"><a href="#ref-6">6</a></sup> The DPO paper flags how reward over-optimisation shows up in DPO as unstudied.<sup class="cite"><a href="#ref-2">2</a></sup> What to watch: <code>rewards/margins</code> climbing while <code>logps/chosen</code> sinks and outputs degrade.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p><b>Failure 3: length and metric mismatch.</b> Summed log-probs favour length effects, and SimPO’s authors report that only about 50% of training triples with a correct DPO reward ranking are also ranked correctly by average log-likelihood, the quantity that matters at generation.<sup class="cite"><a href="#ref-7">7</a></sup> TRL exposes a length-normalised option as <code>loss_type="sigmoid_norm"</code>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Variants in one line, and DPO versus PPO</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Variant</th><th>One line</th></tr>
+  <tr><td><b>IPO</b></td><td>Replaces the log-sigmoid with a squared loss pulling the log-ratio gap towards 1/(2τ), so the gap cannot run away.<sup class="cite"><a href="#ref-6">6</a></sup> In TRL, <code>loss_type="ipo"</code> with τ set via <code>beta</code>.<sup class="cite"><a href="#ref-1">1</a></sup></td></tr>
+  <tr><td><b>KTO</b></td><td>Needs only a binary desirable/undesirable label per answer, not pairs; built on a prospect-theory value function.<sup class="cite"><a href="#ref-8">8</a></sup></td></tr>
+  <tr><td><b>ORPO</b></td><td>Adds an odds-ratio penalty to the SFT loss: one stage, no reference model.<sup class="cite"><a href="#ref-9">9</a></sup></td></tr>
+  <tr><td><b>SimPO</b></td><td>Reward is the length-normalised average log-prob, (β/|y|) log π, plus a target margin γ; no reference model. Reports up to 6.4 points over DPO on AlpacaEval 2 and 7.5 on Arena-Hard.<sup class="cite"><a href="#ref-7">7</a></sup></td></tr>
+</table>
+</div>
+
+<p><b>DPO vs PPO.</b> A rule of thumb synthesised from the sources above (not a quoted result): reach for DPO when you have a good offline preference dataset, limited infrastructure and want a stable, cheap run. Reach for on-policy RL (PPO and friends) when you can score fresh samples, the task rewards exploration, or you need the last points of quality, as in the code-competition results.<sup class="cite"><a href="#ref-3">3</a></sup> Middle path: iterate DPO with on-policy pairs.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Seven questions; two are retrieval from lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Your DPO run’s reward margin is rising but the chosen log-prob is falling. What is going on and what do you do?”</span>
+  </summary>
+  <p>The loss only rewards the <em>gap</em> between chosen and rejected log-ratios, so it can be satisfied by pushing the rejected answer down faster than the chosen one falls. It is a known failure, worst when pairs are near-duplicates. Check output quality, not just margin; lower the learning rate, add an SFT term (TRL lets you combine <code>sft</code> with the DPO loss) or use a DPO-Positive-style fix, or switch to a variant such as IPO. And refresh data on-policy if possible.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What does β do, and how do you choose it?”</span>
+  </summary>
+  <p>It scales the implicit reward and sets the KL leash: higher β keeps the policy closer to the reference. 0.1 is the common default and the paper used 0.5 for summarisation. Tune it against a held-out preference eval and watch the reference drift; high β learns slowly, low β over-optimises.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“DPO or PPO for aligning a new model?”</span>
+  </summary>
+  <p>DPO if I have a decent offline pair dataset and want a cheap stable loop: one extra frozen model, no reward model or sampling. PPO or on-policy methods when I can score fresh samples (verifiable rewards, code) and need the ceiling: evidence from comparisons shows on-policy sampling helps and PPO beat DPO in code and dialogue benchmarks. Often: SFT, then DPO, then on-policy refinement.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/11-dpo/exercises/l0002_dpo_gradient_weights.py</code>. Implement <code>grad_weights(margins)</code> (σ(−margin), shape <code>(B,)</code>) and <code>grad_logps</code> (the gradient with respect to chosen and rejected log-probs). The checker compares with finite differences and prints which pair of a toy batch gets the biggest update.</p>
+
+<pre>uv run python learnzone/LLM101/11-dpo/exercises/l0002_dpo_gradient_weights.py</pre>
+
+<details class="recall">
+  <summary>Hint</summary>
+  <p>d/dm of −log σ(m) is −σ(−m). Chain rule with m = β(Δ<sub>w</sub> − Δ<sub>l</sub>): multiply by +β for the chosen side and −β for the rejected side.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def grad_weights(margins):
+    return 1.0 / (1.0 + np.exp(margins))
+
+def grad_logps(margins, beta):
+    w = grad_weights(margins)
+    return -beta * w, beta * w</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://huggingface.co/docs/trl/main/en/dpo_trainer">Hugging Face TRL: “DPO Trainer”</a>
+  <span class="why">The implementation view: dataset format, the loss-type table (IPO, hinge, length-normalised and more), the metrics list, and reference-model handling. Skim the metrics so you can read a real training log.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does IPO use 1/(2τ)?” or “run a mock interview on DPO.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hugging Face. <a href="https://huggingface.co/docs/trl/main/en/dpo_trainer">“DPO Trainer.”</a> <i>TRL documentation.</i></li>
+    <li id="ref-2">Rafailov et al. (2023). <a href="https://arxiv.org/abs/2305.18290">“Direct Preference Optimization.”</a> arXiv:2305.18290.</li>
+    <li id="ref-3">Xu et al. (2024). <a href="https://arxiv.org/abs/2404.10719">“Is DPO Superior to PPO for LLM Alignment?”</a> arXiv:2404.10719.</li>
+    <li id="ref-4">Tajwar et al. (2024). <a href="https://arxiv.org/abs/2404.14367">“Preference Fine-Tuning of LLMs Should Leverage Suboptimal, On-Policy Data.”</a> arXiv:2404.14367.</li>
+    <li id="ref-5">Pal et al. (2024). <a href="https://arxiv.org/abs/2402.13228">“Smaug: Fixing Failure Modes of Preference Optimisation with DPO-Positive.”</a> arXiv:2402.13228.</li>
+    <li id="ref-6">Azar et al. (2023). <a href="https://arxiv.org/abs/2310.12036">“A General Theoretical Paradigm to Understand Learning from Human Preferences” (IPO).</a> arXiv:2310.12036.</li>
+    <li id="ref-7">Meng, Xia, Chen (2024). <a href="https://arxiv.org/abs/2405.14734">“SimPO: Simple Preference Optimization with a Reference-Free Reward.”</a> arXiv:2405.14734.</li>
+    <li id="ref-8">Ethayarajh et al. (2024). <a href="https://arxiv.org/abs/2402.01306">“KTO: Model Alignment as Prospect Theoretic Optimization.”</a> arXiv:2402.01306.</li>
+    <li id="ref-9">Hong, Lee, Thorne (2024). <a href="https://arxiv.org/abs/2403.07691">“ORPO: Monolithic Preference Optimization without Reference Model.”</a> arXiv:2403.07691.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-from-rlhf-to-dpo.html">← 01 From RLHF to DPO</a>
+  <a href="../reference/dpo-cheatsheet.html">↗ DPO cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/dpo-lab.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+DpoLab.batch(document.getElementById("batch"), {
+  beta: 0.1,
+  pairs: [
+    { name: "A: clearly right", dw: 3, dl: -3 },
+    { name: "B: ranked wrong", dw: -2, dl: 2 },
+    { name: "C: at reference", dw: 0, dl: 0 },
+    { name: "D: already won", dw: 8, dl: -8 }
+  ]
+});
+DpoLab.margin(document.getElementById("lab"), { beta: 0.1, dw: -1, dl: -6 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dpo-lesson-0002",
+  questions: [
+    {
+      q: "A DPO run’s first logged loss is about 0.69. What does that indicate?",
+      options: [
+        "The reference model failed to load",
+        "Policy equals reference, so margin zero",
+        "Preference labels are mostly wrong here",
+        "Beta was clearly set too high"
+      ],
+      answer: 1,
+      explain: "From lesson 1: at initialisation both log-ratios are 0, σ(0) = 0.5 and the loss is log 2 ≈ 0.693. It is the healthy step-0 value."
+    },
+    {
+      q: "Which pair receives the largest DPO gradient weight σ(−margin)?",
+      options: [
+        "One with the longest chosen answer",
+        "One already ranked correctly by margin",
+        "One whose chosen answer is shortest",
+        "One the implicit reward ranks wrong"
+      ],
+      answer: 3,
+      explain: "The weight is σ(r̂(y<sub>l</sub>) − r̂(y<sub>w</sub>)): near 1 when the implicit reward prefers the rejected answer, near 0 when the pair is already ranked right by a wide margin. Length does not enter directly."
+    },
+    {
+      q: "On the same log-ratios, β rises from 0.1 to 1.0. What happens to correctly ranked pairs’ weights?",
+      options: [
+        "They grow since the margins shrink",
+        "They flip sign since margins reverse",
+        "They shrink faster since margins grow",
+        "They stay identical as beta cancels"
+      ],
+      answer: 2,
+      explain: "Margin = β(Δ<sub>w</sub> − Δ<sub>l</sub>), so a larger β makes every margin bigger and σ(−margin) smaller for pairs ranked right. In the exercise, pair A’s weight goes from 0.354 at β = 0.1 to 0.002 at β = 1."
+    },
+    {
+      q: "The chosen answer’s log-probability falls while the reward margin rises. What explains this?",
+      options: [
+        "Loss rewards only gaps, never levels",
+        "Reference model weights are updating too",
+        "Sigmoid saturates and clips all gradients",
+        "Gradient clipping reverses the update sign"
+      ],
+      answer: 0,
+      explain: "The loss depends only on the difference of log-ratios. Pushing the rejected answer down faster than the chosen one falls still increases the margin. Pal et al. document this, especially for near-identical pairs."
+    },
+    {
+      q: "Why do the IPO authors say plain DPO can overfit?",
+      options: [
+        "Reference models drift during long training",
+        "The Bradley–Terry model cannot fit pairs",
+        "Deterministic labels weaken the KL pull",
+        "Batches are typically far too small"
+      ],
+      answer: 2,
+      explain: "With deterministic preferences the Bradley–Terry reward gap wants to grow without bound, so the effective KL pull towards the reference weakens. IPO’s squared loss targets a finite gap of 1/(2τ)."
+    },
+    {
+      q: "Which method learns from only a binary good/bad label per answer?",
+      options: [
+        "SimPO, via length-normalised rewards",
+        "IPO, via squared-loss regression",
+        "ORPO, via odds-ratio penalty",
+        "KTO, via prospect-theory utility"
+      ],
+      answer: 3,
+      explain: "KTO needs only a desirable/undesirable signal per output, so unpaired data works. IPO and SimPO still use pairs, and ORPO adds a penalty to the SFT loss."
+    },
+    {
+      q: "Per training step, what does DPO need that plain SFT does not?",
+      options: [
+        "A frozen reference model’s log-probs",
+        "A separately trained reward network",
+        "A critic network for advantages",
+        "A replay buffer holding rollouts"
+      ],
+      answer: 0,
+      explain: "From lesson 1: the implicit reward is a log-ratio against a frozen reference. TRL can precompute those reference log-probs once so the reference model need not stay in memory. There is no reward model, value network or rollout buffer."
+    }
+  ]
+});
+</script>
+</body>
+</html>

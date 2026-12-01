@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Decoder Block</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/block-stepper.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">The Transformer · Lesson 01 · ~30 min · <a href="../reference/transformer-cheatsheet.html">cheat sheet</a></p>
+<h1>One decoder block, end to end, with shapes</h1>
+<p class="subtitle">Tokens in, logits out: the picture you draw first on any transformer whiteboard.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> draw a decoder-only LLM from token ids to logits, name the tensor shape after every stage, and show in NumPy that changing a future token cannot change an earlier prediction.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">You feed 6 tokens into a model with <var>d</var> = 768 and a 50,257-word vocabulary. What is the shape of the tensor <em>between</em> the blocks? What is the shape of the output, and which part of it do you use to pick token 7?</span>
+  </summary>
+  <p>Hold your guess. Sections 1 and 2 answer it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The whole model in one column</h2>
+
+<p>A decoder-only LLM is an embedding table, a stack of <var>L</var> identical blocks, a final norm and an unembedding. Click through it below. The numbers start as GPT-2 small, whose config is <var>d</var> = 768, 12 layers, 12 heads and a vocabulary of 50,257.<sup class="cite"><a href="#ref-1">1</a></sup> Change <var>T</var> or <var>d</var> and watch which shapes follow.</p>
+
+<figure>
+  <div id="bs"></div>
+  <figcaption>The vertical line is the residual stream. The two “+” marks are the only places a sublayer writes to it. Notice that the shape is <b>(T, d)</b> everywhere except at the very end.</figcaption>
+</figure>
+
+<p>This is the pre-norm layout used by nanoGPT, whose block is two lines:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<pre>x = x + self.attn(self.ln_1(x))
+x = x + self.mlp(self.ln_2(x))</pre>
+
+<p>Three details worth saying out loud. In nanoGPT the attention projection <code>c_attn</code> maps <var>d</var> to 3<var>d</var> (q, k, v side by side), and the MLP expands to 4<var>d</var> and back.<sup class="cite"><a href="#ref-2">2</a></sup> The final norm <code>ln_f</code> comes after the last block, and then <code>lm_head</code> produces logits.<sup class="cite"><a href="#ref-2">2</a></sup> And the embedding matrix and the unembedding matrix are tied: <code>wte.weight = lm_head.weight</code>, the same <var>V</var> × <var>d</var> table used in both directions.<sup class="cite"><a href="#ref-2">2</a></sup> The original paper shares them too.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The residual stream view</h2>
+
+<p>Think of each token as owning a <var>d</var>-dimensional vector that travels up the model. Every sublayer <em>reads</em> a normalised copy, computes something, and <em>adds</em> the result back. Nothing ever overwrites the stream.</p>
+
+<p class="math">x ← x + Attn(Norm(x)) &nbsp;&nbsp;&nbsp; x ← x + MLP(Norm(x))</p>
+
+<p>The two sublayers do different jobs:</p>
+<ul>
+  <li><b>Attention</b> is the only stage where positions talk to each other. Its scores are a (<var>T</var>, <var>T</var>) matrix per head, with future positions set to −∞ before the softmax. That mask is what makes the model a <em>decoder</em>.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+  <li><b>The MLP</b> works on each token alone. Same weights, no mixing across positions.</li>
+</ul>
+
+<span class="sidenote">Answer to the prediction: (6, 768) between blocks, (6, 50257) out. At generation time only the last row predicts token 7. nanoGPT even skips the unembedding for the other rows at inference: “only forward the lm_head on the very last position.”<sup class="cite"><a href="#ref-2">2</a></sup></span>
+
+<p>Because every stage either preserves <code>(T, d)</code> or adds to it, you can stack <var>L</var> blocks without any shape bookkeeping. Only the last step changes the shape, from <var>d</var> to <var>V</var>, and it yields one row of logits per input position: row <var>i</var> is the model’s guess for token <var>i</var>+1.</p>
+
+<p>Link to the previous course: the K and V you cached live inside the attention sublayer of <em>each</em> block, and decoding keeps only the last row of logits. See <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill and decode</a>.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Pre-norm versus post-norm</h2>
+
+<p>The only difference is where the norm sits relative to the residual add.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Post-norm (original)</th><th>Pre-norm (nanoGPT)</th></tr>
+  <tr><td>Update</td><td><var>x</var> ← Norm(<var>x</var> + Sub(<var>x</var>))</td><td><var>x</var> ← <var>x</var> + Sub(Norm(<var>x</var>))</td></tr>
+  <tr><td>Residual path</td><td>passes through a norm every sublayer</td><td>an untouched identity path</td></tr>
+  <tr><td>Final norm needed?</td><td>no, the last add is already normed</td><td>yes (<code>ln_f</code>)</td></tr>
+</table>
+</div>
+
+<p>Vaswani et al. wrote the first form: “the output of each sub-layer is LayerNorm(<var>x</var> + Sublayer(<var>x</var>)).”<sup class="cite"><a href="#ref-3">3</a></sup> Xiong et al. later showed that where the norm sits matters: for post-norm, “the expected gradients of the parameters near the output layer are large” at initialization, so a learning-rate warm-up is needed; pre-norm gradients “are well-behaved at initialization,” and the authors remove the warm-up stage for pre-norm models.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<div class="callout">
+  <span class="label">Interview answer in one line</span>
+  Pre-norm keeps a clean identity path from the embedding to the output, so gradients are well-behaved from step one and deep stacks train more easily. Post-norm is the original design.
+</div>
+
+<h3>Encoder, decoder, encoder-decoder</h3>
+<p>The original Transformer is <b>encoder-decoder</b>: an encoder stack reads the source with unmasked self-attention, and a decoder stack generates the output with masked self-attention plus a cross-attention sublayer whose queries come from the decoder layer below and whose keys and values come from the encoder.<sup class="cite"><a href="#ref-3">3</a></sup> A <b>decoder-only</b> model, which is what GPT-2 and modern LLMs are, drops the encoder and the cross-attention and keeps only masked self-attention and the MLP; it is trained to predict the next token.<sup class="cite"><a href="#ref-5">5</a></sup> An <b>encoder-only</b> model (BERT-style, from general knowledge, not from the sources above) keeps unmasked attention and is used to embed or classify text rather than generate it.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Walk me through a decoder-only transformer from token ids to logits.” Aim for ten sentences, naming the shape each time.</span>
+  </summary>
+  <p><b>A strong answer:</b> Token ids <code>(T)</code> are looked up in an embedding table and combined with positions to give <code>(T, d)</code>, the start of the residual stream. Each of the <var>L</var> blocks does two things: norm, causal self-attention, add back; then norm, MLP, add back. The shape stays <code>(T, d)</code> throughout. A final norm and an unembedding projection turn that into logits of shape <code>(T, V)</code>. Row <var>i</var> is the distribution over token <var>i</var>+1, and at generation time we sample from the last row. The unembedding is often tied to the embedding table.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Pre-norm or post-norm, and why?”</span>
+  </summary>
+  <p>Pre-norm: <var>x</var> + Sublayer(Norm(<var>x</var>)). It leaves the residual path untouched, gradients are well-behaved at initialization, and warm-up becomes less critical. Post-norm, the original <var>Norm</var>(<var>x</var> + Sublayer(<var>x</var>)), is harder to train at depth. A pre-norm model needs one extra final norm before the unembedding.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“How do you know your decoder is causal?”</span>
+  </summary>
+  <p>Change a token at position <var>k</var> and check that logits at positions before <var>k</var> are bit-for-bit unchanged. Only attention moves information between positions, so the mask there is the whole guarantee. That is exactly the exercise below.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_decoder_forward.py</code>. All parameters, the layer norm, the MLP and the checker are given. You write two functions: <code>causal_self_attention</code> (<code>(T, D)</code> → <code>(T, D)</code>, with 2 heads) and <code>decoder_forward</code> (<code>(T,)</code> ids → <code>(T, V)</code> logits).</p>
+
+<pre>uv run python learnzone/LLM101/04-transformers/exercises/l0001_decoder_forward.py</pre>
+
+<p>You’re done when all five lines print <code>OK</code>. Then delete your causal mask and rerun. The last row of logits still matches (it sees everything anyway), but the causality lines fail.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Split heads with <code>a.reshape(T, H, HEAD_DIM).transpose(1, 0, 2)</code>. Merge them with <code>out.transpose(1, 0, 2).reshape(T, D)</code>. Scores are <code>q @ k.transpose(0, 2, 1)</code>, shape <code>(H, T, T)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>The mask is <code>np.triu(np.ones((T, T), dtype=bool), k=1)</code>, <code>True</code> above the diagonal. Put <code>-inf</code> there with <code>np.where</code> before the softmax. In <code>decoder_forward</code>, each sublayer is <code>x = x + sublayer(layer_norm(x, g, b))</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def causal_self_attention(x):
+    T = x.shape[0]
+    q, k, v = np.split(x @ P["W_qkv"], 3, axis=-1)
+    heads = lambda a: a.reshape(T, H, HEAD_DIM).transpose(1, 0, 2)
+    q, k, v = heads(q), heads(k), heads(v)
+    s = q @ k.transpose(0, 2, 1) / np.sqrt(HEAD_DIM)
+    s = np.where(np.triu(np.ones((T, T), dtype=bool), k=1), -np.inf, s)
+    out = (softmax(s) @ v).transpose(1, 0, 2).reshape(T, D)
+    return out @ P["W_o"]
+
+def decoder_forward(tokens):
+    T = tokens.shape[0]
+    x = P["wte"][tokens] + P["wpe"][:T]
+    x = x + causal_self_attention(layer_norm(x, P["ln1_g"], P["ln1_b"]))
+    x = x + mlp(layer_norm(x, P["ln2_g"], P["ln2_b"]))
+    x = layer_norm(x, P["lnf_g"], P["lnf_b"])
+    return x @ P["wte"].T</pre>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://github.com/karpathy/nanoGPT/blob/master/model.py">Karpathy: nanoGPT <code>model.py</code></a>
+  <span class="why">The whole GPT-2 architecture in one file. Find <code>Block.forward</code>, <code>CausalSelfAttention</code> and <code>MLP</code>, then compare with your NumPy. His video <a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">“Let’s build GPT: from scratch, in code, spelled out”</a><sup class="cite"><a href="#ref-6">6</a></sup> builds the same model step by step.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why do we need positions at all?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hugging Face. <a href="https://huggingface.co/openai-community/gpt2/blob/main/config.json">GPT-2 <code>config.json</code></a> (<code>n_embd</code> 768, <code>n_layer</code> 12, <code>n_head</code> 12, <code>vocab_size</code> 50257).</li>
+    <li id="ref-2">Karpathy, A. <a href="https://github.com/karpathy/nanoGPT/blob/master/model.py">nanoGPT, <code>model.py</code></a>.</li>
+    <li id="ref-3">Vaswani et al. (2017). <a href="https://arxiv.org/abs/1706.03762">“Attention Is All You Need.”</a> Sections 3.1, 3.2.3, 3.4.</li>
+    <li id="ref-4">Xiong et al. (2020). <a href="https://arxiv.org/abs/2002.04745">“On Layer Normalization in the Transformer Architecture.”</a></li>
+    <li id="ref-5">Hugging Face. <a href="https://huggingface.co/openai-community/gpt2">GPT-2 model card</a>: a causal language model trained to predict the next token.</li>
+    <li id="ref-6">Karpathy, A. <a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">“Let’s build GPT: from scratch, in code, spelled out.”</a> (YouTube; title confirmed, video contents not independently checked here.)</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/transformer-cheatsheet.html">↗ Transformer cheat sheet</a>
+  <a href="0002-counting-parameters-and-flops.html">02 Counting parameters and FLOPs →</a>
+</nav>
+
+</main>
+
+<script src="../assets/block-stepper.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+BlockStepper.mount(document.getElementById("bs"), { T: 6, d: 768, V: 50257, heads: 12, L: 12 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "tf-lesson-0001",
+  questions: [
+    {
+      q: "A decoder takes 6 token ids, with <var>d</var> = 768 and vocabulary 50,257. What is the shape of the logits?",
+      options: ["(6, 768)", "(768, 50257)", "(50257,)", "(6, 50257)"],
+      answer: 3,
+      explain: "One row of logits per input position, one column per vocabulary word. (6, 768) is the residual stream just before the unembedding."
+    },
+    {
+      q: "Where does the norm sit in a pre-norm block?",
+      options: [
+        "After each sublayer, outside the residual",
+        "Before each sublayer, inside the branch",
+        "Only once, on the final output",
+        "Only on embeddings, before block one"
+      ],
+      answer: 1,
+      explain: "Pre-norm computes <code>x + Sublayer(Norm(x))</code>: the norm is inside the branch, so the residual path itself is never normalised. A final norm is added after the last block."
+    },
+    {
+      q: "Which stage is the only one that mixes information between token positions?",
+      options: ["The MLP sublayer", "The attention sublayer", "The layer norm", "The residual add"],
+      answer: 1,
+      explain: "The MLP, norm and add all act on each token’s vector independently. Attention is where position <var>i</var> reads from positions 1…<var>i</var>, which is why the causal mask lives there."
+    },
+    {
+      q: "Why do most modern decoders prefer pre-norm over the original post-norm?",
+      options: [
+        "Fewer parameters in every block",
+        "Attention can see future tokens",
+        "Gradients are well-behaved at initialization",
+        "Embeddings no longer need training"
+      ],
+      answer: 2,
+      explain: "Xiong et al. found post-norm has large gradients near the output at initialization (hence warm-up), while pre-norm gradients are well-behaved. Parameter count is basically unchanged."
+    },
+    {
+      q: "At generation time, which row of the (T, V) logits do you sample the next token from?",
+      options: ["The last row", "The first row", "The mean row", "Every row summed"],
+      answer: 0,
+      explain: "Row <i>i</i> predicts token <i>i</i>+1 from tokens 1…<i>i</i>, so only the last row predicts the token that does not exist yet."
+    },
+    {
+      q: "In the original encoder-decoder Transformer, where do cross-attention queries come from?",
+      options: [
+        "Decoder layer below; keys from encoder",
+        "Encoder output layer; keys from decoder",
+        "Raw embeddings; keys from the encoder",
+        "Final logits; keys from the encoder"
+      ],
+      answer: 0,
+      explain: "Queries come from the previous decoder layer; keys and values come from the encoder output. Decoder-only models drop this sublayer entirely."
+    }
+  ]
+});
+</script>
+</body>
+</html>

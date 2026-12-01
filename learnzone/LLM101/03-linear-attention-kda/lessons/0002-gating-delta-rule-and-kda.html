@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gating, Delta Rule and KDA</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/state-stepper.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Linear Attention · Lesson 02 · ~30 min · <a href="0001-linear-attention-as-an-rnn.html">← lesson 01</a> · <a href="../reference/linear-attention-cheatsheet.html">cheat sheet</a></p>
+<h1>Learning to forget and to overwrite: from DeltaNet to Kimi Delta Attention</h1>
+<p class="subtitle">Linear attention remembers by adding. These models add an erase step, then a gate, then a finer gate.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> write the Kimi Delta Attention state update from memory, say what each factor does, and explain why Kimi Linear mixes three KDA layers with one full-attention layer. Then implement the update in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">With lesson 01’s additive update, you write key <span class="k">k</span> with value <span class="v">v</span><sub>1</sub>, then later the same key with <span class="v">v</span><sub>2</sub>. What does reading with <span class="k">k</span> return? What would you want it to return, and what operation would you add to get there?</span>
+  </summary>
+  <p>Additive: you get <span class="v">v</span><sub>1</sub> + <span class="v">v</span><sub>2</sub>, a blend (for a unit-length key). You want <span class="v">v</span><sub>2</sub>. The operation is “erase what is stored under <span class="k">k</span> first.” That is the delta rule, in section 02.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Recap: additive memory can’t edit</h2>
+
+<p>From <a href="0001-linear-attention-as-an-rnn.html">lesson 01</a>: the state is <b>S</b> ← <b>S</b> + <span class="k">k</span><span class="v">v</span><sup>⊤</sup>, read as <b>S</b><sup>⊤</sup><span class="q">q</span>. It is a fixed-size matrix, but it only ever <em>adds</em>. Re-writing a key stacks a second value on top of the first, and nothing is ever forgotten. Schlag et al. make the same point: they replace the purely additive update with a delta-rule-like one so the model can more easily <em>correct</em> the current key-to-value mapping.<sup class="cite"><a href="#ref-1">1</a></sup> Two fixes follow, and the figure in section 03 lets you see both.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Fix 1: the delta rule (DeltaNet)</h2>
+
+<p>Instead of blindly adding, <em>read</em> what the memory currently returns for key <span class="k">k</span>, compare it with the value you want, and write only the difference. Songlin Yang’s explanation: the update uses “the difference (delta) between what we want (target) and what we actually get (prediction).”<sup class="cite"><a href="#ref-6">6</a></sup> In the notation of the Kimi Linear report (<b>S</b> has shape <var>d<sub>k</sub></var>×<var>d<sub>v</sub></var>, rows are key channels):<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p class="math"><b>S</b><sub>t</sub> = ( <b>I</b> − β<sub>t</sub> <span class="k">k</span><sub>t</sub><span class="k">k</span><sub>t</sub><sup>⊤</sup> ) <b>S</b><sub>t−1</sub> + β<sub>t</sub> <span class="k">k</span><sub>t</sub> <span class="v">v</span><sub>t</sub><sup>⊤</sup></p>
+
+<p>Expand the bracket (one line of algebra) and it reads as read, compare, correct:</p>
+
+<p class="math"><b>S</b><sub>t</sub> = <b>S</b><sub>t−1</sub> + β<sub>t</sub> <span class="k">k</span><sub>t</sub> ( <span class="v">v</span><sub>t</sub> − <b>S</b><sub>t−1</sub><sup>⊤</sup><span class="k">k</span><sub>t</sub> )<sup>⊤</sup></p>
+
+<p>The second term is the prediction error. The scalar β<sub>t</sub> ∈ [0, 1] is the “writing strength.”<sup class="cite"><a href="#ref-3">3</a></sup> If <span class="k">k</span> has unit length and β = 1, the memory returns exactly <span class="v">v</span><sub>t</sub> for <span class="k">k</span><sub>t</sub> afterwards: an overwrite. Kimi Linear L2-normalises its queries and keys.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<span class="sidenote">Why “delta rule” is also “learning”: the update is one step of gradient descent on the loss ½‖<b>S</b><sup>⊤</sup><span class="k">k</span> − <span class="v">v</span>‖², with step size β. The fast-weight matrix <b>S</b> is trained on the fly as tokens stream in.<sup class="cite"><a href="#ref-4">4</a></sup><sup class="cite"><a href="#ref-3">3</a></sup> Note the papers differ in transpose convention: Gated DeltaNet stores <b>S</b> as <var>d<sub>v</sub></var>×<var>d<sub>k</sub></var>.<sup class="cite"><a href="#ref-3">3</a></sup></span>
+
+<div class="callout">
+  <span class="label">Still fuzzy? Step through it</span>
+  <p><a href="https://claude.ai/artifact/Ybnz56yX7XTi7nRXaZQUq2" target="_blank" rel="noopener">The delta rule, one term at a time ↗</a> walks through each factor of the update on a 3×3 memory, with a β slider and a read-back check. The page is private: sign in to claude.ai with your Omaha account to open it.</p>
+</div>
+
+<p>The catch was hardware: the delta rule is more awkward to parallelise than plain linear attention. Yang et al. solved it with a memory-efficient way to compute products of Householder matrices, parallel over sequence length, and trained a 1.3B DeltaNet on 100B tokens that beats Mamba and GLA on perplexity and zero-shot tasks.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Fix 2: the gate (Gated DeltaNet)</h2>
+
+<p>The delta rule edits one key’s memory. It has no way to <em>clear</em> memory wholesale, which long documents need. Mamba2 handles that with a data-dependent scalar decay, <b>S</b><sub>t</sub> = α<sub>t</sub><b>S</b><sub>t−1</sub> + <span class="k">k</span><sub>t</sub><span class="v">v</span><sub>t</sub><sup>⊤</sup> with α<sub>t</sub> ∈ (0, 1), and the Gated DeltaNet paper multiplies that decay into the delta rule.<sup class="cite"><a href="#ref-3">3</a></sup> Its two limits are the intuition:</p>
+<ul>
+  <li>α → 0: the model can “promptly clear memory.”</li>
+  <li>α → 1: it is “effectively switching to the pure delta rule,” a selective update that leaves other content alone.<sup class="cite"><a href="#ref-3">3</a></sup></li>
+</ul>
+<p>The authors’ framing: “the gating term enables adaptive memory management, while the delta update structure facilitates effective key-value association learning.”<sup class="cite"><a href="#ref-3">3</a></sup> In the Kimi notation with a scalar gate, <b>S</b><sub>t</sub> = α<sub>t</sub>( <b>I</b> − β<sub>t</sub><span class="k">k</span><sub>t</sub><span class="k">k</span><sub>t</sub><sup>⊤</sup> )<b>S</b><sub>t−1</sub> + β<sub>t</sub><span class="k">k</span><sub>t</sub><span class="v">v</span><sub>t</sub><sup>⊤</sup>.</p>
+
+<p><b>Play with it.</b> The toy has four key channels, orthonormal keys, β = 1. Three writes: <span class="k">e<sub>1</sub></span> → a value, <span class="k">e<sub>2</sub></span> → a value, then <span class="k">e<sub>1</sub></span> again with a new value. Step through all three in each mode and watch the two read-outs.</p>
+
+<figure>
+  <div id="stepper"></div>
+  <figcaption>Cell colour: green positive, red negative. In <b>Linear</b> mode the second write to e<sub>1</sub> stacks on the first. <b>Delta</b> overwrites it exactly. <b>Gated (scalar α = 0.5)</b> overwrites too, but also halves e<sub>2</sub>’s memory on every step, because one number decays everything. <b>KDA</b> uses a separate α per key channel; here a hand-set (0.5, 1, 1, 1), so e<sub>2</sub>’s row survives. Real models <em>learn</em> α from each token, and real keys aren’t one-hot, so real recall is approximate: this is a cartoon of the mechanism.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Kimi Delta Attention: a finer gate</h2>
+
+<p>Kimi Delta Attention (KDA), from Moonshot AI’s Kimi Linear report (2025), keeps the delta rule and changes the gate from a scalar to a <b>vector</b>, one decay per key channel:<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p class="math"><b>S</b><sub>t</sub> = ( <b>I</b> − β<sub>t</sub> <span class="k">k</span><sub>t</sub><span class="k">k</span><sub>t</sub><sup>⊤</sup> ) Diag(<b>α</b><sub>t</sub>) <b>S</b><sub>t−1</sub> + β<sub>t</sub> <span class="k">k</span><sub>t</sub> <span class="v">v</span><sub>t</sub><sup>⊤</sup> &nbsp;&nbsp;&nbsp; <b>o</b><sub>t</sub> = <b>S</b><sub>t</sub><sup>⊤</sup> <span class="q">q</span><sub>t</sub></p>
+
+<p>Read it right to left: <b>decay</b> each row of <b>S</b> by its own α<sub>i</sub>, <b>erase</b> what is stored under <span class="k">k</span>, <b>write</b> the new pair, then <b>read</b> with <span class="q">q</span>. With a scalar α, Diag(α) is α<b>I</b>, which commutes with the bracket, so the update collapses to the Gated DeltaNet one. The report’s own words: “each feature dimension maintains an independent forgetting rate.”<sup class="cite"><a href="#ref-4">4</a></sup> Per head, <b>α</b><sub>t</sub> ∈ [0,1]<sup><var>d<sub>k</sub></var></sup> comes from a low-rank projection of the input, and β<sub>t</sub> is a sigmoid of a projection. State size stays <var>d<sub>k</sub></var>×<var>d<sub>v</sub></var> = 128×128 per head, however long the sequence.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Model</th><th>State update (Kimi notation)</th><th>Gate</th></tr>
+  <tr><td>Linear attention</td><td><b>S</b> + <span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>none</td></tr>
+  <tr><td>Mamba2</td><td>α<b>S</b> + <span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>scalar α</td></tr>
+  <tr><td>DeltaNet</td><td>(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>none</td></tr>
+  <tr><td>Gated DeltaNet</td><td>α(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>scalar α per head</td></tr>
+  <tr><td><b>KDA</b></td><td>(<b>I</b> − β<span class="k">kk</span><sup>⊤</sup>)Diag(<b>α</b>)<b>S</b> + β<span class="k">k</span><span class="v">v</span><sup>⊤</sup></td><td>vector <b>α</b>, one per key channel</td></tr>
+</table>
+</div>
+
+<p><b>Why finer?</b> The report calls Gated DeltaNet’s scalar gate “coarse head-wise.” It argues the per-dimension decay adds diversity that RoPE gets from different frequencies per dimension, and so uses no positional encoding (NoPE) in the full-attention layers, leaving position to KDA.<sup class="cite"><a href="#ref-4">4</a></sup> They also give a custom chunkwise algorithm, using a specialised diagonal-plus-low-rank form, that is cheaper than the general one (their kernel is “nearly 2×” faster up to 64k tokens).<sup class="cite"><a href="#ref-4">4</a></sup> You don’t need the kernel for an interview, just the update.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Hybrid layouts: keep a little full attention</h2>
+
+<p>A fixed state can’t match a cache on exact recall (lesson 01), so Kimi Linear interleaves layers: a “uniform 3:1 ratio, i.e., repeating 3 KDA layers to 1 full MLA layer,” where MLA is Multi-Head Latent Attention.<sup class="cite"><a href="#ref-4">4</a></sup> The mix is by whole layers, not by heads inside a layer. Their ablation (validation perplexity, lower is better) found 3:1 best: 5.65 against 5.66 for 1:1, 5.70 for 7:1, 5.82 for 15:1, and 5.77 for full attention alone.<sup class="cite"><a href="#ref-4">4</a></sup> Earlier, Gated DeltaNet’s authors had found hybrids with sliding-window attention or Mamba2 improve on the pure model.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>The memory arithmetic ties back to <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV caching, lesson 03</a>: only the full-attention layers keep a growing KV cache. With 3 of every 4 layers on a fixed state, about one quarter of the layers still grow, which is consistent with the report’s claim of up to 75% less KV cache. (The report states the 75%; the quarter-of-layers reading is our inference, not spelled out there.)<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Kimi Linear 48B-A3B vs full MLA, same recipe</th><th>Kimi Linear</th><th>Full MLA</th></tr>
+  <tr><td>MMLU-Pro, 1.4T-token pretrain (4k context)</td><td>51.0</td><td>47.2</td></tr>
+  <tr><td>RULER at 128k</td><td>84.3</td><td>81.3</td></tr>
+  <tr><td>Time per output token at 1M context</td><td>1.84 ms</td><td>11.48 ms</td></tr>
+  <tr><td>KV cache usage</td><td colspan="2">up to 75% lower</td></tr>
+</table>
+</div>
+<p style="font-size:0.85rem;color:var(--muted)">The released model has 48B total and 3B activated parameters, trained on 5.7T tokens, with context up to 1M.<sup class="cite"><a href="#ref-4">4</a></sup><sup class="cite"><a href="#ref-5">5</a></sup> The paper’s headline is “up to 6×” decoding throughput at 1M, and it attributes the TPOT gap partly to the larger batches a smaller cache allows; the batch size behind the 6× isn’t stated, and its batch-size-1 decoding chart shows roughly 2×. Prefill is 2.3× faster at 512k and 2.9× at 1M.<sup class="cite"><a href="#ref-4">4</a></sup> Quote the headline with its conditions.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Check yourself</h2>
+<p>Includes two retrieval questions from lesson 01.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is the delta rule in linear attention, and why does it help?”</span>
+  </summary>
+  <p>Plain linear attention only adds k·vᵀ to the state, so rewriting a key blends old and new values. The delta rule first reads what the state predicts for k, then writes only the error, scaled by β. With a unit-length key and β = 1 that is an exact overwrite. It is one gradient step on the loss ½‖Sᵀk − v‖², so the state is “learned” as tokens stream in.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Mamba2-style gating, Gated DeltaNet, KDA: what is the difference?”</span>
+  </summary>
+  <p>Mamba2 has a scalar decay but no targeted edit. DeltaNet has the targeted edit but no way to clear memory wholesale. Gated DeltaNet has both with one scalar gate per head. KDA keeps both but makes the gate a vector, one decay per key channel, so different channels can forget at different rates.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Why does Kimi Linear still use some full attention?”</span>
+  </summary>
+  <p>A fixed-size state recalls less exactly than a cache. Kimi Linear mixes layers three KDA to one full-attention (MLA) layer: only the full-attention quarter keeps a growing KV cache, which the paper reports as up to 75% less cache and up to 6× decoding throughput at 1M context (a conditions-dependent headline), while its ablation shows 3:1 beating both pure full attention and sparser mixes.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Write the KDA update on the whiteboard and say what each factor does.”</span>
+  </summary>
+  <p>S<sub>t</sub> = (I − β k kᵀ) Diag(α) S<sub>t−1</sub> + β k vᵀ, and o<sub>t</sub> = S<sub>t</sub>ᵀ q. Diag(α) decays each key channel’s row separately, (I − β k kᵀ) erases what is stored under k, β k vᵀ writes the new value, and q reads. S stays d<sub>k</sub> × d<sub>v</sub>.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Implement one step in NumPy</h2>
+
+<p>Open <code>exercises/l0002_delta_rule_step.py</code> and implement <code>kda_step(S, q, k, v, alpha, beta)</code>, returning the new state and the output. Shapes are in the docstring (<var>d<sub>k</sub></var> = 4, <var>d<sub>v</sub></var> = 3). The checker compares against the printed formula with explicit <code>np.eye</code> / <code>np.diag</code>, then tests the properties from this lesson: overwrite, untouched orthogonal keys, per-row decay, and the extremes.</p>
+
+<pre>uv run python learnzone/LLM101/03-linear-attention-kda/exercises/l0002_delta_rule_step.py</pre>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Don’t build <code>np.diag(alpha)</code>. Scaling the rows of <b>S</b> by <b>α</b> is <code>alpha[:, None] * S</code>, shape (D_K, D_V).</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Use the “read, compare, correct” form: <code>err = v - S_dec.T @ k</code> has shape (D_V,), then <code>S_dec + beta * np.outer(k, err)</code>. Take the output from the <em>new</em> state.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>S_dec = alpha[:, None] * S
+err = v - S_dec.T @ k
+S_new = S_dec + beta * np.outer(k, err)
+return S_new, S_new.T @ q</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Check 2 shows plain linear attention would return v1 + v2. Why is the delta-rule answer exactly v2 only when ‖k‖ = 1 and β = 1?</span>
+  </summary>
+  <p>Reading with k right after the write gives <b>S</b><sup>⊤</sup>k = <b>S</b><sub>old</sub><sup>⊤</sup>k + β‖k‖²(v − <b>S</b><sub>old</sub><sup>⊤</sup>k). With ‖k‖² = 1 and β = 1, the old prediction cancels and v remains. With β &lt; 1 you move only part of the way toward v; without unit length, the step overshoots or undershoots. This is why the keys are normalised.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2510.26692">Kimi Team: “Kimi Linear: An Expressive, Efficient Attention Architecture” (2025)</a>
+  <span class="why">Read §3 (KDA, Eq. 1), §4 (the 3:1 hybrid and NoPE), then the Figure 1 and §5.6 efficiency claims with their conditions. The <a href="https://github.com/MoonshotAI/Kimi-Linear">GitHub repo</a> has checkpoints and the open KDA kernel.</span>
+</div>
+<p>Gentler on-ramp: Songlin Yang’s <a href="https://sustcsonglin.github.io/blog/2024/deltanet-1/">“DeltaNet Explained (Part I)”</a>.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the order of decay and erase not matter for a scalar gate?” or “mock-interview me on linear attention.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Schlag, I., Irie, K., Schmidhuber, J. (2021). <a href="https://arxiv.org/abs/2102.11174">“Linear Transformers Are Secretly Fast Weight Programmers.”</a> arXiv:2102.11174.</li>
+    <li id="ref-2">Yang, S., Wang, B., Zhang, Y., Shen, Y., Kim, Y. (2024). <a href="https://arxiv.org/abs/2406.06484">“Parallelizing Linear Transformers with the Delta Rule over Sequence Length.”</a> arXiv:2406.06484.</li>
+    <li id="ref-3">Yang, S., Kautz, J., Hatamizadeh, A. (2024). <a href="https://arxiv.org/abs/2412.06464">“Gated Delta Networks: Improving Mamba2 with Delta Rule.”</a> arXiv:2412.06464.</li>
+    <li id="ref-4">Kimi Team (2025). <a href="https://arxiv.org/abs/2510.26692">“Kimi Linear: An Expressive, Efficient Attention Architecture.”</a> arXiv:2510.26692 (v2).</li>
+    <li id="ref-5">Moonshot AI. <a href="https://github.com/MoonshotAI/Kimi-Linear">Kimi-Linear (GitHub README).</a></li>
+    <li id="ref-6">Yang, S. <a href="https://sustcsonglin.github.io/blog/2024/deltanet-1/">“DeltaNet Explained (Part I).”</a> Blog.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-linear-attention-as-an-rnn.html">← 01 Linear attention as an RNN</a>
+  <a href="../reference/linear-attention-cheatsheet.html">↗ linear attention cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/state-stepper.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+var E = function (i) { return [0, 1, 2, 3].map(function (j) { return j === i ? 1 : 0; }); };
+StateStepper.mount(document.getElementById("stepper"), {
+  steps: [
+    { k: E(0), v: [1, 0, 0, 1] },
+    { k: E(1), v: [0, 1, 1, 0] },
+    { k: E(0), v: [0, 0, 2, 0] }
+  ],
+  probes: [{ name: "e1", k: E(0) }, { name: "e2", k: E(1) }],
+  mode: "linear", beta: 1, alpha: 0.5, alphaChannels: [0.5, 1, 1, 1]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-lin-0002",
+  questions: [
+    {
+      q: "A unit key k is written with v<sub>1</sub>, then again with v<sub>2</sub>, using plain additive linear attention. Reading with k returns what?",
+      options: [
+        "Only latest value",
+        "Sum of both",
+        "Only first value",
+        "Average of both"
+      ],
+      answer: 1,
+      explain: "<b>S</b> = k v<sub>1</sub><sup>⊤</sup> + k v<sub>2</sub><sup>⊤</sup>, so <b>S</b><sup>⊤</sup>k = v<sub>1</sub> + v<sub>2</sub> for ‖k‖ = 1. Additive memory can’t overwrite; that’s the motivation for the delta rule."
+    },
+    {
+      q: "What does the factor (<b>I</b> − β k k<sup>⊤</sup>) do in the delta rule?",
+      options: [
+        "Erases what S stores under k",
+        "Scales every row of S differently",
+        "Normalises the key to unit length",
+        "Projects the query onto the state"
+      ],
+      answer: 0,
+      explain: "It removes (a β-fraction of) the old content stored under k, so the following k v<sup>⊤</sup> write replaces it instead of stacking. Scaling rows separately is the KDA gate Diag(α); normalising k is a separate step."
+    },
+    {
+      q: "In Gated DeltaNet, what happens as the gate α moves toward zero?",
+      options: [
+        "Behaves like pure delta rule",
+        "Freezes the memory against writes",
+        "Quickly clears the whole memory",
+        "Doubles the write strength β"
+      ],
+      answer: 2,
+      explain: "α → 0 lets the model “promptly clear memory.” α → 1 is the opposite limit: the pure delta rule, a selective update with no decay."
+    },
+    {
+      q: "What is the key change from Gated DeltaNet to Kimi Delta Attention?",
+      options: [
+        "KDA drops the delta rule entirely",
+        "KDA gates each key channel separately",
+        "KDA caches keys like softmax does",
+        "KDA replaces gating with sliding windows"
+      ],
+      answer: 1,
+      explain: "KDA keeps the delta rule and replaces the per-head scalar gate with a vector Diag(α), one decay per key channel (“fine-grained gating”)."
+    },
+    {
+      q: "How does Kimi Linear arrange KDA and full-attention layers?",
+      options: [
+        "One KDA layer per MLA layer",
+        "Three MLA layers per KDA layer",
+        "Three KDA layers per MLA layer",
+        "Heads split between KDA and MLA"
+      ],
+      answer: 2,
+      explain: "A uniform 3:1 layerwise ratio: three KDA layers, then one full MLA layer, repeated. Their ablation found 3:1 gave the lowest validation perplexity of the ratios tried."
+    },
+    {
+      q: "Retrieval from lesson 01: why does the recurrent form of linear attention need no causal mask?",
+      options: [
+        "The feature map zeroes future keys",
+        "The state holds only past tokens",
+        "Future tokens get tiny weights",
+        "Gradients never flow to future tokens"
+      ],
+      answer: 1,
+      explain: "At step t the state S has only absorbed tokens 1…t, so there is nothing from the future to mask. The np.tril in the parallel form does the same job in one shot."
+    },
+    {
+      q: "Retrieval from lesson 01 and KV caching: in a 3:1 hybrid, what fraction of layers keep a growing KV cache?",
+      options: [
+        "One quarter",
+        "Three quarters",
+        "One half",
+        "Every layer"
+      ],
+      answer: 0,
+      explain: "Only the full-attention layers (1 in 4) keep a cache that grows with sequence length; the KDA layers keep a fixed d<sub>k</sub>×d<sub>v</sub> state per head. That’s consistent with the report’s “up to 75%” KV-cache reduction."
+    }
+  ]
+});
+</script>
+</body>
+</html>

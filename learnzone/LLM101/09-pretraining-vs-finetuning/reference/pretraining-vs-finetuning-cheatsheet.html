@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pretraining vs Finetuning Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Pretraining vs Finetuning · Reference</p>
+<h1>Pretraining vs finetuning cheat sheet</h1>
+<p class="subtitle">Both lessons on one page. Print it the night before.</p>
+
+<section class="card">
+  <h2>Pipeline</h2>
+  <p><b>Pretrain</b> (next-token prediction, trillions of tokens) → <b>SFT</b> (demonstrations, ~13k prompts in InstructGPT) → <b>preference tuning</b> (reward model + RL in InstructGPT). A base model <em>continues text</em>; it was never trained to obey.</p>
+  <p class="from">Lessons <a href="../lessons/0001-pretraining.html">01</a>, <a href="../lessons/0002-finetuning.html">02</a> · sources: <a href="https://arxiv.org/abs/2203.02155">InstructGPT</a></p>
+</section>
+
+<section class="card">
+  <h2>Loss and perplexity</h2>
+  <p class="math">L = − (1/<var>T</var>) Σ log <var>p</var>(<var>x</var><sub><var>t</var>+1</sub> | <var>x</var><sub>≤<var>t</var></sub>) &nbsp;&nbsp; perplexity = <var>e</var><sup><var>L</var></sup></p>
+<pre>logits (T, V), targets (T,)
+z    = logits - logits.max(axis=1, keepdims=True)      # stability
+logp = z - log(exp(z).sum(axis=1, keepdims=True))
+loss = -logp[arange(T), targets].mean()                # nats
+ppl  = exp(loss)</pre>
+  <p>Uniform over <var>V</var> tokens: loss = ln <var>V</var>, perplexity = <var>V</var>. Perfect: 0 and 1.</p>
+  <p class="from">Exercise: <code>exercises/l0001_chinchilla_loss.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Compute-optimal sizing</h2>
+  <p class="math"><var>C</var> ≈ 6<var>N</var><var>D</var> &nbsp;&nbsp; <var>D</var> ≈ 20<var>N</var> &nbsp;⇒&nbsp; <var>N</var> = √(<var>C</var>/120), <var>D</var> = 20<var>N</var></p>
+  <ul>
+    <li>6 = 2 (forward) + 4 (backward) FLOPs per parameter per token.</li>
+    <li>Chinchilla: scale <var>N</var> and <var>D</var> equally (exponents ≈ 0.5 each; Kaplan: 0.73 / 0.27).</li>
+    <li>Chinchilla 70B / 1.4T beat Gopher 280B / 300B at the same compute.</li>
+  </ul>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Budget <var>C</var></th><th><var>N</var></th><th><var>D</var></th></tr>
+    <tr><td>1.2 × 10<sup>20</sup></td><td>1 B</td><td>20 B</td></tr>
+    <tr><td>1.2 × 10<sup>22</sup></td><td>10 B</td><td>200 B</td></tr>
+    <tr><td>5.76 × 10<sup>23</sup></td><td>69 B</td><td>1.39 T</td></tr>
+    <tr><td>10<sup>24</sup></td><td>91 B</td><td>1.8 T</td></tr>
+  </table>
+  </div>
+  <p class="from">Lesson <a href="../lessons/0001-pretraining.html">01</a> · sources: <a href="https://arxiv.org/abs/2203.15556">Chinchilla</a>, <a href="https://arxiv.org/abs/2001.08361">Kaplan et al.</a> · rows computed from the formulas</p>
+</section>
+
+<section class="card">
+  <h2>Why train past Chinchilla</h2>
+  <p>Chinchilla minimises <em>training</em> compute for a loss. Serving cost scales with <var>N</var> (~2<var>N</var> FLOPs per token). A smaller model trained longer is cheaper at inference: LLaMA 7B was trained on 1T tokens (~150 tokens/param) and was still improving.</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2302.13971">LLaMA</a></p>
+</section>
+
+<section class="card">
+  <h2>SFT in three lines</h2>
+  <ol>
+    <li>Format with the model’s <b>chat template</b> (no generation prompt in training; end-of-turn token included).</li>
+    <li>Same cross-entropy, label <code>-100</code> on prompt tokens: loss on the response only.</li>
+    <li>Row <var>t</var> predicts token <var>t</var>+1: response rows are <code>logits[P-1 : T-1]</code>, targets <code>ids[P:]</code>.</li>
+  </ol>
+  <p class="from">sources: <a href="https://huggingface.co/docs/trl/en/sft_trainer">TRL SFT</a>, <a href="https://huggingface.co/docs/transformers/en/chat_templating">HF chat templates</a></p>
+</section>
+
+<section class="card">
+  <h2>LoRA</h2>
+  <p class="math"><var>h</var> = <var>W</var><sub>0</sub><var>x</var> + (α/<var>r</var>) <var>B</var><var>A</var><var>x</var>, &nbsp; <var>B</var>: <var>d</var>×<var>r</var> (init 0), <var>A</var>: <var>r</var>×<var>k</var> (init Gaussian)</p>
+<pre>h = x @ W.T + (alpha / r) * (x @ A.T) @ B.T     # x (T,k) A (r,k) B (d,r)
+params per matrix:  full = d*k    LoRA = r*(d + k)
+4096x4096, r=8:     16,777,216  vs  65,536  (0.39%)</pre>
+  <ul>
+    <li><var>B</var> = 0 ⇒ step 0 equals the base model. Merge <var>BA</var> into <var>W</var><sub>0</sub> after training: no extra latency.</li>
+    <li>GPT-3 175B: up to 10,000× fewer trainable params, 3× less GPU memory (paper); one table row: 4.7M LoRA vs 175,255.8M full.</li>
+    <li>Adapting <var>W</var><sub>q</sub>,<var>W</var><sub>v</sub> with rank 1–8 worked in the paper; QLoRA found adapting all linear layers mattered, not rank.</li>
+  </ul>
+  <p class="from">Lesson <a href="../lessons/0002-finetuning.html">02</a> · exercise: <code>exercises/l0002_lora_sft.py</code> · sources: <a href="https://arxiv.org/abs/2106.09685">LoRA</a>, <a href="https://arxiv.org/abs/2305.14314">QLoRA</a></p>
+</section>
+
+<section class="card">
+  <h2>Full vs LoRA vs QLoRA</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Trains</th><th>Base</th><th>Notes</th></tr>
+    <tr><td>Full</td><td>all weights</td><td>updated</td><td>learns most, forgets most, big optimizer state</td></tr>
+    <tr><td>LoRA</td><td>adapters</td><td>frozen 16-bit</td><td>small files, swap per task; learns less, forgets less</td></tr>
+    <tr><td>QLoRA</td><td>adapters</td><td>frozen 4-bit NF4</td><td>dequantize to bf16 per matmul; 65B: &gt;780 GB → &lt;48 GB</td></tr>
+  </table>
+  </div>
+  <p>QLoRA extras: double quantization, paged optimizers.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2305.14314">QLoRA</a>, <a href="https://arxiv.org/abs/2405.09673">Biderman et al.</a></p>
+</section>
+
+<section class="card">
+  <h2>Forgetting</h2>
+  <p>Narrow fine-tuning degrades earlier abilities. InstructGPT: “alignment tax” on SQuAD, DROP, HellaSwag, translation; reduced by mixing pretraining log-likelihood updates into RL (PPO-ptx). LoRA: “learns less and forgets less.”</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Pretraining minimises next-token cross-entropy on web-scale text, giving a base model that continues text; compute-optimal sizing is C ≈ 6ND with about 20 tokens per parameter, though labs over-train smaller models for cheaper inference. SFT then trains on prompt–response pairs with the prompt masked out so the model learns to answer, and LoRA does that cheaply by freezing W and learning a low-rank BA that starts at zero.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

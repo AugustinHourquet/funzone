@@ -1,0 +1,196 @@
+/* ==========================================================================
+   learnzone index only: progress rail (left), coming-next rail (right),
+   and per-lesson checkboxes. Colours come from course.css tokens.
+   ========================================================================== */
+
+/* ---------- Layout ----------
+   Narrow: one column, header → two rail cards → content.
+   Wide (≥1200px): rails sit in the empty side margins and stay in view. */
+.layout {
+  max-width: var(--measure);
+  margin: 0 auto;
+  padding: 0 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 1rem;
+}
+.layout > header,
+.layout > main { grid-column: 1 / -1; max-width: none; margin: 0; }
+.layout > header { padding: 3rem 0 0; }
+.layout > main { padding: 0 0 5rem; }
+.layout > main > h2:first-child { margin-top: 2rem; }
+
+.rail { min-width: 0; margin-bottom: 1rem; font-size: 0.85rem; line-height: 1.45; }
+.rail-inner {
+  background: var(--surface);
+  border-radius: 6px;
+  padding: 1rem 1.1rem;
+  height: 100%;
+}
+
+@media (min-width: 640px) {
+  .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1200px) {
+  .layout {
+    max-width: none;
+    padding: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, var(--measure)) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 2rem;
+  }
+  .layout > header { grid-column: 2; grid-row: 1; padding: 3rem 16px 0; }
+  .layout > main { grid-column: 2; grid-row: 2; padding: 0 16px 5rem; }
+  .layout > main > h2:first-child { margin-top: 3rem; }
+  .rail { grid-row: 1 / -1; margin: 0; padding-top: 3rem; width: 100%; max-width: 15rem; }
+  .rail-left { grid-column: 1; justify-self: end; }
+  .rail-right { grid-column: 3; justify-self: start; }
+  .rail-inner {
+    position: sticky;
+    top: 2rem;
+    height: auto;
+    background: none;
+    border-radius: 0;
+    border-top: 1px solid var(--rule);
+    padding: 0.8rem 0 0;
+  }
+}
+
+/* ---------- Shared rail type ---------- */
+.rail p { margin: 0 0 0.6rem; }
+.rail-label {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+}
+.rail .rail-label + .rail-label,
+.rail * + .rail-label { margin-top: 1.1rem; }
+
+/* ---------- Progress rail ---------- */
+.p-big {
+  font-size: 2.2rem;
+  line-height: 1;
+  margin: 0.2rem 0 0.35rem !important;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.p-big .of { font-size: 1rem; color: var(--muted); }
+.p-sub { font-size: 0.78rem; color: var(--muted); }
+
+.bar {
+  height: 6px;
+  background: var(--rule);
+  border-radius: 3px;
+  overflow: hidden;
+  margin: 0.2rem 0 1.2rem;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--good);
+  border-radius: inherit;
+  transition: width 0.35s ease;
+}
+.bar.thin { height: 3px; margin: 0.25rem 0 0; }
+
+.groups { list-style: none; padding: 0; margin: 0 0 1rem; font-size: 0.8rem; }
+.groups li { margin: 0 0 0.6rem; }
+.groups a { color: var(--ink); text-decoration: none; display: flex; justify-content: space-between; gap: 0.5rem; }
+.groups a:hover .g-name { text-decoration: underline; text-underline-offset: 2px; }
+.groups .g-count { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); white-space: nowrap; }
+.groups li.is-complete .g-count { color: var(--good); }
+
+.reset {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--muted);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.reset:hover { color: var(--accent); }
+
+/* ---------- Coming-next rail ---------- */
+.next-why { font-size: 0.78rem; font-style: italic; color: var(--muted); }
+.next-card {
+  display: block;
+  color: var(--ink);
+  text-decoration: none;
+  border-left: 3px solid var(--accent);
+  padding: 0.1rem 0 0.15rem 0.75rem;
+  margin: 0 0 0.7rem;
+}
+.next-card .nt { display: block; font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.04em; color: var(--accent); }
+.next-card .nn { display: block; font-size: 1.08rem; line-height: 1.3; margin: 0.2rem 0; }
+.next-card .nm { display: block; font-size: 0.74rem; color: var(--muted); }
+.next-card:hover .nn { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+.next-done { display: flex; gap: 0.45rem; align-items: center; font-size: 0.8rem; cursor: pointer; margin: 0 0 0.4rem; }
+
+.then { list-style: none; padding: 0; margin: 0; font-size: 0.82rem; }
+.then li { margin: 0 0 0.55rem; line-height: 1.35; }
+.then a { color: var(--ink); text-decoration: none; }
+.then a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.then .tt { display: block; font-family: var(--mono); font-size: 0.63rem; color: var(--muted); }
+
+.rail .review a { color: var(--accent); }
+.all-done { font-size: 1rem; }
+
+/* ---------- Checkboxes ---------- */
+.lesson { display: flex; align-items: flex-start; gap: 0.5em; margin: 0.05rem 0; }
+.lesson input,
+.next-done input {
+  accent-color: var(--good);
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0.33em 0 0;
+  flex: none;
+  cursor: pointer;
+}
+.next-done input { margin: 0; }
+.lesson.is-done a { color: var(--muted); text-decoration-color: var(--rule); }
+
+tr.is-complete td:first-child { color: var(--good); }
+tr.is-complete td:first-child::after { content: " ✓"; }
+
+.h2-count {
+  float: right;
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-top: 0.75rem;
+}
+.h2-count.is-complete { color: var(--good); }
+
+/* Suggested-order list mirrors progress */
+#suggested-order li.is-complete > a { color: var(--muted); }
+#suggested-order li.is-complete::marker { color: var(--good); }
+#suggested-order .next-tag {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 3px;
+  padding: 0.05rem 0.35rem;
+  margin-left: 0.4rem;
+  vertical-align: 0.12em;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #suggested-order .next-tag { color: var(--bg); }
+}
+:root[data-theme="dark"] #suggested-order .next-tag { color: var(--bg); }
+
+@media print {
+  .rail, .lesson input, .h2-count, .next-tag { display: none !important; }
+  .layout { display: block; max-width: none; padding: 0; }
+}

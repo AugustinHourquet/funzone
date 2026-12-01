@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MHA, MQA and GQA</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/attn-cache.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Attention variants · Lesson 01 · ~30 min · <a href="../reference/attention-variants-cheatsheet.html">cheat sheet</a></p>
+<h1>MHA → MQA → GQA: share the <span class="k">K</span>/<span class="v">V</span> heads</h1>
+<p class="subtitle">One dial, <code>num_kv_heads</code>, that trades a little quality for a much smaller KV cache.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain what <code>num_kv_heads</code> means, say how much cache each setting saves, and write grouped-query attention in NumPy so that it collapses to MHA at one end of the dial and MQA at the other.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Mistral 7B has 32 query heads but only 8 K/V heads. Compared with 32 K/V heads, how much smaller is its KV cache? Which weight matrices shrink: <span class="q">W<sub>q</sub></span>, <span class="k">W<sub>k</sub></span>, <span class="v">W<sub>v</sub></span>?</span>
+  </summary>
+  <p>Hold your guess. Section 3 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Where the cache size comes from</h2>
+
+<p>In multi-head attention (MHA) every head has its own <span class="q">q</span>, <span class="k">k</span> and <span class="v">v</span> projection. You cached all the <span class="k">k</span>’s and <span class="v">v</span>’s, so the cache grows with the number of heads, as in the <code>[batch, num_heads, seq_len, head_dim]</code> shape from the <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">first KV-caching lesson</a>.</p>
+
+<p>Why does that hurt? Decoding reads the whole cache for every new token, so it is limited by memory bandwidth, not arithmetic. Shazeer’s paper opens on exactly this: incremental decoding is slow because of “the memory-bandwidth cost of repeatedly loading the large keys and values tensors.”<sup class="cite"><a href="#ref-1">1</a></sup>
+<span class="sidenote">The <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">memory lesson</a> gave the total: 2 × layers × <b>K/V heads</b> × head_dim × bytes × seq_len × batch. Today we attack the “K/V heads” factor.</span></p>
+
+<p>Notice that only the <span class="k">K</span> and <span class="v">V</span> heads are cached. The query heads are computed fresh for the new token and never stored. So you could cut the number of <em>K/V</em> heads without touching the number of <em>query</em> heads. That is the whole idea.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>MQA: one K/V head for everybody</h2>
+
+<p>Multi-query attention (MQA) keeps all the query heads but shares a single key head and a single value head between them: “the keys and values are shared across all of the different attention heads.”<sup class="cite"><a href="#ref-1">1</a></sup>
+With <var>h</var> heads, the K and V tensors shrink by a factor of <var>h</var> (8 in Shazeer’s baseline).</p>
+
+<p>The payoff in his translation experiments (TPUv2, per output token): decoder time falls from 46 µs for multi-head to 3.8 µs for multi-query, about 12×, while training cost barely moves (13.2 vs 13.0 µs).
+The price is a small quality loss: dev perplexity ln(PPL) 1.424 for multi-head versus 1.439 for multi-query.<sup class="cite"><a href="#ref-1">1</a></sup>
+<span class="sidenote">The speed-up is large because the Θ(<var>n</var>/<var>d</var>) memory-traffic term from reloading K and V shrinks by a factor of <var>h</var>.<sup class="cite"><a href="#ref-1">1</a></sup> Those numbers are from a 2019 translation model, not an LLM: quote the idea, not the 12×.</span></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>GQA: the dial in the middle</h2>
+
+<p>MQA saves the most but costs quality, and it needs the model to be trained that way. Grouped-query attention (GQA) divides the query heads into <var>G</var> groups, and each group shares one key head and one value head. Two endpoints fall out:
+“GQA-1, with a single group and therefore single key and value head, is equivalent to MQA,” and GQA with groups equal to the number of heads “is equivalent to MHA.”<sup class="cite"><a href="#ref-2">2</a></sup>
+In code, <code>G</code> is called <code>num_kv_heads</code>.</p>
+
+<p>Try the dial. Each dashed box is one group: the amber <span class="q">q</span> chips share the blue <span class="k">k</span> and green <span class="v">v</span> beside them.</p>
+
+<figure>
+  <div id="kvheads"></div>
+  <figcaption>Toy model: 8 query heads, head dim 128, 32 layers, FP16. The cache ratio is simply <var>G</var>/<var>H</var>. Mistral 7B is the same picture with 32 query heads and 8 K/V heads, so 4 query heads per K/V head.<sup class="cite"><a href="#ref-3">3</a></sup></figcaption>
+</figure>
+
+<p class="math">cache per token per layer = 2 × <span class="k">G</span> × d<sub>head</sub> numbers &nbsp;→&nbsp; ratio to MHA = <var>G</var> / <var>H</var></p>
+
+<p>Answer to the prediction: Mistral’s cache is <b>4× smaller</b> (8/32), and the shrunk matrices are <span class="k">W<sub>k</sub></span> and <span class="v">W<sub>v</sub></span>: they project to 8 × 128 columns instead of 32 × 128. <span class="q">W<sub>q</sub></span> keeps all 32 heads. At decode time, each K/V head is simply <em>repeated</em> for the query heads in its group, which is the one operation you will code below. Nothing is recomputed, only copied.</p>
+
+<div class="callout">
+  <span class="label">Where does GQA come from?</span>
+  The GQA paper’s second contribution is a recipe for converting an existing MHA model: “the projection matrices for key and value heads are mean pooled into single projection matrices” (per group), then the model is “uptrained” for a small fraction of its original training, 5% in the main experiments.<sup class="cite"><a href="#ref-2">2</a></sup> Mean pooling worked better in their tests than keeping one head or starting new random heads.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>What it costs in quality</h2>
+
+<p>GQA’s T5-XXL results, from the paper’s Table 1 (inference time in seconds, and the average score over its summarisation, translation and QA benchmarks):<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Model</th><th>Inference time (s)</th><th>Average score</th></tr>
+  <tr><td>MHA-XXL (<var>G</var> = <var>H</var>)</td><td>1.51</td><td>47.2</td></tr>
+  <tr><td>MQA-XXL (<var>G</var> = 1)</td><td>0.24</td><td>46.6</td></tr>
+  <tr><td>GQA-8-XXL (<var>G</var> = 8)</td><td>0.28</td><td>47.1</td></tr>
+</table>
+</div>
+
+<p>GQA-8 sits almost on MHA’s quality and almost on MQA’s speed. The authors’ summary: “quality close to multi-head attention with comparable speed to MQA.”<sup class="cite"><a href="#ref-2">2</a></sup> Mistral 7B, for one, uses it.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>Two honest caveats for an interview. First, none of this reduces the <em>compute</em> in the query projections or the score matmuls much: the win is bytes of K/V read and stored, so it matters most when decoding is memory-bound and batches or contexts are large. Second, the quality gap is small in this paper but not zero, and a later study by the DeepSeek team found MHA clearly ahead of GQA and MQA on several benchmarks at 7B scale, which motivated the design in the next lesson.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_gqa_forward.py</code>. Implement <code>repeat_kv</code> and <code>gqa_forward</code>, and the checker verifies the whole dial: <code>groups == heads</code> must equal MHA and <code>kv_heads == 1</code> must equal MQA, each against an independent head-by-head loop. Shapes are in the docstring.</p>
+
+<pre>uv run python learnzone/LLM101/02-attention-mqa-gqa-mla/exercises/l0001_gqa_forward.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>, including the cache sizes: 384, 96 and 48 numbers per layer for MHA, GQA-2 and MQA.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>np.repeat(KV, n_rep, axis=0)</code> repeats each head in place along axis 0: <code>[a, b]</code> becomes <code>[a, a, b, b]</code>. Which axis holds the heads in <code>(G, T, Dh)</code>?</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Project with <code>X @ W_q</code> (shape <code>(T, H*Dh)</code>), then call the given <code>split_heads(..., n_heads)</code> to get <code>(H, T, Dh)</code>. <span class="k">K</span> and <span class="v">V</span> use <code>n_kv_heads</code>. Repeat them with <code>n_rep = n_heads // n_kv_heads</code>, call <code>causal_attention</code>, then put the heads back side by side.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def repeat_kv(KV, n_rep):
+    return np.repeat(KV, n_rep, axis=0)
+
+def gqa_forward(X, W_q, W_k, W_v, n_heads, n_kv_heads):
+    Q = split_heads(X @ W_q, n_heads)        # (H, T, Dh)
+    K = split_heads(X @ W_k, n_kv_heads)     # (G, T, Dh)
+    V = split_heads(X @ W_v, n_kv_heads)
+    n_rep = n_heads // n_kv_heads
+    K, V = repeat_kv(K, n_rep), repeat_kv(V, n_rep)
+    out = causal_attention(Q, K, V)          # (H, T, Dh)
+    return out.transpose(1, 0, 2).reshape(X.shape[0], n_heads * HEAD_DIM)</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The repeated K/V tensors have the same size as MHA’s. So where does the memory saving actually live?</span>
+  </summary>
+  <p>In what you <em>store</em>. The cache holds only the <code>G</code> original heads; the repeat is a temporary view (or a loop index inside a kernel). A real implementation need not keep <code>H</code> copies in the cache.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is the difference between MHA, MQA and GQA?” Answer in three sentences, then compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> All three keep one query per head; they differ in how many K/V heads exist. MHA has one K/V head per query head, MQA has a single K/V head shared by all queries, and GQA has <code>G</code> K/V heads, each shared by <code>H/G</code> query heads, so it interpolates between the two. Fewer K/V heads means a proportionally smaller KV cache and less memory traffic per decoded token.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Why do modern models use GQA instead of MQA?”</span>
+  </summary>
+  <p>MQA gives the biggest cache and speed win but can lose quality. GQA with a moderate number of groups (8 in the paper) recovers quality close to MHA while keeping speed close to MQA. It can also be made from an MHA checkpoint by mean-pooling K/V heads and uptraining on about 5% of the original compute.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Mistral 7B: 32 layers, 8 K/V heads, head dim 128, FP16. How big is the cache per token?”</span>
+  </summary>
+  <p>2 (K and V) × 32 layers × 8 heads × 128 × 2 bytes = 131,072 bytes = 128 KiB per token. With MHA’s 32 K/V heads it would be 512 KiB, so GQA is 4× smaller. Say the formula first, then the numbers.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2305.13245">Ainslie et al.: “GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints” (EMNLP 2023)</a>
+  <span class="why">Short, with one clear figure showing MHA, GQA and MQA side by side, the mean-pooling recipe and the T5-XXL table. Read the abstract and Section 2 first.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “quiz me on lesson 1 again” or “why does MQA hurt quality?”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Shazeer, N. (2019). <a href="https://arxiv.org/abs/1911.02150">“Fast Transformer Decoding: One Write-Head is All You Need.”</a> <i>arXiv:1911.02150.</i> Timings and perplexities from its Tables 1–2, read via the arXiv HTML mirror.</li>
+    <li id="ref-2">Ainslie, J. et al. (2023). <a href="https://arxiv.org/abs/2305.13245">“GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.”</a> <i>EMNLP 2023.</i></li>
+    <li id="ref-3">Jiang, A. Q. et al. (2023). <a href="https://arxiv.org/abs/2310.06825">“Mistral 7B.”</a> <i>arXiv:2310.06825</i>, Table 1.</li>
+    <li id="ref-4">DeepSeek-AI (2024). <a href="https://arxiv.org/abs/2405.04434">“DeepSeek-V2.”</a> <i>arXiv:2405.04434</i>, Appendix D.1: “MHA demonstrates significant advantages over GQA and MQA on these benchmarks.”</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/attention-variants-cheatsheet.html">↗ Attention variants cheat sheet</a>
+  <a href="0002-mla-latent-attention.html">02 Multi-head latent attention →</a>
+</nav>
+
+</main>
+
+<script src="../assets/attn-cache.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+KVHeads.mount(document.getElementById("kvheads"), { heads: 8, headDim: 128, layers: 32, bytes: 2 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "attn-lesson-0001",
+  questions: [
+    {
+      q: "A model has 32 query heads and 8 K/V heads. Compared with MHA, its KV cache is…",
+      options: ["Two times smaller", "Four times smaller", "Eight times smaller", "Sixteen times smaller"],
+      answer: 1,
+      explain: "The cache scales with the number of K/V heads: 8/32 = 1/4. The 32 query heads are never cached, so they don’t enter the ratio."
+    },
+    {
+      q: "Which setting turns grouped-query attention into multi-query attention?",
+      options: ["n_heads equals one", "n_kv_heads equals n_heads", "n_kv_heads equals one", "n_kv_heads equals two"],
+      answer: 2,
+      explain: "One group means one K/V head shared by every query head, which is MQA. <code>n_kv_heads == n_heads</code> gives MHA at the other end of the dial."
+    },
+    {
+      q: "With 8 query heads and 2 K/V heads, which query heads share K/V head 0 (using <code>np.repeat</code>)?",
+      options: ["Only the even heads", "Heads 4 through 7", "Heads 0 and 1", "Heads 0 through 3"],
+      answer: 3,
+      explain: "n_rep = 8 // 2 = 4, and <code>np.repeat</code> gives <code>[a, a, a, a, b, b, b, b]</code>: consecutive query heads share a K/V head. The even/odd pattern would be <code>np.tile</code>, a classic bug."
+    },
+    {
+      q: "At decode time, what do MQA and GQA mainly reduce?",
+      options: ["Cached K/V bytes read", "Query heads in total", "Layers in the model", "Prompt tokens in total"],
+      answer: 0,
+      explain: "Decoding is memory-bandwidth bound, and the cache is what gets read each step. Fewer K/V heads means fewer bytes stored and loaded per token. Query heads, layers and prompt length are untouched."
+    },
+    {
+      q: "How does the GQA paper initialise grouped K/V heads when converting an MHA checkpoint?",
+      options: ["Keep the first head", "Initialise new random heads", "Mean-pool each group’s heads", "Add up all heads"],
+      answer: 2,
+      explain: "It mean-pools the key and value projection matrices within each group, then uptrains for a small fraction (5% in the main runs). In its tests this beat picking a single head or random initialisation."
+    },
+    {
+      q: "On T5-XXL, how does GQA-8 compare with the other two variants?",
+      options: ["Quality above MHA, speed near MQA", "Quality near MHA, speed near MQA", "Quality near MQA, speed near MHA", "Quality near MHA, speed near MHA"],
+      answer: 1,
+      explain: "Average score 47.1 vs 47.2 for MHA (MQA: 46.6), and 0.28 s vs 1.51 s for MHA (MQA: 0.24 s). That near-MHA quality at near-MQA speed is the case for GQA."
+    }
+  ]
+});
+</script>
+</body>
+</html>

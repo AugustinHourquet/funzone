@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Number Formats and INT8</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/quant-lab.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Quantization · Lesson 01 · ~30 min · <a href="../reference/quantization-cheatsheet.html">cheat sheet</a></p>
+<h1>Number formats, scales, and why smaller is faster</h1>
+<p class="subtitle">Range versus precision, absmax versus zero-point, and the memory arithmetic behind every “run it in 4-bit” claim.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> compute the weight memory of a 7B model in any format on a whiteboard, explain in three sentences why a smaller format makes <em>decoding</em> faster, and implement int8 quantization (absmax and zero-point, per-tensor and per-channel) in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A weight matrix has 1,000 values in [−1, 1] and <em>one</em> value of 100. You map it to int8 with a single scale. Roughly how many distinct int8 levels do the 1,000 ordinary values end up using?</span>
+  </summary>
+  <p>Hold your guess. Section 2 lets you try it with a slider.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Bits: range versus precision</h2>
+
+<p>A floating-point number spends its bits on a sign, an <b>exponent</b> and a <b>mantissa</b> (fraction). Exponent bits set the <em>range</em>, mantissa bits set the <em>precision</em>.<sup class="cite"><a href="#ref-1">1</a></sup>
+FP32 uses 1 + 8 + 23 bits.<sup class="cite"><a href="#ref-4">4</a></sup> FP16 uses 1 + 5 + 10 and tops out at 65,504.<sup class="cite"><a href="#ref-3">3</a></sup>
+BF16 is a shortened FP32: 1 + 8 + 7, so it keeps FP32’s range (largest finite value about 3.39 × 10<sup>38</sup>) but has only two to three decimal digits of precision.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Format</th><th>Bits</th><th>Layout (S·E·M)</th><th>Largest value</th><th>Character</th></tr>
+  <tr><td>FP32</td><td>32</td><td>1·8·23</td><td>≈ 3.4 × 10<sup>38</sup></td><td>reference precision</td></tr>
+  <tr><td>BF16</td><td>16</td><td>1·8·7</td><td>≈ 3.4 × 10<sup>38</sup></td><td>FP32 range, coarse</td></tr>
+  <tr><td>FP16</td><td>16</td><td>1·5·10</td><td>65,504</td><td>finer, narrow range</td></tr>
+  <tr><td>FP8 E4M3</td><td>8</td><td>1·4·3</td><td>448</td><td>more precision</td></tr>
+  <tr><td>FP8 E5M2</td><td>8</td><td>1·5·2</td><td>57,344</td><td>more range</td></tr>
+  <tr><td>INT8</td><td>8</td><td>two’s complement</td><td>127 (−128 … 127)</td><td>256 evenly spaced levels</td></tr>
+  <tr><td>INT4</td><td>4</td><td>two’s complement</td><td>7 (−8 … 7)</td><td>16 evenly spaced levels</td></tr>
+</table>
+</div>
+<span class="sidenote">The FP8 numbers come from the joint NVIDIA/Arm/Intel FP8 paper: E4M3 drops infinities (one NaN pattern) to stretch its range, while E5M2 follows IEEE conventions.<sup class="cite"><a href="#ref-5">5</a></sup> INT8 and INT4 ranges are plain two’s-complement arithmetic.</span>
+
+<p>The key contrast: floating-point spacing is <em>relative</em> (fine near zero, coarse for big values), while integers are <em>evenly</em> spaced. An int format has no exponent, so it needs a <b>scale</b> that says how big one integer step is. That is quantization.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Absmax and zero-point</h2>
+
+<p>Quantization maps values from a higher-precision format to a lower-bit one, accepting some loss.<sup class="cite"><a href="#ref-1">1</a></sup> Two classic ways to pick the map:</p>
+
+<p class="math"><b>Absmax (symmetric):</b> s = max|x| / 127, &nbsp; q = round(x / s), &nbsp; x̂ = q · s</p>
+<p class="math"><b>Zero-point (asymmetric):</b> s = (max x − min x) / 255, &nbsp; z = round(−128 − min x / s), &nbsp; q = round(x / s) + z, &nbsp; x̂ = (q − z) · s</p>
+
+<p>Absmax centres the integer grid on zero, so 0.0 stays exactly 0 and no extra parameter is stored. Zero-point shifts the grid to cover [min, max] exactly, which matters when data is lopsided (for example all positive, as after a ReLU): absmax would leave half of its levels unused.<sup class="cite"><a href="#ref-1">1</a></sup>
+The cost of both schemes is one weakness: <b>the scale is set by the extremes</b>. One outlier stretches the grid and squeezes every ordinary value into a few levels.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The prediction, by arithmetic: with an outlier of 100, the step is 100/127 ≈ 0.79, so every ordinary value in [−1, 1] rounds to −1, 0 or 1. Three levels out of 255.</p>
+
+<p>Play with it. Each ring is a value; each dot is what it becomes after quantize + dequantize.</p>
+<ol>
+  <li>Start at 8 bits, absmax, outlier ×1. Errors are tiny.</li>
+  <li>Slide the outlier to ×100. Watch the RMSE <em>without</em> the outlier jump: the ordinary values got worse because of one number.</li>
+  <li>Switch to 4 bits. Now it is a disaster. Then choose “group of 4”: the damage is confined to one group.</li>
+  <li>Reset the outlier, tick “all-positive data”, and compare absmax with zero-point.</li>
+</ol>
+
+<div id="lab"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Granularity: how many scales?</h2>
+
+<p>The fix for outliers is more scales, each covering a smaller neighbourhood:</p>
+<ul>
+  <li><b>Per-tensor:</b> one scale for the whole matrix. Cheapest, fragile.</li>
+  <li><b>Per-channel:</b> one scale per output column of <var>W</var> (or per row, by convention). Isolates an outlier column.</li>
+  <li><b>Per-group:</b> one scale per block of, say, 64 or 128 consecutive weights. The workhorse of 4-bit LLM weights; the exercise in lesson 2 builds it.</li>
+</ul>
+
+<p>Scales are overhead: a group of 128 weights with one 16-bit scale adds 16/128 = 0.125 bits per weight (my arithmetic), so “4-bit” is really about 4.1. NVIDIA’s NVFP4 format quotes 4.5 bits per value for a 4-bit value plus one FP8 scale per 16 values.<sup class="cite"><a href="#ref-7">7</a></sup></p>
+
+<div class="callout">
+  <span class="label">Why it is called a trade-off</span>
+  Finer granularity lowers error but stores more scales and needs more complex kernels. For <em>activations</em> it is worse: per-channel activation scales run along the matmul’s inner dimension, which the SmoothQuant authors note “does not map well to hardware-accelerated GEMM kernels.”<sup class="cite"><a href="#ref-6">6</a></sup> Lesson 2 picks this up.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Memory math, and why decoding gets faster</h2>
+
+<p>Weight memory is just <b>parameters × bytes per parameter</b>. For a nominal 7B model:</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Format</th><th>Bytes / param</th><th>7B weights</th></tr>
+  <tr><td>FP32</td><td>4</td><td>28 GB</td></tr>
+  <tr><td>BF16 / FP16</td><td>2</td><td>14 GB</td></tr>
+  <tr><td>FP8 / INT8</td><td>1</td><td>7 GB</td></tr>
+  <tr><td>INT4</td><td>0.5</td><td>3.5 GB (plus scales)</td></tr>
+</table>
+</div>
+
+<p>Same sanity check as Grootendorst’s: a 70B model in FP32 needs “280GB” just to load.<sup class="cite"><a href="#ref-1">1</a></sup> This ignores activations and the KV cache.</p>
+
+<p>Memory is also a <em>speed</em> story. In the <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill and decode lesson</a> you saw that decode is a matrix-vector job: “a memory-bound operation,” where “the speed at which the data (weights, keys, values, activations) is transferred to the GPU from memory dominates the latency.”<sup class="cite"><a href="#ref-8">8</a></sup>
+Each new token streams essentially every weight from GPU memory once and does little arithmetic with it. So if the weights are 4× smaller, the time to stream them is up to 4× shorter. The <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV memory lesson</a> counted the other thing read each step; quantizing weights does not shrink that, which is why lesson 2 covers KV-cache quantization too.</p>
+
+<p>Try it: enter a bandwidth (look up your own GPU’s spec; the default is just a round number).</p>
+
+<div class="callout" id="calc">
+  <span class="label">Decode ceiling calculator</span>
+  <p>
+    Params (billions) <input id="c-p" type="number" value="7" min="1" style="width:4.5rem">
+    &nbsp; Bandwidth (GB/s) <input id="c-b" type="number" value="1000" min="1" style="width:5.5rem">
+  </p>
+  <div class="table-wrap"><table id="c-t"></table></div>
+  <p class="sidenote" style="margin-bottom:0">Ceiling = bandwidth ÷ weight bytes: tokens per second at batch 1 if reading weights were the only cost. Real systems land below it (KV cache, scales, kernels), and batching changes the picture.</p>
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What does quantization do, and what is the trade-off?” Three sentences.</span>
+  </summary>
+  <p><b>A strong answer:</b> Quantization stores weights (and sometimes activations) in fewer bits, mapping floats to a small integer grid with a scale. It cuts memory proportionally and, because decoding is memory-bandwidth bound, speeds up token generation. The cost is rounding error, which grows when outliers stretch the scale, so we use finer granularity such as per-channel or per-group scales.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“FP16 and BF16 are both 16 bits. What is the difference?”</span>
+  </summary>
+  <p>Same size, different split. FP16 has 5 exponent and 10 mantissa bits: more precision, but it overflows above 65,504. BF16 has 8 exponent and 7 mantissa bits: FP32’s range, less precision. BF16 is the safe default when range matters; FP16 can be better when values are well-scaled.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“How much memory does a 7B model need in INT4, and why is it faster?”</span>
+  </summary>
+  <p>7 billion × 0.5 bytes ≈ 3.5 GB plus a little for scales, versus 14 GB in BF16. Decode reads every weight once per token and is memory-bound, so reading a quarter of the bytes can give up to roughly 4× faster tokens, less in practice because of KV-cache reads and dequantization work.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“Absmax or zero-point?”</span>
+  </summary>
+  <p>Absmax is symmetric: no zero-point to store, zero stays exact, simple kernels, ideal for roughly symmetric weights. Zero-point is asymmetric and uses the whole grid for skewed data such as post-ReLU activations, at the cost of an extra parameter and a messier matmul.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_int8_quantization.py</code>. Implement <code>absmax_quantize</code>, <code>absmax_dequantize</code>, <code>zeropoint_quantize</code> and <code>zeropoint_dequantize</code> with an <code>axis</code> argument (<code>None</code> = per-tensor, <code>0</code> = per-channel). The checker then compares reconstruction error with and without an outlier column.</p>
+
+<pre>uv run python learnzone/LLM101/19-quantization/exercises/l0001_int8_quantization.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. Expect per-channel error on the normal columns to be dozens of times smaller than per-tensor.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>The scale needs <code>np.max(np.abs(x), axis=axis, keepdims=True)</code>. With <code>keepdims=True</code>, a (64, 16) matrix and <code>axis=0</code> gives shape (1, 16), which broadcasts against <code>x</code> on its own.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Zero-point: compute <code>mn</code> and <code>mx</code> with <code>keepdims=True</code>, then <code>zp = np.round(-128 - mn / scale)</code>. When dequantizing, convert <code>q</code> to float before subtracting <code>zp</code>, or int8 arithmetic overflows.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre># absmax
+scale = np.max(np.abs(x), axis=axis, keepdims=True) / 127
+q = np.clip(np.round(x / scale), -127, 127).astype(np.int8)
+x_hat = q.astype(np.float64) * scale
+
+# zero-point
+mn = x.min(axis=axis, keepdims=True); mx = x.max(axis=axis, keepdims=True)
+scale = (mx - mn) / 255
+zp = np.round(-128 - mn / scale)
+q = np.clip(np.round(x / scale) + zp, -128, 127).astype(np.int8)
+x_hat = (q.astype(np.float64) - zp) * scale</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Per-channel fixed the outlier column. Why can’t we just do the same for activations?</span>
+  </summary>
+  <p>Weights are known ahead of time, so any scale layout is free. Activations change per input, and per-channel scales along the inner dimension cannot be factored out of an integer matmul cheaply.<sup class="cite"><a href="#ref-6">6</a></sup> That is the problem lesson 2 attacks.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-quantization">Maarten Grootendorst: “A Visual Guide to Quantization”</a>
+  <span class="why">The clearest illustrated tour of everything in this lesson: bit layouts, absmax and zero-point, clipping and calibration. Read the first half now, the rest after lesson 2.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does E4M3 have no infinities?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Grootendorst, M. <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-quantization">“A Visual Guide to Quantization.”</a> <i>Exploring Language Models.</i></li>
+    <li id="ref-2">Wikipedia. <a href="https://en.wikipedia.org/wiki/Bfloat16_floating-point_format">“bfloat16 floating-point format.”</a></li>
+    <li id="ref-3">Wikipedia. <a href="https://en.wikipedia.org/wiki/Half-precision_floating-point_format">“Half-precision floating-point format.”</a></li>
+    <li id="ref-4">Wikipedia. <a href="https://en.wikipedia.org/wiki/Single-precision_floating-point_format">“Single-precision floating-point format.”</a></li>
+    <li id="ref-5">Micikevicius et al. (2022). <a href="https://arxiv.org/abs/2209.05433">“FP8 Formats for Deep Learning.”</a> arXiv:2209.05433.</li>
+    <li id="ref-6">Xiao et al. (2022). <a href="https://arxiv.org/abs/2211.10438">“SmoothQuant.”</a> arXiv:2211.10438.</li>
+    <li id="ref-7">NVIDIA. <a href="https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/">“Introducing NVFP4 for Efficient and Accurate Low-precision Inference.”</a> <i>NVIDIA Technical Blog.</i></li>
+    <li id="ref-8">Verma &amp; Vaidya (2023). <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">“Mastering LLM Techniques: Inference Optimization.”</a> <i>NVIDIA Technical Blog.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/quantization-cheatsheet.html">↗ Quantization cheat sheet</a>
+  <a href="0002-quantizing-llms.html">02 Quantizing LLMs →</a>
+</nav>
+
+</main>
+
+<script src="../assets/quant-lab.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+QuantLab.mount(document.getElementById("lab"), { bits: 8, groups: [32, 8, 4], group: 32, scheme: "absmax", outlier: 1 });
+
+(function () {
+  var p = document.getElementById("c-p"), b = document.getElementById("c-b"), t = document.getElementById("c-t");
+  var rows = [["FP32", 4], ["BF16 / FP16", 2], ["FP8 / INT8", 1], ["INT4", 0.5]];
+  function draw() {
+    var h = "<tr><th>Format</th><th>Weights</th><th>Decode ceiling</th></tr>";
+    rows.forEach(function (r) {
+      var gb = p.value * r[1];
+      h += "<tr><td>" + r[0] + "</td><td>" + gb.toFixed(1) + " GB</td><td>" + (b.value / gb).toFixed(0) + " tokens/s</td></tr>";
+    });
+    t.innerHTML = h;
+  }
+  p.addEventListener("input", draw); b.addEventListener("input", draw); draw();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "quant-lesson-0001",
+  questions: [
+    {
+      q: "Which property makes BF16 safer than FP16 against overflow?",
+      options: [
+        "More mantissa bits for finer precision",
+        "The same exponent range as FP32",
+        "Fewer total bits in every stored value",
+        "Hardware rounding that never saturates"
+      ],
+      answer: 1,
+      explain: "BF16 is a shortened FP32: 8 exponent bits, so a largest value near 3.4 × 10<sup>38</sup>. It has <i>fewer</i> mantissa bits (7) than FP16 (10), and FP16 overflows above 65,504."
+    },
+    {
+      q: "Eight-bit absmax quantization of <code>[-2, -0.9, 0, 0.5, 2]</code>. What is the scale?",
+      options: [
+        "2 divided by 127",
+        "2 divided by 128",
+        "2 divided by 255",
+        "4 divided by 255"
+      ],
+      answer: 0,
+      explain: "Absmax: s = max|x| / 127 = 2/127. Symmetric int8 uses −127…127 so that zero is exactly in the middle. (4/255 is the <i>zero-point</i> scale: range / 255.)"
+    },
+    {
+      q: "A weight matrix has one outlier column. Why does per-channel quantization help?",
+      options: [
+        "Outliers are clipped before rounding",
+        "Outlier columns are stored in FP16",
+        "Every column gets its own scale",
+        "The integer grid becomes non-uniform"
+      ],
+      answer: 2,
+      explain: "With one scale per column, the outlier column stretches only its own grid. Other columns keep a fine step. Nothing is clipped, nothing is stored in higher precision, and the grid stays uniform."
+    },
+    {
+      q: "How big are the weights of a nominal 7B model in INT4, ignoring scales?",
+      options: [
+        "About 7 GB",
+        "About 1.75 GB",
+        "About 14 GB",
+        "About 3.5 GB"
+      ],
+      answer: 3,
+      explain: "7 × 10<sup>9</sup> parameters × 0.5 bytes = 3.5 GB. BF16 is 14 GB; INT8 is 7 GB. Real 4-bit formats add a little for scales."
+    },
+    {
+      q: "Why does a smaller weight format speed up single-stream decoding?",
+      options: [
+        "Tensor cores run many more FLOPs",
+        "Fewer output tokens must be generated",
+        "Fewer weight bytes read per token",
+        "Attention stops reading the KV cache"
+      ],
+      answer: 2,
+      explain: "Decode is memory-bandwidth bound: each token streams the weights once with little arithmetic. Fewer bytes means less time. Quantizing weights does not touch the KV cache."
+    },
+    {
+      q: "When is zero-point quantization clearly better than absmax?",
+      options: [
+        "Values cluster on one side",
+        "Values are perfectly symmetric",
+        "Memory is the only concern",
+        "The tensor has just one row"
+      ],
+      answer: 0,
+      explain: "For all-positive data (e.g. after a ReLU) absmax never uses its negative half, wasting half the levels. Zero-point shifts the grid to cover [min, max]. For symmetric data they are nearly identical."
+    }
+  ]
+});
+</script>
+</body>
+</html>

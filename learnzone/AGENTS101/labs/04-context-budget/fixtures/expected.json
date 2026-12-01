@@ -1,0 +1,15 @@
+{
+ "_note": "Correct answers. Monetary values in EUR (the report states EUR thousands). revenue_growth_pct uses the restated 2025 revenue: 845,000 / 798,100 - 1.",
+ "revenue_eur": 845000000,
+ "ebitda_eur": 151200000,
+ "operating_profit_eur": 98400000,
+ "net_income_eur": 61300000,
+ "operating_cash_flow_eur": 120700000,
+ "net_debt_eur": 210500000,
+ "capex_eur": 45900000,
+ "total_assets_eur": 1402000000,
+ "revenue_growth_pct": 5.88,
+ "ebitda_margin_pct": 17.9,
+ "headcount": 4812,
+ "eps_eur": 1.84
+}

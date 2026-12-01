@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent = model + harness</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 01 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Agent = model + harness</h1>
+<p class="subtitle">Script, workflow, agent or multi-agent system: one question decides.</p>
+
+<div class="win"><strong>Today's win:</strong> you label 8 enterprise use cases as script, workflow, agent or multi-agent system, and give the one deciding reason for each.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">The same extraction task returns the same correct answer as a workflow and as an agent. Which one uses more tokens, by what factor, and where do the extra tokens come from?</span>
+  </summary>
+  <p>Hold your guess. Section 04 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>An agent is not a smarter model</h2>
+<p>LangChain's definition is one line: “Agent = Model + Harness.”<sup class="cite"><a href="#ref-1">1</a></sup> The <a href="../reference/glossary.html#harness">harness</a> is “every piece of code, configuration, and execution logic that isn't the model itself.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>The <a href="../reference/glossary.html#model">model</a> alone is text in, text or a <a href="../reference/glossary.html#tool">tool</a> call out. Out of the box it cannot “Maintain durable state across interactions”, “Execute code” or “Access realtime knowledge”.<sup class="cite"><a href="#ref-1">1</a></sup> The harness supplies all of that. It includes:<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<ul>
+  <li>“System Prompts”</li>
+  <li>“Tools, Skills, MCPs + and their descriptions”</li>
+  <li>“Bundled Infrastructure (filesystem, sandbox, browser)”</li>
+  <li>“Orchestration Logic (subagent spawning, handoffs, model routing)”</li>
+  <li>“Hooks/Middleware for deterministic execution (compaction, continuation, lint checks)”</li>
+</ul>
+<p>So when a customer asks for “an agent”, most of what you ship is harness. An <a href="../reference/glossary.html#agent">agent</a> is a model inside code you own.</p>
+
+<h2><span class="num">02</span>Who decides the next step?</h2>
+<p>Anthropic's definitions draw the line the whole course uses.</p>
+<ul>
+  <li><a href="../reference/glossary.html#workflow">Workflow</a>: “Workflows are systems where LLMs and tools are orchestrated through predefined code paths.”<sup class="cite"><a href="#ref-2">2</a></sup> The developer decides the steps.</li>
+  <li>Agent: “systems where LLMs dynamically direct their own processes and tool usage”.<sup class="cite"><a href="#ref-2">2</a></sup> The model decides the steps.</li>
+</ul>
+<p>Calling an LLM does not make a system an agent. The test is who picks the next step: the code or the model.</p>
+<p>An agent is “typically just LLMs using tools based on environmental feedback in a loop.”<sup class="cite"><a href="#ref-4">4</a></sup> 12-Factor Agents spells the loop out:<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<ol>
+  <li>“LLM determines the next step in the workflow, outputting structured json”</li>
+  <li>“Deterministic code executes the tool call”</li>
+  <li>“The result is appended to the context window”</li>
+  <li>“Repeat until the next step is determined to be “done””</li>
+</ol>
+<p>Step 3 drives cost: the <a href="../reference/glossary.html#context-window">context window</a> grows at every turn, and the harness re-sends all of it on the next call.</p>
+<p>Two conventions of this course:</p>
+<ul>
+  <li><a href="../reference/glossary.html#script">Script</a> is this course's own term for the rung below: deterministic code with no model call.</li>
+  <li>A single model call on a fixed path, with or without retrieval, counts here as a one-step workflow. Anthropic's article: “optimizing single LLM calls with retrieval and in-context examples is usually enough.”<sup class="cite"><a href="#ref-3">3</a></sup></li>
+</ul>
+
+<h2><span class="num">03</span>The decision ladder</h2>
+<p>Start at the top. Stop at the first yes. The ladder is this course's synthesis; each rung is sourced.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Question</th><th>If yes</th><th>Source</th></tr></thead>
+  <tbody>
+    <tr><td>Can deterministic code do it, with no language understanding?</td><td><span class="pill">Script</span></td><td><sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+    <tr><td>Are the steps known in advance and the same for every input?</td><td><span class="pill">Workflow</span></td><td><sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-3">3</a>, <a href="#ref-4">4</a></sup></td></tr>
+    <tr><td>Is the number or order of steps unpredictable, and is failure tolerable or checkable?</td><td><span class="pill">Agent</span></td><td><sup class="cite"><a href="#ref-2">2</a>, <a href="#ref-4">4</a></sup></td></tr>
+    <tr><td>Is the work broad, parallelizable, larger than one context window, and high-value?</td><td><span class="pill">Multi-agent</span></td><td><sup class="cite"><a href="#ref-6">6</a></sup></td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Why climb slowly.</strong> Anthropic's advice: “we recommend finding the simplest solution possible, and only increasing complexity when needed.”<sup class="cite"><a href="#ref-3">3</a></sup> The same article, which groups workflows and agents under one umbrella term, states the price: “Agentic systems often trade latency and cost for better task performance”.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p><strong>Workflow.</strong> “workflows offer predictability and consistency for well-defined tasks”.<sup class="cite"><a href="#ref-3">3</a></sup> Two patterns: prompt chaining, for a task that “can be easily and cleanly decomposed into fixed subtasks”, and routing, for “distinct categories that are better handled separately”.<sup class="cite"><a href="#ref-4">4</a></sup> Workflows are not legacy. Of products sold as AI agents, 12-Factor Agents observes: “A lot of them are mostly deterministic code, with LLM steps sprinkled in at just the right points”.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+<p><strong>Agent.</strong> “Agents can be used for open-ended problems where it's difficult or impossible to predict the required number of steps”.<sup class="cite"><a href="#ref-4">4</a></sup> The price: “The autonomous nature of agents means higher costs, and the potential for compounding errors.”<sup class="cite"><a href="#ref-4">4</a></sup> Anthropic's research team:“Agents are stateful and errors compound.”<sup class="cite"><a href="#ref-8">8</a></sup> Hence stop conditions “(such as a maximum number of iterations)”, testing in a <a href="../reference/glossary.html#sandbox">sandbox</a> and <a href="../reference/glossary.html#guardrail">guardrails</a>.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p><strong><a href="../reference/glossary.html#multi-agent">Multi-agent system</a>.</strong> A lead agent delegates to <a href="../reference/glossary.html#subagent">subagents</a>, which work “in parallel with their own context windows”.<sup class="cite"><a href="#ref-6">6</a>, <a href="#ref-7">7</a></sup> Good fit: “valuable tasks that involve heavy parallelization” and “information that exceeds single context windows”.<sup class="cite"><a href="#ref-6">6</a></sup> Bad fit: “domains that require all agents to share the same context”.<sup class="cite"><a href="#ref-6">6</a></sup> More agents is not better by default. Anthropic reports, in its own data (13 Jun 2025), that “agents typically use about 4× more tokens than chat interactions” and that “multi-agent systems use about 15× more tokens than chats”.<sup class="cite"><a href="#ref-6">6</a></sup> This course found no independent figure.</p>
+<p><span class="sidenote">Orchestrator-workers: the two Anthropic articles label this pattern differently. One lists it as a workflow pattern,<sup class="cite"><a href="#ref-4">4</a></sup> the other calls its orchestrator-worker design a multi-agent architecture.<sup class="cite"><a href="#ref-7">7</a></sup> Neither draws the line below. It is this course's convention.</span><strong>Course convention.</strong> If the workers are single model calls on a fixed path, it is a workflow. If each worker runs its own loop in its own context window, it is a multi-agent system.</p>
+<p><strong>Harness complexity is a cost.</strong> Anthropic Labs: “every component in a harness encodes an assumption about what the model can't do on its own”.<sup class="cite"><a href="#ref-9">9</a></sup> One illustration (24 Mar 2026, one vendor, one app-building prompt): a solo run took 20 min and $9; the full multi-agent harness took 6 hr and $200.<sup class="cite"><a href="#ref-9">9</a></sup> “Success in the LLM space isn't about building the most sophisticated system.”<sup class="cite"><a href="#ref-10">10</a></sup></p>
+
+<h2><span class="num">04</span>Worked example: one task, two designs</h2>
+<p>Task: from a short interim report, return <code>revenue_eur</code>, <code>net_income_eur</code>, <code>net_debt_eur</code>. Revenue is in USD, so one figure needs the tool <code>get_fx_rate</code>.</p>
+<div class="callout">
+  <span class="label">Simulated values</span>
+  <p>Every token number in this section is a simulated fixture value from the <a href="../labs/01-workflow-vs-agent/">lab</a>. None is a measurement.</p>
+</div>
+<p><strong>Workflow.</strong> Model call 1 extracts raw figures. Code calls <code>get_fx_rate</code>. Model call 2 normalises and validates. The path is fixed in code.</p>
+<p><strong>Agent.</strong> The model picks each step: <code>read_report</code>, <code>get_fx_rate</code>, <code>calculator</code>, final answer.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Input</th><th>Design</th><th>Model calls</th><th>Tool calls</th><th>Tokens (simulated)</th><th>Fields correct</th></tr></thead>
+  <tbody>
+    <tr><td>A: all figures in the highlights table</td><td>Workflow</td><td>2</td><td>1</td><td>1,660</td><td>3/3</td></tr>
+    <tr><td>A</td><td>Agent</td><td>4</td><td>3</td><td>5,350</td><td>3/3</td></tr>
+    <tr><td>B: net debt only derivable from note 14</td><td>Workflow</td><td>2</td><td>1</td><td>1,660</td><td>2/3</td></tr>
+    <tr><td>B</td><td>Agent</td><td>6</td><td>5</td><td>10,080</td><td>3/3</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Input A.</strong> Same answer, 3.2x the tokens (5,350 / 1,660, simulated). The agent's input tokens per call are 500, 1,440, 1,530, 1,600: each call re-sends everything before it as a prefix (prerequisite: <a href="../../LLM101/01-kv-caching/lessons/0001-why-cache-k-and-v.html">LLM101 · KV caching</a>). That is the mechanism behind the latency and cost trade quoted in section 03.<sup class="cite"><a href="#ref-3">3</a></sup> The 3.2x is a property of these fixtures. It does not confirm Anthropic's “about 4×”, which compares agents with chat interactions.</p>
+<p><strong>Input B.</strong> The workflow runs the same 3 steps and returns <code>net_debt_eur: null</code>. Its fixed path has no step that goes looking. The agent searches for “net debt”, finds nothing, reads note 14, then computes: 3/3 fields at 6.1x the tokens (10,080 / 1,660, simulated).</p>
+<p><strong>Reading.</strong> On the well-defined input the workflow wins on cost at equal quality. On the input whose steps nobody could list, only the agent finishes.</p>
+
+<h2><span class="num">05</span>Practice: classify 8 use cases</h2>
+<p>Say the one deciding reason out loud, then click.</p>
+<div id="practice"></div>
+
+<h2><span class="num">06</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/01-workflow-vs-agent &amp;&amp; uv run lab.py</code>. <a href="../labs/01-workflow-vs-agent/">Lab folder</a>. Offline, with recorded fixtures: all token counts are simulated.</p>
+  <ol>
+    <li>Toggle <code>--mode workflow</code> and <code>--mode agent</code> on input <code>A_standard</code>. Watch the per-call input tokens grow.</li>
+    <li>Switch to <code>--input B_derived</code>. See which mode returns 3/3 fields and what the other returns.</li>
+    <li>Fill the <code>max_steps</code> TODO in <code>lab.py</code> first and confirm with <code>uv run check.py</code>; unfilled, <code>--max-steps</code> is ignored and the run stops at the safety cap. Then run <code>--input C_tool_error</code>, lower <code>--max-steps</code> to 4, and compare what each failure costs.</li>
+  </ol>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Not every automation needs an AI agent: where the steps are known in advance, a fixed process is cheaper, faster and easier to audit. We reserve agents for work where the steps cannot be listed up front, because that flexibility costs several times more per task and needs tighter controls. We will start each use case with the simplest design that meets the target and add autonomy only where it measurably pays for itself.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A customer wants an “agent” to extract financial data from 5,000 reports a quarter. How do you decide between a workflow and an agent, and what would make you change your mind after launch?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Definitions first.</strong> Workflow: path fixed in code. Agent: the model directs its own steps and tool use.<sup class="cite"><a href="#ref-2">2</a></sup> The question is who decides the next step.</li>
+      <li><strong>Default to the simplest thing that works.</strong><sup class="cite"><a href="#ref-3">3</a></sup> For a fixed schema on similar reports the subtasks are known: locate, extract, normalise, validate. That is prompt chaining, possibly with routing by document type.<sup class="cite"><a href="#ref-4">4</a></sup> It is predictable, and each step can be tested alone.</li>
+      <li><strong>Cost.</strong> An agent loop re-sends a growing history at every step, so tokens and latency rise with step count.<sup class="cite"><a href="#ref-3">3</a></sup> In the lab's simulated fixtures: 1,660 against 5,350 tokens on the same input. At 5,000 reports the multiplier matters.</li>
+      <li><strong>Reliability.</strong> Agents are stateful and errors compound.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-8">8</a></sup> A workflow fails at a known step with a known error.</li>
+      <li><strong>Where the agent earns its place.</strong> The tail of inputs the fixed path cannot handle, such as a figure that must be derived from a note. There the number of steps is unpredictable.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+      <li><strong>So:</strong> a workflow for the main path. Failed validations escalate to an agent with a step cap, sandboxed tools and guardrails.<sup class="cite"><a href="#ref-4">4</a></sup> Many shipped products look like this: mostly deterministic code with model steps at the right points.<sup class="cite"><a href="#ref-5">5</a></sup></li>
+      <li><strong>What changes my mind:</strong> error analysis after launch. If a large share of failures are “the path could not handle this input”, widen the agent's share. If a newer model makes a harness component unnecessary, remove it: each component encodes an assumption about what the model cannot do, and those go stale.<sup class="cite"><a href="#ref-9">9</a></sup></li>
+      <li><strong>Multi-agent system only if</strong> one task is broad, parallelizable, larger than one context window and valuable enough for the token bill, which Anthropic reports at about 15× chat level in its own data (13 Jun 2025).<sup class="cite"><a href="#ref-6">6</a></sup> One report is none of these.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, Erik S. and Barry Zhang, Anthropic, 19 Dec 2024</span>
+  <span class="why">The workflow and agent definitions this course uses, a when-to-use rule for each pattern, and the simplest-solution argument, in one short read. Caveat: it is almost two years old and predates the common use of the word “harness”. Pair it with <a href="https://www.langchain.com/blog/the-anatomy-of-an-agent-harness">“The Anatomy of an Agent Harness”</a> for the model + harness framing. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. That is what it is for.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Vivek Trivedy, LangChain, <a href="https://www.langchain.com/blog/the-anatomy-of-an-agent-harness">“The Anatomy of an Agent Harness”</a>, 10 Mar 2026. TLDR; “Can Someone Please Define a ‘Harness’?”; “Why Do We Need Harnesses. From a Model's Perspective”.</li>
+    <li id="ref-2">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “What are agents?”</li>
+    <li id="ref-3">Same article. “When (and when not) to use agents”.</li>
+    <li id="ref-4">Same article. “Building blocks, workflows, and agents” (workflow patterns and Agents subsection).</li>
+    <li id="ref-5">Dex, HumanLayer, <a href="https://github.com/humanlayer/12-factor-agents">“12-Factor Agents”</a>, GitHub README, last commit 21 Sep 2025. Practitioner observation, not a measurement.</li>
+    <li id="ref-6">Hadfield et al., Anthropic, <a href="https://www.anthropic.com/engineering/multi-agent-research-system">“How we built our multi-agent research system”</a>, 13 Jun 2025. “Benefits of a multi-agent system”. Figures are Anthropic's own data.</li>
+    <li id="ref-7">Same article. “Architecture overview for Research”.</li>
+    <li id="ref-8">Same article. “Production reliability and engineering challenges”.</li>
+    <li id="ref-9">Prithvi Rajasekaran, Anthropic Labs, <a href="https://www.anthropic.com/engineering/harness-design-long-running-apps">“Harness design for long-running application development”</a>, 24 Mar 2026.</li>
+    <li id="ref-10">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “Summary”.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <span>← first lesson</span>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0002-discovery-pov-scoping.html">Next: Discovery and PoV scoping →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script>
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0001-classify",
+  categories: [
+    { key: "script", label: "Script" },
+    { key: "workflow", label: "Workflow" },
+    { key: "agent", label: "Agent" },
+    { key: "multi", label: "Multi-agent" }
+  ],
+  items: [
+    { text: "Explain why extracted EBITDA for one company differs from a vendor’s figure. The cause may lie in the report, its notes, prior-year restatements or the database, in no predictable order.",
+      answer: "agent",
+      explain: "The number and order of steps cannot be predicted. It is one investigation with shared context, so there is no reason to split it. <a href=\"#ref-4\">[4]</a> <a href=\"#ref-6\">[6]</a>" },
+    { text: "The task is to load ESEF/XBRL-tagged annual filings into a PostgreSQL database. Every figure in every one of these filings already carries a machine-readable tag.",
+      answer: "script",
+      explain: "The data is already structured and tagged. Deterministic parsing does it; no model call is justified. Simplest solution first. <a href=\"#ref-3\">[3]</a>" },
+    { text: "Pre-acquisition due diligence on 40 target companies: for each, gather filings, litigation, news and ownership, then produce one consolidated risk report for the deal team.",
+      answer: "multi",
+      explain: "Broad, independent per-company research run in parallel, each in its own context window, returning condensed results to a lead agent. High value per task. If the per-company steps were fixed it could be a parallel workflow; here each investigation is open-ended. <a href=\"#ref-6\">[6]</a> <a href=\"#ref-7\">[7]</a>" },
+    { text: "Incoming documents are invoices, annual reports, loan agreements or KYC forms. Each type needs its own extraction prompt and schema.",
+      answer: "workflow",
+      explain: "Routing: distinct categories better handled separately. Classify, then run a fixed specialised path. <a href=\"#ref-4\">[4]</a>" },
+    { text: "Once the figures are extracted, check that total assets equal total liabilities plus equity on every extracted balance sheet, and flag any mismatch above 0.5%.",
+      answer: "script",
+      explain: "A pure arithmetic rule on structured data. The simplest solution that works. <a href=\"#ref-3\">[3]</a>" },
+    { text: "Test covenant compliance on bespoke loan agreements: each defines “net debt” and “EBITDA” its own way, through cross-references to schedules and amendments to follow.",
+      answer: "agent",
+      explain: "Open-ended: how many cross-references to follow is unknown until read. Each hop depends on the previous one, so the work is sequential and shares context. The trap: running many contracts in parallel is a <code>for</code> loop in code around one agent, not a multi-agent system. <a href=\"#ref-4\">[4]</a> <a href=\"#ref-6\">[6]</a>" },
+    { text: "Extract the same 12 KPIs from 5,000 annual-report PDFs per quarter into a fixed schema: locate statement pages, extract, normalise units, validate.",
+      answer: "workflow",
+      explain: "Prompt chaining: the task decomposes cleanly into fixed subtasks, identical for every input. Volume rewards predictability and low cost. <a href=\"#ref-3\">[3]</a> <a href=\"#ref-4\">[4]</a>" },
+    { text: "For a strategy memo, compare 25 banks’ annual reports (about 300 pages each) on 10 themes, with sources. High-stakes deliverable; the reports can be read independently.",
+      answer: "multi",
+      explain: "Heavy parallelization (one subagent per bank), total input far beyond one context window, and a task valuable enough to pay for the tokens. If the per-bank steps were fixed it could be a parallel workflow; here each per-bank investigation is open-ended. <a href=\"#ref-6\">[6]</a>" }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0001",
+  questions: [
+    { q: "What separates a workflow from an agent?",
+      options: [
+        "How many model calls are made during one single run.",
+        "Who decides the next step: the code or the model.",
+        "Whether the system is given any tools it can call.",
+        "Which model size is used: a small or large one."
+      ],
+      answer: 1,
+      explain: "In a workflow the path is fixed in code. In an agent the model directs its own steps and tool use. Call count, tools and model size do not decide it. <a href=\"#ref-2\">[2]</a>" },
+    { q: "In “agent = model + harness”, which items belong to the harness?",
+      options: [
+        "The weights, the tokenizer and all the attention layers.",
+        "The training data, the loss and the learning rate.",
+        "The logits, the sampling step and the output tokens.",
+        "The loop, the tool definitions and the stop condition."
+      ],
+      answer: 3,
+      explain: "The harness is all the code, configuration and execution logic that is not the model. <a href=\"#ref-1\">[1]</a>" },
+    { q: "An agent re-sends its history at every step. In the worked example (simulated fixture values), what happens to input tokens per call?",
+      options: [
+        "They grow at each call: 500, 1,440, 1,530, then 1,600.",
+        "They hold at each call: 1,440, 1,440, 1,440, then 1,440.",
+        "They shrink at each call: 1,600, 1,530, 1,440, then 500.",
+        "They double at each call: 500, 1,000, 2,000, then 4,000."
+      ],
+      answer: 0,
+      explain: "Each tool result is appended to the context window and everything is sent again on the next call. The jump from 500 to 1,440 is the 900-token report plus the model’s 40 output tokens. <a href=\"#ref-5\">[5]</a>" },
+    { q: "Which task fits a multi-agent system best, per Anthropic’s research-system post?",
+      options: [
+        "A tightly coupled problem where subagents must share one context.",
+        "A fixed three-step extraction that runs unchanged on each report.",
+        "Broad research run in parallel that exceeds one context window.",
+        "A low-value lookup where every request must cost almost nothing."
+      ],
+      answer: 2,
+      explain: "The post names valuable, heavily parallelizable tasks with more information than one context window holds. Shared-context domains are a poor fit, and the token bill needs a high-value task. <a href=\"#ref-6\">[6]</a>" },
+    { q: "A fixed-schema extraction from report PDFs runs the same four steps on every report. What should you build?",
+      options: [
+        "An agent: reports are long, so let the model explore freely.",
+        "A multi-agent system: four steps, so add a subagent to each.",
+        "A script: fixed steps never need a model call at all.",
+        "A workflow: steps are known, so fix the path in code."
+      ],
+      answer: 3,
+      explain: "Known, identical steps mean a workflow. Reading free text still needs a model, so a script is not enough. <a href=\"#ref-3\">[3]</a> <a href=\"#ref-4\">[4]</a>" },
+    { q: "Why does an agent need an explicit stop condition such as a maximum number of iterations?",
+      options: [
+        "It may loop on a failing step, and errors compound each turn.",
+        "The model forgets its tools unless the loop is cut off early.",
+        "The provider bills a flat fee once a run passes eight steps.",
+        "A workflow needs one too, since its code path may change mid-run."
+      ],
+      answer: 0,
+      explain: "Agents are stateful and errors compound; stopping conditions keep control. A workflow’s path cannot change mid-run. <a href=\"#ref-4\">[4]</a> <a href=\"#ref-8\">[8]</a>" }
+  ]
+});
+</script>
+</body>
+</html>

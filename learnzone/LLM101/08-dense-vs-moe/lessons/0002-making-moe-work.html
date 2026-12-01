@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making MoE Work</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/moe-router.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Dense vs MoE · Lesson 02 · ~30 min · <a href="../reference/moe-cheatsheet.html">cheat sheet</a></p>
+<h1>Making MoE work: balance, capacity, and trade-offs</h1>
+<p class="subtitle">A router left alone collapses. Four fixes, and when dense is still the better answer.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain why MoE needs load balancing, write the Switch Transformer balancing loss from memory and show it is smallest at uniform routing, and give a balanced dense-vs-MoE verdict for training, serving and parallelism.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Recall Lesson 01: the router is trained by gradient descent like everything else. What could go wrong if expert 3 happens to be slightly better early in training?</span>
+  </summary>
+  <p>Hold your guess. Section 01 gives the paper’s answer.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The failure: routing collapse</h2>
+
+<p>Shazeer et al. observed that “the gating network tends to converge to a state where it always produces large weights for the same few experts”, and that this is self-reinforcing because “the favored experts are trained more rapidly” and so get picked even more.<sup class="cite"><a href="#ref-1">1</a></sup>
+The result is a model that pays for 8 experts but uses 2, plus idle GPUs in an expert-parallel setup. Their fix was two soft penalties on the squared coefficient of variation of expert “importance” (summed gate values) and of expert load.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The Switch balancing loss</h2>
+
+<p>The Switch Transformer simplified this into one auxiliary loss, added to the main loss at each Switch layer. For a batch of <var>T</var> tokens and <var>N</var> experts:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="math">loss = α · N · Σ<sub>i=1..N</sub> f<sub>i</sub> · P<sub>i</sub> &nbsp;&nbsp; f<sub>i</sub> = (1/T) Σ<sub>x</sub> 1{argmax p(x) = i} &nbsp;&nbsp; P<sub>i</sub> = (1/T) Σ<sub>x</sub> p<sub>i</sub>(x)</p>
+
+<p><var>f</var><sub>i</sub> is the <em>fraction of tokens actually sent</em> to expert <var>i</var> (a hard count). <var>P</var><sub>i</sub> is the <em>mean router probability</em> given to expert <var>i</var> (soft). The paper multiplies by <var>N</var> “to keep the loss constant as the number of experts varies”, and uses α = 10<sup>−2</sup>, “sufficiently large to ensure load balancing” without swamping the main loss.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Play with it. Presets set both columns together; then break the symmetry by hand.</p>
+
+<figure>
+  <div id="balance"></div>
+  <figcaption>Uniform routing scores exactly 1 (times α). Sending everything to one expert scores <var>N</var>. Try making tokens-sent uniform but router probability skewed: the loss stays at 1.</figcaption>
+</figure>
+
+<h3>Why uniform is the minimum</h3>
+<p>With a confident router, probability mass tracks the load, so <var>P</var><sub>i</sub> ≈ <var>f</var><sub>i</sub> and the sum becomes Σ<var>f</var><sub>i</sub>². By Cauchy–Schwarz, Σ<var>f</var><sub>i</sub>² ≥ 1/<var>N</var>, with equality only when every <var>f</var><sub>i</sub> = 1/<var>N</var>. Multiply by <var>N</var>: the minimum is 1, at uniform. At full collapse (<var>f</var> = <var>P</var> = one-hot) the sum is 1, so the loss is <var>N</var>. The paper states the uniform case as Σ(1/<var>N</var> · 1/<var>N</var>) = 1/<var>N</var> before the <var>N</var> factor.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="callout">
+  <span class="label">Be precise in the interview (our derivation)</span>
+  The argmax in <var>f</var> has no gradient, so the gradient reaches the router only through <var>P</var>. For fixed <var>f</var> the loss is linear in <var>P</var> with slope ∝ <var>f</var><sub>i</sub>: overloaded experts get their probability pushed down. “Minimised at uniform” is exact when <var>P</var> = <var>f</var>, and it is the right intuition otherwise, but a router can score below 1 on one batch if its soft probabilities disagree with its hard assignments.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Capacity and dropped tokens</h2>
+
+<p>Hardware wants fixed shapes, so each expert gets a fixed buffer:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p class="math">expert capacity = ( tokens per batch / number of experts ) × capacity factor</p>
+<p>A factor above 1.0 adds slack for uneven routing, but “larger capacity factors” waste computation and memory. When an expert overflows, the extra tokens skip it: “computation is skipped and the token representation is passed directly to the next layer through the residual connection.” The paper reports dropping is typically under 1% of tokens.<sup class="cite"><a href="#ref-2">2</a></sup> Switch also routes to a <em>single</em> expert (<var>k</var> = 1), reversing Shazeer’s conjecture that two or more were needed for useful gradients, which at least halves the capacity needed.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p>Dropping is a quality-versus-efficiency knob, and later models turn it off: DeepSeek-V3 “does not drop any tokens during training” and does not drop at inference either.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>DeepSeek’s two refinements</h2>
+
+<p><b>Fine-grained and shared experts (DeepSeekMoE).</b> The authors name two problems of few-expert designs: <em>knowledge hybridity</em> (with only 8 or 16 experts, each must hold diverse knowledge) and <em>knowledge redundancy</em> (several experts relearn common knowledge).<sup class="cite"><a href="#ref-4">4</a></sup> Their cures:</p>
+<ul>
+  <li><b>Fine-grained segmentation.</b> Split each expert into <var>m</var> smaller ones (1/<var>m</var> of the hidden size) and activate <var>mK</var> instead of <var>K</var>, so compute is unchanged. With 16 experts and top-2 there are C(16,2) = 120 combinations; with <var>m</var> = 4 (64 experts, top-8) there are 4,426,165,368 (our arithmetic).</li>
+  <li><b>Shared experts.</b> Some experts are always active for every token, absorbing common knowledge so routed experts can specialise.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+</ul>
+<p>DeepSeekMoE 16B has 28 layers, 2 shared plus 64 routed experts per layer (each 0.25× a normal FFN), 6 routed active, and “approximately 16.4B total parameters, with the number of activated parameters around 2.8B.”<sup class="cite"><a href="#ref-4">4</a></sup> The paper adds an expert-level and a device-level balance loss.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p><b>Auxiliary-loss-free balancing (DeepSeek-V3).</b> DeepSeek-V3 (671B total, 37B active per token) has 1 shared and 256 routed experts, 8 routed active per token, and each token goes to at most 4 nodes.<sup class="cite"><a href="#ref-5">5</a></sup> Instead of a loss that fights the main objective, it adds a per-expert <em>bias</em> to the affinity scores used only to pick the top-<var>K</var>. After each step the bias of an overloaded expert goes down by γ and that of an underloaded one goes up by γ. “The bias term is only used for routing”: the gate value that scales the expert’s output still comes from the original score.<sup class="cite"><a href="#ref-5">5</a></sup> A tiny sequence-wise balance loss (α = 0.0001) remains as a safeguard.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Dense vs MoE: the honest table</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Dense</th><th>MoE</th></tr>
+  <tr><td>Params used per token</td><td>All</td><td>Active subset (Mixtral: 13B of 47B)<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+  <tr><td>Training</td><td>Simple, predictable</td><td>More capacity per FLOP (Switch: “7x+ pre-training speedups” at the same FLOPs per token); needs balancing, capacity tuning, router in float32<sup class="cite"><a href="#ref-2">2</a></sup></td></tr>
+  <tr><td>Serving memory</td><td>Weights = compute params</td><td>All experts resident: proportional to total (47B)<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+  <tr><td>Serving compute</td><td>Per-token cost grows with size</td><td>Follows active params; router overhead; best with batched workloads<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+  <tr><td>Multi-GPU</td><td>Tensor / pipeline parallel</td><td>Expert parallelism adds all-to-all token exchange and “challenges in load balancing”<sup class="cite"><a href="#ref-2">2</a></sup><sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+  <tr><td>Fine-tuning</td><td>Well understood</td><td>“Very complicated”, sensitive to regularisation and balancing hyper-parameters<sup class="cite"><a href="#ref-2">2</a></sup></td></tr>
+</table>
+</div>
+
+<p>Rule of thumb: MoE buys <em>quality per FLOP</em> and pays in <em>memory, communication and engineering</em>. Choose MoE when you are compute-bound and have memory and fast interconnect to spare; choose dense when memory is scarce, batches are small, or simplicity wins. As in the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV-cache lesson</a>, serving is a memory budget: weights now take the 47B-parameter share, and the KV cache still has to fit beside them.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“Why does an MoE need a load-balancing loss, and what does the Switch one look like?”</span>
+  </summary>
+  <p>Without it the router collapses: favoured experts train faster, so they win more tokens, while others starve and, with expert parallelism, GPUs sit idle. Switch adds α·N·Σ f<sub>i</sub>·P<sub>i</sub>, where f is the fraction of tokens dispatched to expert i and P the mean router probability for it. It equals α at uniform routing and α·N at total collapse, and the gradient flows through P.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“What is expert capacity, and what happens on overflow?”</span>
+  </summary>
+  <p>Capacity is tokens per batch divided by experts, times a capacity factor. It gives fixed buffer shapes. Overflowing tokens skip the expert and ride the residual connection, which is cheap but costs some quality; a bigger factor drops fewer tokens but wastes compute and memory.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“What did DeepSeek change versus Mixtral-style MoE?”</span>
+  </summary>
+  <p>DeepSeekMoE uses many small fine-grained experts plus always-on shared experts, to reduce knowledge hybridity and redundancy. DeepSeek-V3 balances load with a per-expert bias applied only to expert selection, nudged each step, rather than a big auxiliary loss, and it drops no tokens.</p>
+</details>
+<details class="recall">
+  <summary>Drill 4
+    <span class="prompt">“Dense or MoE for my product? Walk me through it.”</span>
+  </summary>
+  <p>MoE gives more quality per training and inference FLOP, since compute follows active parameters. But memory follows total parameters, batch size must be high enough to use the experts, and multi-GPU serving needs all-to-all communication and balanced load. With tight memory, small batches or a simple stack, I would pick dense; with a compute-bound workload and strong interconnect, MoE.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_switch_balance_loss.py</code>. Implement <code>switch_balance_loss(probs, assignments, alpha)</code> with <code>probs</code> of shape <code>(T, N)</code> and <code>assignments</code> of shape <code>(T,)</code>, and <code>loss_when_routing_matches(f)</code>. The checker covers a hand case, uniform, collapse, a slide from uniform to collapse, and 20,000 random distributions.</p>
+
+<pre>uv run python learnzone/LLM101/08-dense-vs-moe/exercises/l0002_switch_balance_loss.py</pre>
+
+<p>You are done when every check prints <code>OK</code> and the last line says balanced routing is the minimum.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>f = np.bincount(assignments, minlength=N) / T</code> has shape <code>(N,)</code>, and so does <code>P = probs.mean(axis=0)</code>. Get <code>N</code> and <code>T</code> from the shapes.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def switch_balance_loss(probs, assignments, alpha=1.0):
+    n = probs.shape[1]
+    f = np.bincount(assignments, minlength=n) / len(assignments)
+    P = probs.mean(axis=0)
+    return float(alpha * n * np.sum(f * P))
+
+def loss_when_routing_matches(f):
+    return float(len(f) * np.sum(f * f))</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The hand case gave 1.10, above 1. Which of the two vectors, f or P, would the optimiser change to lower it, and why not the other?</span>
+  </summary>
+  <p>P. The argmax inside f is a hard count with no gradient, so only the soft probabilities can be moved: shifting probability from the overloaded expert 0 towards expert 1.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2101.03961">Fedus, Zoph, Shazeer: “Switch Transformers” (2021)</a>
+  <span class="why">Read Section 2 (simplified routing, capacity factor, the balancing loss) and the pseudocode in the appendix. For the modern variant, skim DeepSeek-V3 Section 2.1.2 on auxiliary-loss-free balancing.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does f use argmax?” or “mock interview me on dense vs MoE.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Shazeer, N. et al. (2017). <a href="https://arxiv.org/abs/1701.06538">“Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer.”</a> arXiv:1701.06538.</li>
+    <li id="ref-2">Fedus, W., Zoph, B., Shazeer, N. (2021). <a href="https://arxiv.org/abs/2101.03961">“Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity.”</a> arXiv:2101.03961.</li>
+    <li id="ref-3">Jiang, A. Q. et al. (2024). <a href="https://arxiv.org/abs/2401.04088">“Mixtral of Experts.”</a> arXiv:2401.04088.</li>
+    <li id="ref-4">Dai, D. et al. (2024). <a href="https://arxiv.org/abs/2401.06066">“DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models.”</a> arXiv:2401.06066.</li>
+    <li id="ref-5">DeepSeek-AI (2024). <a href="https://arxiv.org/abs/2412.19437">“DeepSeek-V3 Technical Report.”</a> arXiv:2412.19437.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-the-moe-layer.html">← 01 The MoE layer</a>
+  <a href="../reference/moe-cheatsheet.html">↗ MoE cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/moe-router.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+MoeRouter.mountBalance(document.getElementById("balance"), { n: 4, counts: [40, 30, 20, 10], probs: [40, 30, 20, 10] });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dense-vs-moe-lesson-0002",
+  questions: [
+    {
+      q: "From Lesson 01: which quantity sets the per-token FLOPs of an MoE model?",
+      options: [
+        "Total parameter count",
+        "Number of experts",
+        "Active parameter count",
+        "Hidden layer count"
+      ],
+      answer: 2,
+      explain: "Only the shared parts plus the selected experts are multiplied through, so compute follows active parameters (13B for Mixtral). Memory is what follows the total."
+    },
+    {
+      q: "Why does an unregularised MoE router tend to collapse onto a few experts?",
+      options: [
+        "Winning experts train faster, drawing more tokens",
+        "Softmax always favours the lowest indexed experts",
+        "Unused experts get deleted through weight decay",
+        "Top-k selection ignores the router score values"
+      ],
+      answer: 0,
+      explain: "Shazeer et al.: the favoured experts “are trained more rapidly”, so the router picks them more, a self-reinforcing loop.<sup class=\"cite\"><a href=\"#ref-1\">1</a></sup>"
+    },
+    {
+      q: "With 4 experts, α = 1 and perfectly uniform routing, what does N · Σ f<sub>i</sub> P<sub>i</sub> equal?",
+      options: [
+        "0.25",
+        "1.00",
+        "4.00",
+        "16.00"
+      ],
+      answer: 1,
+      explain: "Σ f<sub>i</sub> P<sub>i</sub> = 4 × (¼ × ¼) = ¼, and multiplying by N = 4 gives 1. Total collapse would give 4."
+    },
+    {
+      q: "In the Switch loss, which factor carries gradient back into the router?",
+      options: [
+        "N, the total expert count",
+        "alpha, the main loss coefficient",
+        "f<sub>i</sub>, the dispatched token fraction",
+        "P<sub>i</sub>, the mean router probability"
+      ],
+      answer: 3,
+      explain: "f<sub>i</sub> counts argmax decisions, which have no gradient. P<sub>i</sub> is an average of softmax outputs, so the loss pushes probability away from overloaded experts through it."
+    },
+    {
+      q: "A batch has 1,024 tokens, 8 experts and capacity factor 1.25. How many tokens fit in each expert’s buffer?",
+      options: [
+        "128",
+        "256",
+        "160",
+        "1280"
+      ],
+      answer: 2,
+      explain: "(1024 / 8) × 1.25 = 128 × 1.25 = 160. The extra 32 slots are slack for uneven routing; tokens beyond 160 overflow.<sup class=\"cite\"><a href=\"#ref-2\">2</a></sup>"
+    },
+    {
+      q: "In Switch, what happens to a token routed to an expert that is already full?",
+      options: [
+        "It is re-routed to another expert",
+        "It bypasses that expert via residual",
+        "It waits until the next batch",
+        "It triggers an immediate training restart"
+      ],
+      answer: 1,
+      explain: "The expert’s computation is skipped and the token’s representation passes to the next layer through the residual connection.<sup class=\"cite\"><a href=\"#ref-2\">2</a></sup>"
+    },
+    {
+      q: "How does DeepSeek-V3 balance expert load without a large auxiliary loss?",
+      options: [
+        "Random expert dropout during training, then removed afterwards",
+        "Gate values rescaled by each expert’s recent load",
+        "Every token duplicated across all experts every layer",
+        "A per-expert bias, nudged every step, steers selection"
+      ],
+      answer: 3,
+      explain: "A bias is added to the scores used only to select the top-K, raised for underloaded and lowered for overloaded experts. The gate value itself still uses the original score.<sup class=\"cite\"><a href=\"#ref-5\">5</a></sup>"
+    }
+  ]
+});
+</script>
+</body>
+</html>

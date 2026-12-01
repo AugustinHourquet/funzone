@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM101</title>
+<link rel="stylesheet" href="assets/course.css">
+<link rel="stylesheet" href="assets/index-progress.css">
+</head>
+<body>
+<div class="layout">
+<header class="intro">
+<p class="kicker">ML engineering interview prep · 20 topics · 41 lessons</p>
+<h1>LLM101</h1>
+<p class="subtitle">One folder per topic. Each lesson: predict first, learn, practise with a quiz and a NumPy exercise, then say it out loud.</p>
+<div class="win"><strong>How to use:</strong> do lesson 1 then lesson 2 of a topic in one sitting (~1 hour), run the exercises from the repo root with <code>uv run python learnzone/LLM101/&lt;topic&gt;/exercises/&lt;file&gt;.py</code>, and revisit the cheat sheet the day before the interview.</div>
+</header>
+<aside class="rail rail-left" aria-label="Progress">
+<div class="rail-inner">
+<p class="rail-label">Progress</p>
+<p class="p-big"><span id="p-done">0</span><span class="of"> / <span id="p-total">41</span></span></p>
+<p class="p-sub"><span id="p-pct">0%</span> of lessons done · <span id="p-left"></span></p>
+<div class="bar" id="p-bar" role="progressbar" aria-label="Lessons done" aria-valuemin="0" aria-valuemax="41" aria-valuenow="0"><span></span></div>
+<ul class="groups" id="p-groups"></ul>
+<button type="button" class="reset" id="p-reset">reset progress</button>
+</div>
+</aside>
+<aside class="rail rail-right" aria-label="Coming next">
+<div class="rail-inner">
+<p class="rail-label">Coming next</p>
+<div id="next"></div>
+</div>
+</aside>
+<main>
+<h2 id="architecture">Architecture</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lessons</th><th>Cheat sheet</th></tr></thead><tbody>
+<tr><td>01</td><td>KV Caching</td><td><a href="01-kv-caching/lessons/0001-why-cache-k-and-v.html">0001 · Why Cache K and V</a><br><a href="01-kv-caching/lessons/0002-prefill-and-decode.html">0002 · Prefill and Decode</a><br><a href="01-kv-caching/lessons/0003-kv-cache-memory.html">0003 · KV Cache Memory</a></td><td><a href="01-kv-caching/reference/kv-cache-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>02</td><td>Attention: MQA, GQA, MLA</td><td><a href="02-attention-mqa-gqa-mla/lessons/0001-mha-mqa-gqa.html">0001 · MHA, MQA and GQA</a><br><a href="02-attention-mqa-gqa-mla/lessons/0002-mla-latent-attention.html">0002 · Multi-head Latent Attention</a></td><td><a href="02-attention-mqa-gqa-mla/reference/attention-variants-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>03</td><td>Linear Attention (KDA)</td><td><a href="03-linear-attention-kda/lessons/0001-linear-attention-as-an-rnn.html">0001 · Linear Attention as an RNN</a><br><a href="03-linear-attention-kda/lessons/0002-gating-delta-rule-and-kda.html">0002 · Gating, Delta Rule and KDA</a></td><td><a href="03-linear-attention-kda/reference/linear-attention-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>04</td><td>Transformers</td><td><a href="04-transformers/lessons/0001-one-decoder-block.html">0001 · One Decoder Block</a><br><a href="04-transformers/lessons/0002-counting-parameters-and-flops.html">0002 · Counting Parameters and FLOPs</a></td><td><a href="04-transformers/reference/transformer-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>05</td><td>FlashAttention</td><td><a href="05-flashattention/lessons/0001-why-attention-is-memory-bound.html">0001 · Why Attention Is Memory-Bound</a><br><a href="05-flashattention/lessons/0002-tiling-and-online-softmax.html">0002 · Tiling and Online Softmax</a></td><td><a href="05-flashattention/reference/flashattention-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>06</td><td>RMSNorm, SwiGLU</td><td><a href="06-rmsnorm-swiglu/lessons/0001-layernorm-vs-rmsnorm.html">0001 · LayerNorm vs RMSNorm</a><br><a href="06-rmsnorm-swiglu/lessons/0002-swiglu-and-the-two-thirds-rule.html">0002 · SwiGLU and the 2/3 Rule</a></td><td><a href="06-rmsnorm-swiglu/reference/rmsnorm-swiglu-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>07</td><td>RoPE / NoPE embeddings</td><td><a href="07-rope-nope-embeddings/lessons/0001-rope-rotate-q-and-k.html">0001 · RoPE: Rotate Q and K</a><br><a href="07-rope-nope-embeddings/lessons/0002-nope-and-stretching-rope.html">0002 · NoPE and Stretching RoPE</a></td><td><a href="07-rope-nope-embeddings/reference/rope-nope-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>08</td><td>Dense vs Mixture of Experts</td><td><a href="08-dense-vs-moe/lessons/0001-the-moe-layer.html">0001 · The MoE Layer</a><br><a href="08-dense-vs-moe/lessons/0002-making-moe-work.html">0002 · Making MoE Work</a></td><td><a href="08-dense-vs-moe/reference/moe-cheatsheet.html">cheat sheet</a></td></tr>
+</tbody></table>
+<h2 id="training">Training</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lessons</th><th>Cheat sheet</th></tr></thead><tbody>
+<tr><td>09</td><td>Pretraining vs finetuning</td><td><a href="09-pretraining-vs-finetuning/lessons/0001-pretraining.html">0001 · Pretraining and Scaling</a><br><a href="09-pretraining-vs-finetuning/lessons/0002-finetuning.html">0002 · Finetuning and LoRA</a></td><td><a href="09-pretraining-vs-finetuning/reference/pretraining-vs-finetuning-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>10</td><td>RLHF</td><td><a href="10-rlhf/lessons/0001-three-stages-and-bradley-terry.html">0001 · RLHF: Three Stages and Bradley-Terry</a><br><a href="10-rlhf/lessons/0002-the-rl-step-kl-and-ppo.html">0002 · RLHF: The RL Step, KL and PPO</a></td><td><a href="10-rlhf/reference/rlhf-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>11</td><td>DPO</td><td><a href="11-dpo/lessons/0001-from-rlhf-to-dpo.html">0001 · From RLHF to DPO</a><br><a href="11-dpo/lessons/0002-dpo-in-practice.html">0002 · DPO in Practice</a></td><td><a href="11-dpo/reference/dpo-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>12</td><td>KL Divergence</td><td><a href="12-kl-divergence/lessons/0001-kl-definition-and-direction.html">0001 · KL Definition and Direction</a><br><a href="12-kl-divergence/lessons/0002-kl-in-llm-training.html">0002 · KL in LLM Training</a></td><td><a href="12-kl-divergence/reference/kl-divergence-cheatsheet.html">cheat sheet</a></td></tr>
+</tbody></table>
+<h2 id="evaluation">Evaluation</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lessons</th><th>Cheat sheet</th></tr></thead><tbody>
+<tr><td>13</td><td>How to evaluate a model</td><td><a href="13-evaluation/lessons/0001-automatic-evaluation.html">0001 · Automatic Evaluation</a><br><a href="13-evaluation/lessons/0002-evals-from-real-failures.html">0002 · Evals From Real Failures</a></td><td><a href="13-evaluation/reference/evaluation-cheatsheet.html">cheat sheet</a></td></tr>
+</tbody></table>
+<h2 id="distributed">Distributed training</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lessons</th><th>Cheat sheet</th></tr></thead><tbody>
+<tr><td>14</td><td>Data Parallel</td><td><a href="14-data-parallel/lessons/0001-replicate-split-average.html">0001 · Replicate, Split, Average</a><br><a href="14-data-parallel/lessons/0002-making-dp-efficient.html">0002 · Making DP Efficient</a></td><td><a href="14-data-parallel/reference/data-parallel-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>15</td><td>Tensor Parallel</td><td><a href="15-tensor-parallel/lessons/0001-split-a-matmul.html">0001 · Split a Matmul</a><br><a href="15-tensor-parallel/lessons/0002-attention-and-communication.html">0002 · Attention and Communication</a></td><td><a href="15-tensor-parallel/reference/tensor-parallel-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>16</td><td>Pipeline Parallel</td><td><a href="16-pipeline-parallel/lessons/0001-split-the-model-pipeline-it.html">0001 · Split the Model, Pipeline It</a><br><a href="16-pipeline-parallel/lessons/0002-one-forward-one-backward.html">0002 · One Forward, One Backward</a></td><td><a href="16-pipeline-parallel/reference/pipeline-parallel-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>17</td><td>FSDP (ZeRO)</td><td><a href="17-fsdp-zero/lessons/0001-where-training-memory-goes.html">0001 · Where Training Memory Goes</a><br><a href="17-fsdp-zero/lessons/0002-how-fsdp-runs.html">0002 · How FSDP Runs</a></td><td><a href="17-fsdp-zero/reference/fsdp-zero-cheatsheet.html">cheat sheet</a></td></tr>
+</tbody></table>
+<h2 id="other">Other</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lessons</th><th>Cheat sheet</th></tr></thead><tbody>
+<tr><td>18</td><td>BPE (tokenization)</td><td><a href="18-bpe-tokenization/lessons/0001-why-subword-and-bpe-training.html">0001 · Why Subwords, and How BPE Trains</a><br><a href="18-bpe-tokenization/lessons/0002-encoding-and-quirks.html">0002 · Encoding, Regex and Quirks</a></td><td><a href="18-bpe-tokenization/reference/bpe-tokenization-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>19</td><td>Quantization</td><td><a href="19-quantization/lessons/0001-number-formats-and-int8.html">0001 · Number Formats and INT8</a><br><a href="19-quantization/lessons/0002-quantizing-llms.html">0002 · Quantizing LLMs</a></td><td><a href="19-quantization/reference/quantization-cheatsheet.html">cheat sheet</a></td></tr>
+<tr><td>20</td><td>RAG</td><td><a href="20-rag/lessons/0001-the-rag-pipeline.html">0001 · The RAG Pipeline</a><br><a href="20-rag/lessons/0002-making-rag-good.html">0002 · Making RAG Good</a></td><td><a href="20-rag/reference/rag-cheatsheet.html">cheat sheet</a></td></tr>
+</tbody></table>
+<section id="suggested-order">
+<h2>Suggested order</h2>
+<p>The folder numbers follow the original topic list. Some topics build on others, so this is the order to study them in. The chains that matter most: Transformers → RMSNorm/SwiGLU and RoPE → MQA/GQA/MLA → linear attention; KL divergence → RLHF → DPO; data parallel → FSDP. The four groups can be done in any order.</p>
+<h3>Architecture: start with the model, then the parts, then the attention variants</h3>
+<ol start="1">
+<li><a href="04-transformers/lessons/0001-one-decoder-block.html"><b>04 · Transformers</b></a>. The whole decoder block, which every other architecture topic plugs into. Its parameter and FLOP counting comes back in later topics.</li>
+<li><a href="18-bpe-tokenization/lessons/0001-why-subword-and-bpe-training.html"><b>18 · BPE (tokenization)</b></a>. Tokenization is what goes into the model. It doesn't depend on anything else and it's a light start.</li>
+<li><a href="06-rmsnorm-swiglu/lessons/0001-layernorm-vs-rmsnorm.html"><b>06 · RMSNorm, SwiGLU</b></a>. Two parts of the block you just learned.</li>
+<li><a href="07-rope-nope-embeddings/lessons/0001-rope-rotate-q-and-k.html"><b>07 · RoPE / NoPE embeddings</b></a>. Position encoding inside attention. It connects to KV caching: the cached keys are stored after they've been rotated.</li>
+<li><a href="01-kv-caching/lessons/0001-why-cache-k-and-v.html"><b>01 · KV Caching</b></a>. Already done. A quick review of the cheat sheet is enough here.</li>
+<li><a href="02-attention-mqa-gqa-mla/lessons/0001-mha-mqa-gqa.html"><b>02 · Attention: MQA, GQA, MLA</b></a>. Mostly ways to shrink the KV cache, so they make the most sense right after it.</li>
+<li><a href="05-flashattention/lessons/0001-why-attention-is-memory-bound.html"><b>05 · FlashAttention</b></a>. Why attention is slow because of memory traffic, and how tiling fixes that.</li>
+<li><a href="03-linear-attention-kda/lessons/0001-linear-attention-as-an-rnn.html"><b>03 · Linear Attention (KDA)</b></a>. The hardest topic. It replaces the KV cache with a fixed-size state, which is easier to appreciate once you know everything above.</li>
+<li><a href="08-dense-vs-moe/lessons/0001-the-moe-layer.html"><b>08 · Dense vs Mixture of Experts</b></a>. It replaces the MLP part of the block, so it can go anywhere after Transformers.</li>
+</ol>
+<h3>Training</h3>
+<ol start="10">
+<li><a href="09-pretraining-vs-finetuning/lessons/0001-pretraining.html"><b>09 · Pretraining vs finetuning</b></a>.</li>
+<li><a href="12-kl-divergence/lessons/0001-kl-definition-and-direction.html"><b>12 · KL Divergence</b></a>. The maths tool behind the next two topics.</li>
+<li><a href="10-rlhf/lessons/0001-three-stages-and-bradley-terry.html"><b>10 · RLHF</b></a>.</li>
+<li><a href="11-dpo/lessons/0001-from-rlhf-to-dpo.html"><b>11 · DPO</b></a>. Derived directly from the RLHF objective, so do it after RLHF.</li>
+<li><a href="13-evaluation/lessons/0001-automatic-evaluation.html"><b>13 · How to evaluate a model</b></a>.</li>
+</ol>
+<h3>Distributed training</h3>
+<ol start="15">
+<li><a href="14-data-parallel/lessons/0001-replicate-split-average.html"><b>14 · Data Parallel</b></a>.</li>
+<li><a href="17-fsdp-zero/lessons/0001-where-training-memory-goes.html"><b>17 · FSDP (ZeRO)</b></a>. Data parallelism plus sharding. It reuses the reduce-scatter and all-gather steps from data parallel lesson 2.</li>
+<li><a href="15-tensor-parallel/lessons/0001-split-a-matmul.html"><b>15 · Tensor Parallel</b></a>.</li>
+<li><a href="16-pipeline-parallel/lessons/0001-split-the-model-pipeline-it.html"><b>16 · Pipeline Parallel</b></a>. Do this last because it ends with combining data, tensor and pipeline parallelism.</li>
+</ol>
+<h3>Other</h3>
+<ol start="19">
+<li><a href="19-quantization/lessons/0001-number-formats-and-int8.html"><b>19 · Quantization</b></a>. It links back to KV-cache memory and to decoding being limited by memory speed.</li>
+<li><a href="20-rag/lessons/0001-the-rag-pipeline.html"><b>20 · RAG</b></a>. Self-contained, so it can go anywhere.</li>
+</ol>
+</section>
+<p class="ask">Stuck on anything? Ask your teacher (the agent) a follow-up question in the session.</p>
+</main>
+</div>
+<script src="assets/index-progress.js"></script>
+</body>
+</html>

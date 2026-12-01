@@ -1,0 +1,16 @@
+/* kl-fit: fit one Gaussian to a bimodal target. Pairs with kl-fit.js */
+.klfit { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); }
+.klfit svg { width: 100%; height: auto; display: block; }
+.klfit .bar { fill: var(--muted); opacity: 0.45; }
+.klfit .fit { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+.klfit .axis { stroke: var(--rule); stroke-width: 1; }
+.klfit .controls { display: grid; grid-template-columns: auto 1fr auto; gap: 0.3rem 0.8rem; align-items: center; font-family: var(--mono); font-size: 0.75rem; margin: 0.8rem 0; }
+.klfit input[type=range] { width: 100%; accent-color: var(--accent); }
+.klfit .btns { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.8rem; }
+.klfit button { font-family: var(--mono); font-size: 0.75rem; padding: 0.35rem 0.7rem; border: 1px solid var(--accent); background: transparent; color: var(--accent); border-radius: 4px; cursor: pointer; }
+.klfit button:hover { background: var(--accent-soft); }
+.klfit .read { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; font-family: var(--mono); font-size: 0.78rem; }
+.klfit .read div { border-top: 2px solid var(--rule); padding-top: 0.3rem; }
+.klfit .read .low { border-top-color: var(--good); }
+.klfit .read b { font-size: 1.05rem; }
+.klfit .legend { font-size: 0.75rem; color: var(--muted); }

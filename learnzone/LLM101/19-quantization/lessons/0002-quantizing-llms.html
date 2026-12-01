@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantizing LLMs</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/quant-lab.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Quantization · Lesson 02 · ~30 min · <a href="../reference/quantization-cheatsheet.html">cheat sheet</a></p>
+<h1>Quantizing LLMs: outliers, SmoothQuant, GPTQ and AWQ</h1>
+<p class="subtitle">Weights are easy, activations are not. How the field got to 4-bit models that still work.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain in one minute why LLM activations break naive int8, how LLM.int8() and SmoothQuant each fix it, where GPTQ and AWQ fit, and measure the effect in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">From lesson 1: one outlier stretched the scale and ruined everything else. For an LLM’s <em>activations</em>, per-channel scales are hard to use. If you could multiply a channel by 1/10 and the next weight row by 10 without changing the output, what would you do with an outlier channel?</span>
+  </summary>
+  <p>That is SmoothQuant in one sentence. Section 2 gives the formula.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>What do we quantize?</h2>
+
+<ul>
+  <li><b>Weight-only</b> (e.g. 4-bit weights, 16-bit activations, often written W4A16): store weights small, dequantize them on the fly, multiply in 16-bit. Saves memory and bandwidth, which is what decode needs (lesson 1). The matmul itself still runs in 16-bit.</li>
+  <li><b>Weight + activation</b> (e.g. W8A8): quantize both so the matmul can run in integer arithmetic. Also reduces compute and memory traffic for activations, but activations are the hard part.</li>
+</ul>
+
+<p>Why hard? Activations are not known ahead of time. Grootendorst distinguishes <b>dynamic</b> quantization (scale computed at inference, more accurate, adds compute) from <b>static</b> (scale fixed from a calibration set, faster, less accurate).<sup class="cite"><a href="#ref-1">1</a></sup> And, as lesson 1 hinted, they contain outliers.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The activation-outlier problem and two fixes</h2>
+
+<p><b>The observation.</b> Dettmers et al. found that transformer language models have “highly systematic emergent features” that dominate attention and predictions. By their criteria (magnitude at least 6.0, present in at least 25% of layers and 6% of sequence positions), outliers sit in about 0.1% of feature dimensions, at most 7 dimensions for models up to 13B parameters.<sup class="cite"><a href="#ref-2">2</a></sup> They emerge suddenly between 6B and 6.7B parameters, where all layers and 75% of sequence positions become affected.<sup class="cite"><a href="#ref-2">2</a></sup>
+SmoothQuant reports the same shape: outlier magnitudes around 100× larger than typical values, concentrated in a few channels, and an outlier channel “persistently appears in all tokens.”<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>Per-tensor activation scaling therefore behaves exactly like the outlier column in your lesson 1 exercise, except you cannot cheaply give each channel its own scale (lesson 1, section 3).</p>
+
+<h3>Fix 1: LLM.int8(), isolate the outliers</h3>
+<p>Quantize most features with separate normalization constants per inner product (vector-wise), but pull the outlier feature dimensions out and multiply them in 16-bit. Over 99.9% of values still go through 8-bit, and memory for inference is roughly halved with no loss in full-precision performance.<sup class="cite"><a href="#ref-2">2</a></sup> The price: a mixed-precision decomposition is more complex than one uniform kernel.</p>
+
+<h3>Fix 2: SmoothQuant, move the difficulty into the weights</h3>
+<p>Since weights are easy and activations are hard, shift magnitude from one to the other with an <em>equivalent</em> transformation, applied per input channel <var>j</var>:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p class="math">Y = (X · diag(s)<sup>−1</sup>) · (diag(s) · W), &nbsp;&nbsp; s<sub>j</sub> = max|X<sub>j</sub>|<sup>α</sup> / max|W<sub>j</sub>|<sup>1−α</sup></p>
+
+<p>Divide activation channel <var>j</var> by <var>s<sub>j</sub></var>, multiply weight row <var>j</var> by <var>s<sub>j</sub></var>: the product is unchanged, but the outlier moved. The paper’s default migration strength is α = 0.5, a “well-balanced point” for OPT and BLOOM.<sup class="cite"><a href="#ref-3">3</a></sup> It is done offline, training-free, and the paper reports up to 1.56× speedup and 2× memory reduction with negligible accuracy loss.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>Drag α and watch the per-channel maximum of <var>X</var> (activations) and <var>W</var> (weights) before and after. Two channels are outliers.</p>
+
+<div id="smooth" class="callout"></div>
+
+<div class="callout">
+  <span class="label">Trap worth spotting</span>
+  Smoothing does not remove information: it is exact before rounding. The gain is purely that after smoothing both tensors have more even ranges, so a <em>single</em> per-tensor scale wastes fewer levels. At α = 1 you would just push the whole problem onto the weights.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>PTQ methods, QAT, and the cache</h2>
+
+<p><b>GPTQ.</b> A one-shot weight-only method based on approximate second-order information. It quantizes a layer at a time and uses the inverse Hessian to decide how to spread each weight’s rounding error over the weights not yet quantized.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-4">4</a></sup> The paper quantizes a 175B-parameter GPT model in about four GPU hours down to 3 or 4 bits with negligible accuracy loss, and reports about 3.25× (A100) and 4.5× (A6000) inference speedups over FP16.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p><b>AWQ.</b> Activation-aware weight quantization starts from the observation that “protecting only 1% salient weights can greatly reduce quantization error”, and that saliency is judged by the <em>activation</em> distribution, not by weight values.<sup class="cite"><a href="#ref-5">5</a></sup> Instead of keeping those weights in higher precision (hardware-unfriendly), it scales the salient channels up with an equivalent transformation, using scales derived offline from activation statistics. No backpropagation or reconstruction is used, which helps it avoid overfitting its calibration data.<sup class="cite"><a href="#ref-5">5</a></sup> Note the family resemblance to SmoothQuant: both exploit that per-channel scales can be folded across a matmul.</p>
+
+<p><b>PTQ vs QAT.</b> Post-training quantization quantizes a finished model, cheaply (GPTQ and AWQ are PTQ). Quantization-aware training simulates (“fake”) quantization during training; it “tends to be more accurate than PTQ since the quantization was already considered during training,” but costs a training run.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p><b>KV-cache quantization.</b> Weight quantization leaves the cache untouched, and the cache grows with sequence length and batch (<a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV memory lesson</a>). vLLM can store it in FP8, which “can significantly reduce its memory footprint” and lets you store more tokens, improving throughput; scales default to 1.0, and calibration is recommended for accuracy.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<p><b>FP8 and FP4 hardware, one line.</b> FP8 (E4M3/E5M2) is a standard 8-bit float pair,<sup class="cite"><a href="#ref-7">7</a></sup> and NVIDIA’s Blackwell Tensor Cores implement NVFP4: 4-bit E2M1 values with an FP8 scale per 16 values, about 3.5× smaller than FP16.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Seven questions; two revisit lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“Why is quantizing LLM activations harder than weights?”</span>
+  </summary>
+  <p>Weights are fixed and well-behaved, so per-channel or per-group scales are free. Activations vary per input and have systematic outlier channels roughly 100× larger than the rest, so one per-tensor scale crushes every ordinary value into a few levels. Per-channel activation scales do not fit efficient integer matmul kernels.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“Compare LLM.int8() and SmoothQuant.”</span>
+  </summary>
+  <p>Both handle activation outliers. LLM.int8() keeps the few outlier dimensions in 16-bit and quantizes the rest to int8, a runtime mixed-precision split. SmoothQuant divides outlier activation channels by a per-channel scale and multiplies the matching weight rows, an exact offline rewrite, so everything runs in plain W8A8.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“GPTQ versus AWQ in two sentences each?”</span>
+  </summary>
+  <p>GPTQ is layer-wise weight quantization that uses second-order (Hessian) information to compensate each rounding error in the remaining weights; it quantizes huge models in hours. AWQ finds the roughly 1% of salient weight channels via activation statistics and scales them up before quantization, with no backprop or reconstruction.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“You must serve a 7B model on a small GPU with long contexts. What do you quantize?”</span>
+  </summary>
+  <p>Start with weight-only 4-bit (AWQ or GPTQ): about a quarter of the weight memory and bandwidth. If long contexts or large batches dominate memory, add an FP8 KV cache, calibrated. Check quality on your own task, since outliers and calibration data can hurt.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_group_int4_smoothquant.py</code>. Implement <code>quantize_int4_groups</code>, <code>dequantize_int4_groups</code> and <code>smooth</code>. The checker measures the matmul error of <code>Y = X @ W</code> under int4 groups, and under W8A8 with and without smoothing.</p>
+
+<pre>uv run python learnzone/LLM101/19-quantization/exercises/l0002_group_int4_smoothquant.py</pre>
+
+<p>You’re done when all lines print <code>OK</code>: smaller groups give a smaller error, <code>X_hat @ W_hat</code> equals <code>X @ W</code>, and smoothing cuts the W8A8 error several-fold.</p>
+
+<details class="recall">
+  <summary>Hint 1 (groups)</summary>
+  <p><code>Wg = W.reshape(d_in // g, g, d_out)</code>. The max over <code>axis=1</code> has shape <code>(d_in // g, d_out)</code>: that is your <code>scales</code> (after <code>/ 7</code>). Divide with <code>scales[:, None, :]</code> to broadcast, then reshape back to <code>(d_in, d_out)</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2 (smoothing)</summary>
+  <p><code>np.abs(X).max(axis=0)</code> is one number per input channel, shape <code>(d_in,)</code>. For <var>W</var> the input channel is a <em>row</em>: <code>np.abs(W).max(axis=1)</code>. Scale X with <code>X / s</code> and W with <code>W * s[:, None]</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre># groups
+Wg = W.reshape(d_in // g, g, d_out)
+scales = np.abs(Wg).max(axis=1) / 7
+q = np.clip(np.round(Wg / scales[:, None, :]), -8, 7).astype(np.int8).reshape(d_in, d_out)
+W_hat = (q.reshape(d_in // g, g, d_out) * scales[:, None, :]).reshape(d_in, d_out)
+
+# smoothing
+s = np.abs(X).max(axis=0) ** alpha / np.abs(W).max(axis=1) ** (1 - alpha)
+X_hat, W_hat = X / s, W * s[:, None]</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Smoothing made weights harder to quantize. Why did total error still fall?</span>
+  </summary>
+  <p>Activations were the bottleneck: two channels set a per-tensor scale 60× too large. Weights can be quantized per-channel, which absorbs the new variation. We traded a problem we cannot solve cheaply (activation scales) for one we can (weight scales).</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2208.07339">Dettmers et al.: “LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale” (2022)</a>
+  <span class="why">Sections on outlier emergence are the best explanation of why LLMs are different from small models. Read the abstract and the “emergent features” analysis; skip the CUDA details. Follow with SmoothQuant (Xiao et al.) for the offline alternative.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “what is the Hessian doing in GPTQ?” or “mock interview me on quantization.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Grootendorst, M. <a href="https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-quantization">“A Visual Guide to Quantization.”</a></li>
+    <li id="ref-2">Dettmers et al. (2022). <a href="https://arxiv.org/abs/2208.07339">“LLM.int8().”</a> arXiv:2208.07339.</li>
+    <li id="ref-3">Xiao et al. (2022). <a href="https://arxiv.org/abs/2211.10438">“SmoothQuant.”</a> arXiv:2211.10438.</li>
+    <li id="ref-4">Frantar et al. (2022). <a href="https://arxiv.org/abs/2210.17323">“GPTQ.”</a> arXiv:2210.17323.</li>
+    <li id="ref-5">Lin et al. (2023). <a href="https://arxiv.org/abs/2306.00978">“AWQ.”</a> arXiv:2306.00978.</li>
+    <li id="ref-6">vLLM. <a href="https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache.html">“Quantized KV Cache.”</a></li>
+    <li id="ref-7">Micikevicius et al. (2022). <a href="https://arxiv.org/abs/2209.05433">“FP8 Formats for Deep Learning.”</a></li>
+    <li id="ref-8">NVIDIA. <a href="https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/">“Introducing NVFP4.”</a></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-number-formats-and-int8.html">← 01 Number formats and INT8</a>
+  <a href="../reference/quantization-cheatsheet.html">↗ Quantization cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../../assets/quiz.js"></script>
+<script>
+(function () {
+  var root = document.getElementById("smooth");
+  var xm = [1.2, 0.9, 62, 1.1, 0.8, 1.0, 48, 1.3];      // max|X_j| per channel (illustrative)
+  var wm = [0.5, 0.4, 0.3, 0.6, 0.5, 0.4, 0.35, 0.5];    // max|W_j| per channel (illustrative)
+  root.innerHTML = '<span class="label">SmoothQuant explorer</span>' +
+    '<p>α = <b id="s-a">0.50</b> <input id="s-r" type="range" min="0" max="100" value="50"></p>' +
+    '<div class="table-wrap"><table id="s-t"></table></div>' +
+    '<p class="qlab-note">Illustrative numbers (channels 3 and 7 are outliers). Bars show per-channel max. Ratio = largest ÷ smallest channel.</p>';
+  var t = document.getElementById("s-t");
+  function bar(v, scale, cls) { return '<span style="display:inline-block;height:0.6rem;width:' + Math.max(1, v / scale * 100) + 'px;background:var(--' + cls + ')"></span> ' + v.toFixed(2); }
+  function draw() {
+    var a = document.getElementById("s-r").value / 100;
+    document.getElementById("s-a").textContent = a.toFixed(2);
+    var s = xm.map(function (x, j) { return Math.pow(x, a) / Math.pow(wm[j], 1 - a); });
+    var xh = xm.map(function (x, j) { return x / s[j]; }), wh = wm.map(function (w, j) { return w * s[j]; });
+    var h = "<tr><th>ch</th><th>max|X| before</th><th>max|X̂| after</th><th>max|W| before</th><th>max|Ŵ| after</th></tr>";
+    for (var j = 0; j < xm.length; j++) h += "<tr><td>" + (j + 1) + "</td><td>" + bar(xm[j], 0.7, "q") + "</td><td>" + bar(xh[j], 0.7, "q") + "</td><td>" + bar(wm[j], 0.7, "k") + "</td><td>" + bar(wh[j], 0.7, "k") + "</td></tr>";
+    function ratio(a) { return (Math.max.apply(null, a) / Math.min.apply(null, a)).toFixed(1) + "x"; }
+    h += "<tr><th>ratio</th><th>" + ratio(xm) + "</th><th>" + ratio(xh) + "</th><th>" + ratio(wm) + "</th><th>" + ratio(wh) + "</th></tr>";
+    t.innerHTML = h;
+  }
+  document.getElementById("s-r").addEventListener("input", draw); draw();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "quant-lesson-0002",
+  questions: [
+    {
+      q: "<b>(Lesson 1)</b> A tensor holds ordinary values in [−1, 1] plus one outlier of 100. With int8 absmax and one scale, how many levels do ordinary values use?",
+      options: [
+        "About 3 levels",
+        "About 30 levels",
+        "About 127 levels",
+        "About 255 levels"
+      ],
+      answer: 0,
+      explain: "Step = 100/127 ≈ 0.79, so ordinary values round to −1, 0 or 1. This is the failure that per-channel scales, LLM.int8() and SmoothQuant each avoid in their own way."
+    },
+    {
+      q: "Which approach mainly saves memory bandwidth while still multiplying in 16-bit?",
+      options: [
+        "Weight-activation quantization",
+        "KV-cache-only quantization",
+        "Weight-only quantization",
+        "Activation-only quantization"
+      ],
+      answer: 2,
+      explain: "Weight-only schemes (e.g. W4A16) store weights small and dequantize on the fly. That shrinks the bytes streamed per decoded token, but the matmul still runs in 16-bit."
+    },
+    {
+      q: "What does LLM.int8() do with outlier feature dimensions?",
+      options: [
+        "Rounds them to nearest zero",
+        "Drops them before each matmul",
+        "Shifts them into the weights",
+        "Multiplies them in 16-bit"
+      ],
+      answer: 3,
+      explain: "It decomposes the matmul: the few outlier dimensions are multiplied in 16-bit and the other 99.9% or so in int8. Shifting outliers into the weights is SmoothQuant."
+    },
+    {
+      q: "SmoothQuant divides activation channel j by s<sub>j</sub> and multiplies weight row j by s<sub>j</sub>. Before any rounding, what happens to the output?",
+      options: [
+        "Output shrinks by alpha",
+        "Output stays exactly identical",
+        "Output clips at outliers",
+        "Output gains rounding noise"
+      ],
+      answer: 1,
+      explain: "(X · diag(s)<sup>−1</sup>)(diag(s) · W) = X · W. The transformation is mathematically equivalent; only the quantization errors afterwards differ."
+    },
+    {
+      q: "<b>(Lesson 1)</b> Why are per-channel scales awkward for activations in an int8 matmul?",
+      options: [
+        "They need fewer bits overall",
+        "They only work on weights",
+        "They cannot be stored in FP16",
+        "They lie on the inner dimension"
+      ],
+      answer: 3,
+      explain: "Efficient integer GEMM kernels apply scales along the outer dimensions (tokens, output channels). A per-input-channel scale lives on the inner (summed) dimension and would need extra instructions."
+    },
+    {
+      q: "What does AWQ use to decide which weights are salient?",
+      options: [
+        "Weight magnitudes per group",
+        "Hessian of layer error",
+        "Activation statistics per channel",
+        "Gradients from calibration fine-tuning"
+      ],
+      answer: 2,
+      explain: "AWQ judges importance by activation distributions, then scales salient channels up. Hessians belong to GPTQ, and AWQ uses no backpropagation."
+    },
+    {
+      q: "What does KV-cache quantization save that weight-only quantization does not?",
+      options: [
+        "Memory taken by model weights",
+        "Memory that grows with context",
+        "Time spent tokenizing the prompt",
+        "Memory used by optimizer states"
+      ],
+      answer: 1,
+      explain: "The cache grows with sequence length and batch size. Weight quantization shrinks only the fixed-size parameters, so long-context serving often needs both."
+    }
+  ]
+});
+</script>
+</body>
+</html>

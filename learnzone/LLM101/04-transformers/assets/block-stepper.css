@@ -1,0 +1,20 @@
+/* Styles for block-stepper.js. Relies on tokens from course.css. */
+.bs { margin: 1.5rem 0; }
+.bs-controls { display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; align-items: center; font-family: var(--mono); font-size: 0.75rem; margin-bottom: 0.8rem; }
+.bs-controls label { display: inline-flex; gap: 0.4rem; align-items: center; color: var(--muted); }
+.bs-controls input { width: 4.2rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.15rem 0.3rem; }
+.bs-buttons button { font: inherit; font-family: var(--mono); font-size: 0.75rem; color: var(--ink); background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 0.25rem 0.7rem; cursor: pointer; }
+.bs-buttons button:hover { border-color: var(--muted); }
+.bs-list { list-style: none; margin: 0; padding: 0 0 0 1.1rem; border-left: 3px solid var(--rule); }
+.bs-row { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; padding: 0.35rem 0.7rem; margin: 0 0 0.25rem; border-radius: 5px; cursor: pointer; border: 1px solid transparent; position: relative; }
+.bs-row:hover { border-color: var(--rule); }
+.bs-row.on { background: var(--surface); border-color: var(--accent); }
+.bs-row .name { font-size: 0.95rem; }
+.bs-row .shape { font-family: var(--mono); font-size: 0.78rem; color: var(--accent); text-align: right; white-space: nowrap; }
+.bs-row .note { grid-column: 1 / -1; font-size: 0.82rem; color: var(--muted); display: none; }
+.bs-row.on .note { display: block; }
+.bs-row.add .name { font-weight: 600; }
+.bs-row.add::before { content: "+"; position: absolute; left: -1.75rem; top: 0.3rem; width: 1.2rem; height: 1.2rem; line-height: 1.1rem; text-align: center; border-radius: 50%; background: var(--accent); color: var(--bg); font-family: var(--mono); font-size: 0.8rem; }
+.bs-row.branch { margin-left: 1.2rem; }
+.bs-group { border: 1px dashed var(--rule); border-radius: 6px; padding: 0.5rem 0.3rem 0.3rem; margin: 0.2rem 0 0.5rem; }
+.bs-group-label { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.3rem 0.7rem; }

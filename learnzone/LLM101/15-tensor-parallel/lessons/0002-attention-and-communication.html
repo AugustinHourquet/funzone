@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attention and Communication</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/tp-split.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Tensor Parallelism · Lesson 02 · ~30 min · <a href="../reference/tensor-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>Attention by heads, and the communication bill</h1>
+<p class="subtitle">Where the KV cache lives, what a layer costs in all-reduces, and why TP stops at the node boundary.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> shard multi-head attention by heads, say where each device’s KV cache lives, and estimate a layer’s communication from <var>b</var>, <var>s</var>, <var>h</var> and <var>t</var>, then explain why that bill keeps TP inside one node.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A model has 32 attention heads and you run TP across 8 GPUs. How many heads does each GPU own, and what happens to the KV cache (lesson 3 of KV caching) on each GPU?</span>
+  </summary>
+  <p>Hold your guess. Section 2 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Attention is already parallel</h2>
+
+<p>Lesson 1 gave you the toolkit: column-parallel, then row-parallel, one all-reduce. Attention fits it with almost no change. The Q, K and V projections are split in a column-parallel way, so “the matrix multiply corresponding to each attention head is done locally on one GPU.” The output projection <span class="v">W<sub>o</sub></span> is split by rows and “takes the output of the parallel attention layer directly, without requiring communication.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The reason it works: heads are independent. The Playbook puts it as “each attention head operates independently,” so the column split of W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub> has a natural reading: each GPU computes one head or a subset of heads.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<pre>device i owns heads  i·H/t … (i+1)·H/t − 1        (H heads, t devices, d_head = D/H)
+<span class="q">Q</span>ᵢ, <span class="k">K</span>ᵢ, <span class="v">V</span>ᵢ = X·Wq[:, cols_i], X·Wk[:, cols_i], X·Wv[:, cols_i]   each (T, D/t)
+oᵢ     = attention over its own heads only                          (T, D/t)
+partialᵢ = oᵢ · Wo[rows_i, :]                                       (T, D)    ← full size
+out    = all-reduce(partialᵢ)                                       one all-reduce</pre>
+
+<p>It is the MLP recipe again: a block of columns holds whole heads, the matching block of rows of <span class="v">W<sub>o</sub></span> eats exactly those heads’ output, and a single sum finishes the block.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Each GPU owns its heads’ KV cache</h2>
+
+<p>This is where KV caching comes back. Device <var>i</var> computes <span class="k">k</span> and <span class="v">v</span> only for its own heads, so it only ever needs to <em>store</em> those. The cache of a head never leaves the GPU that owns the head, and no cache is communicated: only the (<var>b</var>, <var>s</var>, <var>h</var>) all-reduce at the end of the block crosses devices. With 32 heads on 8 GPUs, each owns 4 heads and 1/8 of the per-token cache (my deduction from the sharding; the cache formula is in <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV caching lesson 3</a>).</p>
+
+<p>The head count is also a ceiling. The Playbook notes that “the tensor parallelism degree should not exceed the number of attention heads because we shard the QKV projection along the num_attention_heads dimension.” With grouped-query attention there are fewer K/V heads than query heads; the Playbook’s example is Llama-3 8B with 32 query heads and 8 key/value heads, where a high TP degree needs “careful implementation to maintain K/V head synchronization.”<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<span class="sidenote">Why this matters for serving: the KV cache is often the biggest consumer of GPU memory next to the weights. TP shards both, so a node of <var>t</var> GPUs holds roughly <var>t</var> times more cache for the same model. (Reasoning from the sharding, not a cited figure.)</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>The communication bill</h2>
+
+<p>A Megatron layer is one attention block plus one MLP block, each ending in a row-parallel layer. Hence the count the paper states: “all GEMMs in a simple transformer layer using only two all-reduces in the forward path and two in the backward path.”<sup class="cite"><a href="#ref-1">1</a></sup> Four per layer, per training step.</p>
+
+<p>How big is each? The tensor being summed is the block output, shape (<var>b</var>, <var>s</var>, <var>h</var>). A ring all-reduce over <var>t</var> GPUs sends each GPU <var>2(t−1)·K/t</var> values for an array of <var>K</var> values.<sup class="cite"><a href="#ref-3">3</a></sup> So:</p>
+
+<p class="math">per GPU, per layer, fwd+bwd ≈ 4 × 2(t−1)/t × b·s·h × bytes</p>
+
+<p>Worked example (my arithmetic): <var>b</var> = 1, <var>s</var> = 4096, <var>h</var> = 4096, fp16, <var>t</var> = 8. One tensor is 1·4096·4096·2 B = 32 MiB; the ring moves 2·(7/8)·32 = 56 MiB per GPU per all-reduce; four of them is <b>224 MiB per layer</b>. Try your own numbers below, and compare a training step with a single decode token.</p>
+
+<figure>
+  <div id="comm"></div>
+  <figcaption>Ring-all-reduce traffic per GPU for plain Megatron-style TP. Presets set batch and sequence: a decode step has <var>s</var> = 1, so each all-reduce is only <var>h</var> × bytes (8 KiB here).</figcaption>
+</figure>
+
+<p>Notice what the formula does not contain: the number of parameters. Traffic grows with batch × sequence × hidden, and with (<var>t</var>−1)/<var>t</var>, which saturates near 1. More GPUs barely change the bytes per GPU; they shrink the compute per GPU, so communication takes a bigger <em>share</em> of the step.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Why TP stays inside a node</h2>
+
+<p>These all-reduces sit directly in the data path. The Playbook: they are “hard to fully hide/overlap with computation,” and the forward all-reduce “cannot be overlapped with computation,” so it adds to the critical path.<sup class="cite"><a href="#ref-3">3</a></sup> A blocking, per-layer collective wants the fastest link you own.</p>
+
+<p>Megatron’s own cluster shows the gap: 300 GB/s between GPUs inside a server via NVSwitch, versus 100 GB/s between servers (that is 8 InfiniBand adapters per server, 2019 hardware).<sup class="cite"><a href="#ref-1">1</a></sup> The Playbook measures the cliff: throughput drops significantly from TP=8 to TP=16, “because that’s when we move from only communicating within a single node (NVLink) to communicating between nodes.”<sup class="cite"><a href="#ref-3">3</a></sup> The sequence-parallelism paper says the same thing in one sentence: TP is “typically limited to a relatively small group of GPUs that are connected with high speed bandwidth, such as GPUs connected with NVLink inside a DGX server.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="callout">
+  <span class="label">Rule of thumb for the interview</span>
+  TP degree ≤ GPUs per node (typically 8). Beyond a node, use pipeline or data parallelism, whose communication is rarer or overlappable.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Sequence parallelism, in one paragraph</h2>
+
+<p>Plain TP leaves LayerNorm and dropout replicated on every GPU, and their activations are not divided by <var>t</var>: per layer, activation memory is <var>sbh</var>(10 + 24/<var>t</var> + 5<var>as</var>/(<var>ht</var>)), where the “10” term is exactly those replicated operations. <b>Sequence parallelism</b> notices that these operations are independent along the sequence dimension, so it shards the tensor by tokens there. The all-reduce becomes a reduce-scatter (leaving each GPU a slice) followed by an all-gather (before the next TP block). Memory per layer drops to <var>sbh</var>/<var>t</var> · (34 + 5<var>as</var>/<var>h</var>), and since a ring all-reduce <em>is</em> a reduce-scatter plus an all-gather, “sequence parallelism does not introduce any communication overhead.”<sup class="cite"><a href="#ref-2">2</a></sup> It is a training-memory technique; with selective recomputation the paper reports a 5× activation-memory reduction.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>TP for inference serving</h2>
+
+<p>Serving engines use the same split. vLLM: “if the model is too large for a single GPU but fits on a single node with multiple GPUs, use tensor parallelism,” and “the common practice is to set the tensor parallel size to the number of GPUs in each node, and the pipeline parallel size to the number of nodes.”<sup class="cite"><a href="#ref-4">4</a></sup> Two things differ from training. There is no backward pass, so only 2 all-reduces per layer. And in decode each step carries one token, so each all-reduce moves only <var>b</var>·<var>h</var> values: small messages, where I would expect latency, not bandwidth, to matter. That last point is my reasoning, not something I found in a source.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Check yourself</h2>
+<p>Two questions revisit lesson 1; the others are new.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“How is attention parallelised with tensor parallelism, and what about the KV cache?”</span>
+  </summary>
+  <p>Split the Q, K and V projections by columns so each GPU owns whole heads, and split the output projection by rows. Each GPU runs attention for its heads locally and produces a partial output; one all-reduce sums them. Since a GPU computes K and V only for its heads, it stores only those heads’ KV cache, so the cache is sharded by the TP degree with no cache communication. The TP degree is capped by the head count.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What does TP cost in communication, and why only within a node?”</span>
+  </summary>
+  <p>Two all-reduces per layer forward and two backward, each over a (batch, seq, hidden) tensor, sitting in the critical path and hard to overlap. That needs NVLink-class bandwidth. Across nodes the link is several times slower, so throughput falls off a cliff past 8 GPUs. So TP is within the node, and pipeline or data parallelism spans nodes.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What is sequence parallelism and what does it cost?”</span>
+  </summary>
+  <p>It shards the LayerNorm and dropout regions along the sequence, which plain TP leaves replicated. The all-reduce is replaced by a reduce-scatter and an all-gather, which together have the same bandwidth cost as the all-reduce, so it saves activation memory for free in communication terms.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_shard_attention.py</code>. You write three small functions: <code>shard_attention</code> (column blocks of W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub>, row block of W<sub>o</sub>), <code>device_forward</code> (causal attention over local heads, returning the partial output and the device’s KV slice), and <code>layer_comm_per_gpu</code> (the formula from section 3). The checker also confirms each device holds exactly 1/<var>n</var> of the KV numbers.</p>
+
+<pre>uv run python learnzone/LLM101/15-tensor-parallel/exercises/l0002_shard_attention.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>, with one all-reduce and 224 MiB for the example layer.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>With <code>c = D // n</code>, device <code>i</code> takes <code>slice(i*c, (i+1)*c)</code> of the columns of W<sub>q</sub>, W<sub>k</sub>, W<sub>v</sub> and of the <em>rows</em> of W<sub>o</sub>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>In <code>device_forward</code>: <code>Q, K, V = X @ Wq_i, X @ Wk_i, X @ Wv_i</code>, then <code>causal_heads(Q, K, V, heads_local) @ Wo_i</code>. Return <code>K</code> and <code>V</code> too: they are this device’s cache.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>c = D // n
+shards = [(Wq[:, s], Wk[:, s], Wv[:, s], Wo[s, :])
+          for s in (slice(i*c, (i+1)*c) for i in range(n))]
+
+Wq_i, Wk_i, Wv_i, Wo_i = shard
+Q, K, V = X @ Wq_i, X @ Wk_i, X @ Wv_i
+return causal_heads(Q, K, V, heads_local) @ Wo_i, K, V
+
+return 4 * 2 * (t - 1) / t * b * s * h * bytes_per_number</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">The decode line prints 56 KiB per GPU per layer. Is that a lot of data? Is it a lot of <em>time</em>?</span>
+  </summary>
+  <p>Not much data: it is tiny next to the 224 MiB of the long-sequence case. But the all-reduce is still a synchronisation in every layer, and my expectation is that with so little data the fixed latency of each collective matters more than bandwidth. That is reasoning, not a measured fact from the sources.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">10</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Hugging Face nanotron: “The Ultra-Scale Playbook”, Tensor Parallelism section</a>
+  <span class="why">The clearest tour of TP, sequence parallelism and the TP=8 to TP=16 cliff, with interactive plots. Then skim Section 4 of <a href="https://arxiv.org/abs/2205.05198">Korthikanti et al.</a> for the memory formulas.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through the reduce-scatter and all-gather in sequence parallelism” or “mock-interview me on tensor parallelism.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Shoeybi, M. et al. (2019). <a href="https://arxiv.org/abs/1909.08053">“Megatron-LM: Training Multi-Billion Parameter Language Models Using Model Parallelism.”</a> Sections 3 and 5.</li>
+    <li id="ref-2">Korthikanti, V. et al. (2022). <a href="https://arxiv.org/abs/2205.05198">“Reducing Activation Recomputation in Large Transformer Models.”</a></li>
+    <li id="ref-3">Hugging Face nanotron. <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook,”</a> Tensor Parallelism and Sequence Parallelism sections; appendix on ring all-reduce.</li>
+    <li id="ref-4">vLLM project. <a href="https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html">“Parallelism and Scaling.”</a> <i>vLLM documentation.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-split-a-matmul.html">← 01 Split a matmul</a>
+  <a href="../reference/tensor-parallel-cheatsheet.html">↗ Tensor parallel cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/tp-split.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+TPComm.mount(document.getElementById("comm"));
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "tp-lesson-0002",
+  questions: [
+    {
+      q: "How many all-reduces does one Megatron transformer layer need per training step?",
+      options: [
+        "One forward, one backward",
+        "Two forward, two backward",
+        "Four forward, four backward",
+        "Two forward, zero backward"
+      ],
+      answer: 1,
+      explain: "One per block (attention and MLP) in the forward pass, and the conjugate one per block in the backward pass: 2 + 2 = 4. Inference has no backward pass, so it needs only the 2 forward ones."
+    },
+    {
+      q: "Attention is sharded by heads. What limit does that put on the TP degree?",
+      options: [
+        "At most the layer count",
+        "At most the batch size",
+        "At most the sequence length",
+        "At most the head count"
+      ],
+      answer: 3,
+      explain: "Each device must own at least one whole head, so t cannot exceed the number of heads. With GQA the K/V heads need extra care when t exceeds their count."
+    },
+    {
+      q: "With TP attention, where does a given head’s KV cache live?",
+      options: [
+        "On that device, only its heads",
+        "On device zero, gathered every step",
+        "Replicated in full on every device",
+        "In host memory, shared by all"
+      ],
+      answer: 0,
+      explain: "A device computes k and v only for the heads it owns, so it stores only those. The cache is sharded by the TP degree and never communicated; only the block output is all-reduced."
+    },
+    {
+      q: "Recall from lesson 1: how does Megatron lay out the two MLP matrices?",
+      options: [
+        "Rows for layer one, columns for layer two",
+        "Columns for both layers, concatenating at the end",
+        "Columns for layer one, rows for layer two",
+        "Rows for both layers, summing at the end"
+      ],
+      answer: 2,
+      explain: "Column-parallel first so GeLU runs locally on finished slices; row-parallel second so it eats those slices directly, leaving a single all-reduce. Attention follows the same pattern: Q/K/V by columns, W<sub>o</sub> by rows."
+    },
+    {
+      q: "Batch 2, sequence 1024, hidden 4096, fp16. How large is the tensor in one TP all-reduce?",
+      options: [
+        "8 MiB",
+        "32 MiB",
+        "4 MiB",
+        "16 MiB"
+      ],
+      answer: 3,
+      explain: "b·s·h·bytes = 2·1024·4096·2 = 16,777,216 bytes = 16 MiB. The tensor is the block output, shape (b, s, h), regardless of the TP degree."
+    },
+    {
+      q: "Why is TP usually kept within a single node?",
+      options: [
+        "Blocking per-layer all-reduces need very fast links",
+        "Inter-node cables cannot transfer any gradient tensors",
+        "Attention heads cannot be placed across servers",
+        "Optimizer states must stay on one machine"
+      ],
+      answer: 0,
+      explain: "The all-reduces sit on the critical path in every layer and are hard to overlap, so they need NVLink-class bandwidth. Across nodes the link is slower and throughput drops sharply (TP=8 to TP=16). Nothing forbids crossing nodes technically; it is just slow."
+    },
+    {
+      q: "What does sequence parallelism change inside a tensor-parallel layer?",
+      options: [
+        "Splits each attention head across several devices",
+        "Shards LayerNorm and dropout along sequence dimension",
+        "Adds extra all-reduces to synchronize sequence lengths",
+        "Replaces every all-reduce with slower broadcast operations"
+      ],
+      answer: 1,
+      explain: "LayerNorm and dropout are independent along the sequence, so their activations are sharded by tokens. The all-reduce becomes reduce-scatter plus all-gather, with the same bandwidth, and activation memory drops."
+    }
+  ]
+});
+</script>
+</body>
+</html>

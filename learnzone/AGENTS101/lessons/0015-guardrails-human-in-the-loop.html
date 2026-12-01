@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guardrails and human-in-the-loop</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 15 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Guardrails and human-in-the-loop</h1>
+<p class="subtitle">Checks for the clear-cut failures, a person for the few consequential actions, and no capability the task does not need.</p>
+
+<div class="win"><strong>Today's win:</strong> for a risky extraction <a href="../reference/glossary.html#agent">agent</a> with eight actions, you assign each one control (no gate, inline guardrail, approval gate, or removal) and justify it with the Rule of Two and reversibility.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A bank wants a person to approve all 6 tool calls per report, 400 reports a day. Safer than gating two actions? How many reviewers does each design need?</span>
+  </summary>
+  <p>Hold your guess. Sections 04 and 06 answer it.</p>
+</details>
+
+<h2><span class="num">01</span>Two controls, two jobs</h2>
+<p>A <a href="../reference/glossary.html#guardrail">guardrail</a> is a check that runs outside the <a href="../reference/glossary.html#model">model</a>, on its input or output, and can block, rewrite or escalate. A <a href="../reference/glossary.html#hitl">human-in-the-loop (HITL)</a> point is where the <a href="../reference/glossary.html#harness">harness</a> pauses for a person. An approval gate is a HITL point placed on one specific <a href="../reference/glossary.html#tool">tool</a> call, which runs only after a person approves it.</p>
+<p><strong>A good guardrail</strong> is fast, deterministic and explainable, and targets clear-cut, high-impact failures: PII leaks, malformed JSON. Think regexes, block-lists, schema validators, lightweight classifiers, in milliseconds. Subjective qualities are out.<sup class="cite"><a href="#ref-1">1</a></sup> False positives are user-visible: treat them as bugs, log every trigger.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p><strong>Guardrail is not <a href="../reference/glossary.html#eval">eval</a>.</strong> An eval runs after the response, in batch, can afford a <a href="../reference/glossary.html#judge">judge</a>, and never blocks.<sup class="cite"><a href="#ref-1">1</a></sup> A guardrail blocks; an eval measures. A guardrail can still be a second model call: one instance answers “while another screens them”.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>Where it sits.</strong> The OpenAI Agents SDK uses three points: input, final output, and “Tool guardrails wrap FunctionTool instances and let you validate or block calls to those tools before and after execution.”<sup class="cite"><a href="#ref-3">3</a></sup> By default the input guardrail “runs concurrently with the agent's execution”, so tools may run before a failing check, the tripwire, halts it. In blocking mode, “The guardrail runs and completes before the agent starts.”<sup class="cite"><a href="#ref-3">3</a></sup> With side effects, choose blocking.</p>
+
+<h2><span class="num">02</span>Mistral's moderation guardrail</h2>
+<p>Read 2026-11-12.<sup class="cite"><a href="#ref-4">4</a></sup> Model “mistral-moderation-2603” scores eleven categories, from Hate and Discrimination to PII and Jailbreaking, on raw text or conversations. Per request, add a <code>guardrails</code> field. “Guardrails apply input moderation only.” On a trigger, “the request is blocked and a <code>403</code> error is returned.” Category thresholds run from 0 to 1.</p>
+<p>Output checks stay with your harness. The pricing page lists “Mistral Moderation 2” as free, without naming the version; prices change.<sup class="cite"><a href="#ref-5">5</a></sup> Do not sell Jailbreaking as a reliable <a href="../reference/glossary.html#prompt-injection">prompt injection</a> detector for PDFs.</p>
+
+<h2><span class="num">03</span>Why guardrails are not enough</h2>
+<p>Simon Willison on guardrail products claiming “95% of attacks”: “in web application security 95% is very much a failing grade.” For the <a href="../reference/glossary.html#lethal-trifecta">lethal trifecta</a>: “The only way to stay safe there is to avoid that lethal trifecta combination entirely.”<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<p>Meta's Rule of Two makes that a check per session. Agents “must satisfy no more than two of the following three properties within a session”:<sup class="cite"><a href="#ref-7">7</a></sup></p>
+<ul>
+  <li>[A] “An agent can process untrustworthy inputs”</li>
+  <li>[B] “An agent can have access to sensitive systems or private data”</li>
+  <li>[C] “An agent can change state or communicate externally”</li>
+</ul>
+<p>With all three, the agent “requires supervision”, “via human-in-the-loop approval or another reliable means of validation.” Meta's travel assistant [AB] needs “a human confirmation of any action”; its browsing assistant [AC] runs in “a restrictive sandbox without preloaded session data”.<sup class="cite"><a href="#ref-7">7</a></sup> Drop a leg by design, or gate the leg that acts.</p>
+<p>Limits: the rule is “a supplement — and not a substitute — for common security principles such as least-privilege”, and “a user blindly confirming a warning interstitial” defeats it.<sup class="cite"><a href="#ref-7">7</a></sup></p>
+
+<h2><span class="num">04</span>Where human approval fails</h2>
+<p><strong>Approval fatigue.</strong> Constant prompts “can lead to 'approval fatigue', where users might not pay close attention to what they're approving.” Anthropic reports, from its own internal usage (20 Oct 2025), that “sandboxing safely reduces permission prompts by 84%”; the method is not described.<sup class="cite"><a href="#ref-8">8</a></sup> A <a href="../reference/glossary.html#sandbox">sandbox</a> needs both filesystem and network isolation, or a compromised agent can still send files out.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+<p><strong>Persuaded humans.</strong> OWASP's ASI09: “Confident, polished explanations misled human operators into approving harmful actions”.<sup class="cite"><a href="#ref-9">9</a></sup></p>
+<p><strong>Effective oversight, not clicks.</strong> If a system is high-risk under the EU AI Act, Article 14 asks for oversight “commensurate with the risks, level of autonomy and context of use”. Overseers must stay aware of automation bias, “automatically relying or over-relying on the output”, and be able to “override or reverse the output” and use a “'stop' button”.<sup class="cite"><a href="#ref-10">10</a></sup></p>
+<p><strong>Course convention:</strong> gate actions that are irreversible or leave the organisation; remove capabilities the task does not need.</p>
+
+<h2><span class="num">05</span>How an approval gate is built</h2>
+<p>12-Factor Agents makes contacting a human a tool call; the loop stops: “Break loop and wait for response to come back with thread ID”.<sup class="cite"><a href="#ref-11">11</a></sup> In the OpenAI Agents SDK,<sup class="cite"><a href="#ref-12">12</a></sup> a tool sets <code>needs_approval</code>, statically or per call, and “Callable approval rules fail closed”. The run pauses with pending calls in <code>interruptions</code>; you “call <code>state.approve(...)</code> or <code>state.reject(...)</code>, and then resume”. Two traps:</p>
+<ul>
+  <li>“Approval permits a tool call to execute; it does not guarantee exactly-once execution.” Use an idempotency key: a stable ID per logical action, so a retried call does not run twice.</li>
+  <li>Restored state does “not authenticate the snapshot or the person submitting it.” Your application must.</li>
+</ul>
+
+<h2><span class="num">06</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>All numbers here are illustrative.</p>
+</div>
+<p>A bank's ARES-like agent reads borrowers' annual reports (PDFs from outside), extracts 25 line items, writes them to the credit database, and can email the borrower.</p>
+<p><strong>Rule of Two.</strong> [A] untrusted PDF, [B] credit database, [C] writes and email. All three: it cannot run alone.</p>
+<p><strong>Split the session</strong> (this course's application of Meta's examples). The extractor holds [A] and writes only to its own staging table, with no network beyond OCR. The publisher never reads PDF text, only code-validated JSON; it holds [B] and [C], and its two consequential actions are gated.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Action</th><th>Control</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Read the PDF</td><td>Guardrail: moderation; quarantine on trigger. A filter, not a defence.</td></tr>
+    <tr><td>2</td><td>Emit JSON</td><td>Guardrail: schema, units, assets = liabilities + equity within 0.5%.</td></tr>
+    <tr><td>3</td><td>Write staging</td><td>No gate, logged.</td></tr>
+    <tr><td>4</td><td>Promote to credit database</td><td>Approval gate: value beside source page; edit or reject allowed; idempotency key.</td></tr>
+    <tr><td>5</td><td>Fetch a URL from the PDF</td><td>Remove: network allow-list.</td></tr>
+    <tr><td>6</td><td>Email the borrower</td><td>Approval gate; tool guardrail: contact on file only.</td></tr>
+    <tr><td>7</td><td>Delete last year's record</td><td>Remove hard delete; new version behind gate 4.</td></tr>
+    <tr><td>8</td><td>Answer an analyst</td><td>Guardrail: numbers cite a page. Sampled eval.</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Reviewer load.</strong> 400 reports a day. Gate 4 fires per report, gate 6 on one in four: 500 approvals × 2 min = 1,000 min. 8% escalations: 32 × 10 min = 320 min. Total 22.0 h: at 6 review hours each, 3.7 reviewers, so 4. Gate all 6 remaining actions (8 minus the 2 removed) instead: 2,400 prompts, 80 h, 14 reviewers clicking 30 an hour. Approval fatigue lives there; the cheaper design is safer.</p>
+<div id="calc"></div>
+<p class="sidenote">No source gives a safe number of approvals per hour. Compare designs; do not set a limit.</p>
+<p><strong>Make approvals real decisions</strong> (course design). Show evidence, not the model's explanation. Log who approved what (lesson 13). A reviewer who rejects 0 of 2,000 items is an automation-bias signal.</p>
+
+<h2><span class="num">07</span>Practice</h2>
+<p>Same agent. One control per action; reason first. 6 of 8 meets today's win. Items 6 and 7 accept a second answer; read the explanation.</p>
+<div id="practice"></div>
+
+<h2><span class="num">08</span>Your guardrail and approval map (5 minutes)</h2>
+<p>Take an agent you know, ARES for instance. Copy the result to your teacher.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. ARES, illustrative numbers.</span></summary>
+  <ol>
+    <li><strong>Agent.</strong> ARES extraction agent for a bank's credit team.</li>
+    <li><strong>Rule of Two.</strong> [A] yes, borrower PDFs. [B] yes, credit database. [C] yes, database write and email. Split into extractor (A + staging write) and publisher (B + C); gate the publisher's two actions.</li>
+    <li><strong>Actions.</strong>
+      <ul>
+        <li>OCR and read PDF: reversible, internal. G: moderation (Jailbreaking), quarantine on trigger.</li>
+        <li>Emit 25-field JSON: reversible, internal. G: schema, units, A = L + E within 0.5%.</li>
+        <li>Write staging table: reversible, internal. N: logged.</li>
+        <li>Promote to credit database: reversible only through versioning, internal. A: credit analyst, value beside source page.</li>
+        <li>Email borrower contact: irreversible, leaves the bank. A, plus a tool guardrail: contact on file only.</li>
+      </ul>
+    </li>
+    <li><strong>Load.</strong> 500 × 2 min = 16.7 reviewer-hours a day, plus 32 escalations × 10 min.</li>
+    <li><strong>Approver sees.</strong> Source page crop, extracted value, difference against last year.</li>
+    <li><strong>Rubber-stamping.</strong> Reject rate per reviewer; seed known-bad items weekly and check they are caught.</li>
+  </ol>
+  <p>Self-check. Does any session still hold A, B and C without a gate? Is every gated action irreversible or leaving the organisation? Is every guardrail fast and objective? Would your approval count, at real volume, fit in the reviewers' day?</p>
+</details>
+
+<h2><span class="num">09</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>We let the agent work freely on internal, reversible steps and put a person in front of the few actions that change your credit records or leave the bank. Automatic checks catch malformed or suspicious data in milliseconds, and Mistral's moderation service is listed at no charge. This keeps your reviewers' attention on a few hundred real decisions a day instead of thousands of clicks: cheaper and safer.</p>
+</div>
+<p class="sidenote">“A few hundred” is the illustrative 500 approvals of section 06. Moderation price from Mistral's pricing page, read 2026-11-12; prices change.</p>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A bank's compliance team asks that every tool call your extraction agent makes be approved by a human, “to satisfy the AI Act”. How do you respond, and what do you propose instead?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>What the law asks.</strong> If the system is high-risk, Article 14 asks for effective oversight “commensurate with the risks, level of autonomy and context of use”.<sup class="cite"><a href="#ref-10">10</a></sup> It does not ask for a click per tool call. It does ask that overseers stay aware of automation bias and can override or stop the system. A click on everything works against both.</li>
+      <li><strong>Why gating everything fails.</strong> People “might not pay close attention to what they're approving”,<sup class="cite"><a href="#ref-8">8</a></sup> and OWASP's ASI09 names humans misled “into approving harmful actions”.<sup class="cite"><a href="#ref-9">9</a></sup> On the illustrative numbers: 2,400 prompts a day against 500.</li>
+      <li><strong>Threat model.</strong> Rule of Two:<sup class="cite"><a href="#ref-7">7</a></sup> the agent reads untrusted PDFs [A], touches the credit database [B], writes and emails [C]. Split it: an extractor with [A] and a staging-only write, no network except OCR; a publisher that never sees raw PDF text, with [B] and [C].</li>
+      <li><strong>Controls.</strong> Deterministic guardrails: moderation on input, schema and accounting identities on output.<sup class="cite"><a href="#ref-1">1</a>, <a href="#ref-4">4</a></sup> Network and filesystem boundaries instead of prompts.<sup class="cite"><a href="#ref-8">8</a></sup> Approval gates on the two crossings that matter: promotion to production and any external email.</li>
+      <li><strong>The gate itself.</strong> Evidence (source page) on screen, edit and reject allowed, an idempotency key per action,<sup class="cite"><a href="#ref-12">12</a></sup> reviewer identity logged (lesson 13). Monitor guardrail trigger rates like bugs and reviewer reject rates for rubber-stamping.</li>
+      <li><strong>The offer.</strong> Present this as the oversight design, with the reviewer-hours calculation, and revisit the gates after a month of logged decisions.</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://ai.meta.com/blog/practical-ai-agent-security/">“Agents Rule of Two: A Practical Approach to AI Agent Security”</a>, Meta, 31 Oct 2025</span>
+  <span class="why">Turns “where do I need a human?” into a check per session, with four worked designs and its own limits. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Ask your teacher (the agent) a follow-up question. Paste your map; ask which gate a customer would resist first.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Hamel Husain and Shreya Shankar, <a href="https://hamel.dev/blog/posts/evals-faq/">“AI Evals: Everything You Need to Know”</a>, hamel.dev, 18 Sep 2026, modified 21 Sep 2026. Entry on guardrails and evaluators. Paraphrased; the entry was not captured verbatim. Its “evaluator” is this course's eval.</li>
+    <li id="ref-2">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “Workflow: Parallelization”. Vendor engineering post.</li>
+    <li id="ref-3">OpenAI Agents SDK (Python) docs, <a href="https://openai.github.io/openai-agents-python/guardrails/">“Guardrails”</a>, undated, no version shown, read 2026-11-12. Halting and token-spend clauses paraphrased.</li>
+    <li id="ref-4">Mistral AI, <a href="https://docs.mistral.ai/studio-api/safety-moderation">“Moderation &amp; Guardrailing”</a>, docs, undated, read 2026-11-12.</li>
+    <li id="ref-5">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, USD view, read 2026-11-12. Prices change.</li>
+    <li id="ref-6">Simon Willison, <a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/">“The lethal trifecta for AI agents: private data, untrusted content, and external communication”</a>, 16 Jun 2025. “Guardrails won't protect you”.</li>
+    <li id="ref-7">Meta, <a href="https://ai.meta.com/blog/practical-ai-agent-security/">“Agents Rule of Two: A Practical Approach to AI Agent Security”</a>, Meta AI blog, 31 Oct 2025. “Agents Rule of Two”; examples.</li>
+    <li id="ref-8">David Dworken and Oliver Weller-Davies, Anthropic, <a href="https://www.anthropic.com/engineering/claude-code-sandboxing">“Beyond permission prompts: making Claude Code more secure and autonomous”</a>, 20 Oct 2025. Vendor engineering post; 84% is an internal figure. Exfiltration clause paraphrased.</li>
+    <li id="ref-9">John Sotiropoulos et al., OWASP GenAI Security Project, <a href="https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/">“OWASP Top 10 for Agentic Applications”</a>, launch post, 9 Dec 2025. One-line summaries only; the full PDF was not read.</li>
+    <li id="ref-10">Regulation (EU) 2024/1689 (AI Act), <a href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02024R1689-20260727">consolidated version 27 Jul 2026</a>, EUR-Lex. Article 14(1), 14(3), 14(4)(b), (d), (e). Applies to high-risk systems.</li>
+    <li id="ref-11">Dex (HumanLayer), <a href="https://github.com/humanlayer/12-factor-agents/blob/main/content/factor-07-contact-humans-with-tools.md">“7. Contact humans with tool calls”</a>, 12-Factor Agents, GitHub, undated. Tool contents paraphrased.</li>
+    <li id="ref-12">OpenAI Agents SDK (Python) docs, <a href="https://openai.github.io/openai-agents-python/human_in_the_loop/">“Human-in-the-loop”</a>, undated, no version shown, read 2026-11-12. “Marking tools that need approval”; “How the approval flow works”.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0014-security-prompt-injection.html">← Previous: security and prompt injection</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0016-hosting-topologies.html">Next: hosting topologies →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+/* Reviewer load, section 06. All inputs illustrative. */
+function reviewLoad(v) {
+  var approvals = v.reports * (v.gates + v.external / 100);
+  var escalations = v.reports * v.trigger / 100;
+  var hours = (approvals * v.approve_min + escalations * v.escalate_min) / 60;
+  var allPrompts = v.reports * v.actions;
+  var allHours = allPrompts * v.approve_min / 60;
+  return {
+    approvals: approvals,
+    escalations: escalations,
+    hours: hours,
+    reviewers: v.review_hours > 0 ? Math.ceil(hours / v.review_hours) : NaN,
+    perHour: hours > 0 ? (approvals + escalations) / hours : NaN,
+    allPrompts: allPrompts,
+    allReviewers: v.review_hours > 0 ? Math.ceil(allHours / v.review_hours) : NaN,
+    allPerHour: allHours > 0 ? allPrompts / allHours : NaN
+  };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "reports", label: "Reports per day", value: 400, min: 0, step: 10, unit: "assumption" },
+    { key: "gates", label: "Gated actions per report (always)", value: 1, min: 0, step: 1, unit: "assumption" },
+    { key: "external", label: "Reports that trigger an external send", value: 25, min: 0, max: 100, step: 5, unit: "% · assumption" },
+    { key: "approve_min", label: "Minutes per approval", value: 2, min: 0, step: 0.5, unit: "assumption" },
+    { key: "trigger", label: "Guardrail escalation rate", value: 8, min: 0, max: 100, step: 1, unit: "% · assumption" },
+    { key: "escalate_min", label: "Minutes per escalation", value: 10, min: 0, step: 1, unit: "assumption" },
+    { key: "review_hours", label: "Review hours per reviewer per day", value: 6, min: 1, step: 0.5, unit: "assumption" },
+    { key: "actions", label: "Agent actions per report (gate everything)", value: 6, min: 0, step: 1, unit: "assumption" }
+  ],
+  outputs: [
+    { label: "Approvals per day", compute: function (v) { return reviewLoad(v).approvals; }, format: Calc.fmt.number(0) },
+    { label: "Escalations per day", compute: function (v) { return reviewLoad(v).escalations; }, format: Calc.fmt.number(0) },
+    { label: "Reviewer-hours per day", compute: function (v) { return reviewLoad(v).hours; }, format: Calc.fmt.unit("h", 1) },
+    { label: "Reviewers needed (targeted gates)", compute: function (v) { return reviewLoad(v).reviewers; }, format: Calc.fmt.number(0) },
+    { label: "Items per reviewer-hour (targeted gates)", compute: function (v) { return reviewLoad(v).perHour; }, format: Calc.fmt.number(1) },
+    { label: "Prompts per day (gate everything)", compute: function (v) { return reviewLoad(v).allPrompts; }, format: Calc.fmt.number(0) },
+    { label: "Reviewers needed (gate everything)", compute: function (v) { return reviewLoad(v).allReviewers; }, format: Calc.fmt.number(0),
+      state: function (x, v) { return x > reviewLoad(v).reviewers ? "bad" : "good"; } },
+    { label: "Prompts per reviewer-hour (gate everything)", compute: function (v) { return reviewLoad(v).allPerHour; }, format: Calc.fmt.number(1) }
+  ]
+});
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0015-controls",
+  categories: [
+    { key: "N", label: "No gate (log)" },
+    { key: "G", label: "Inline guardrail" },
+    { key: "A", label: "Approval gate" },
+    { key: "R", label: "Remove or sandbox" }
+  ],
+  items: [
+    { text: "Parse the PDF text with OCR.", answer: "G",
+      explain: "Untrusted input. Run input moderation (Jailbreaking) and treat the text as data, but do not rely on it alone: 95% is a failing grade." },
+    { text: "Emit the 25-field JSON.", answer: "G",
+      explain: "Schema, unit and accounting-identity checks are fast, deterministic and objective: the textbook guardrail." },
+    { text: "Write extracted values to the agent's own staging table.", answer: "N",
+      explain: "Internal and reversible. A gate here only feeds approval fatigue. Log it." },
+    { text: "Overwrite values in the production credit database.", answer: "A",
+      explain: "Changes data used for credit decisions. A person must be able to override or reverse it. Add an idempotency key, since approval does not guarantee exactly-once execution." },
+    { text: "Follow a link printed in the PDF to &ldquo;download the latest figures&rdquo;.", answer: "R",
+      explain: "Network access driven by untrusted content is the exfiltration leg of the trifecta. Allow-list the network; a boundary beats a prompt." },
+    { text: "Email the extracted figures to an address found in the PDF.", answer: "R",
+      explain: "Untrusted address, private data and an external send: all three legs. Restrict recipients to the contact on file with a tool guardrail, then gate each send (A). A alone is acceptable only if the reviewer sees where the address came from." },
+    { text: "Answer an analyst's internal question about one extracted value.", answer: "G",
+      explain: "Each number must cite its page; quality is measured later by evals, not blocked. N plus an eval is acceptable if you name the trade-off." },
+    { text: "Retry a failed OCR call up to 3 times.", answer: "N",
+      explain: "Bounded, internal, no new data exposure. The stopping condition (3 tries) is the control." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0015-approval-map",
+  title: "Guardrail and approval map",
+  fields: [
+    { key: "agent", label: "1. Agent", hint: "Name, task, who uses it.", rows: 1 },
+    { key: "rule", label: "2. Rule of Two", hint: "[A] untrusted input? [B] sensitive data or systems? [C] changes state or communicates externally? If all three: which leg do you remove, or which action do you gate?", rows: 2 },
+    { key: "actions", label: "3. Up to 5 actions (tool calls)", hint: "For each: reversible? leaves the organisation? control N/G/A/R, and the check or the approver.", rows: 6 },
+    { key: "load", label: "4. Approvals per day", hint: "Count × minutes = reviewer-hours.", rows: 1 },
+    { key: "evidence", label: "5. What the approver sees", hint: "Evidence, not the model's explanation.", rows: 1 },
+    { key: "stamp", label: "6. How you will detect rubber-stamping", hint: "One line.", rows: 1 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0015",
+  questions: [
+    { q: "Lesson 1. In course vocabulary, what is human-in-the-loop?",
+      options: [
+        "A judge model that scores each output before it is shown",
+        "A rule in the system prompt asking the model for caution",
+        "A point where the harness pauses for a person to decide",
+        "A dashboard where staff read a sample of traces each week"
+      ],
+      answer: 2,
+      explain: "The harness pauses and a person must approve, edit or reject before the agent continues. A judge is a model; a dashboard does not pause anything." },
+    { q: "Lesson 14. Which three properties together make the lethal trifecta?",
+      options: [
+        "Private data, untrusted content, and external communication",
+        "Lengthy contexts, numerous tools, and elevated temperatures",
+        "Vague prompts, missing evaluations, and untraced production",
+        "Downloadable weights, shared accelerators, and open endpoints"
+      ],
+      answer: 0,
+      explain: "Access to private data, exposure to untrusted content and the ability to communicate externally. With all three, an agent can be made to leak data." },
+    { q: "An agent reads uploaded PDFs, queries the credit database and sends emails. What does the Rule of Two require?",
+      options: [
+        "Add an input moderation filter, then run it unsupervised",
+        "Use a larger model that follows instructions more closely",
+        "Run every report twice and accept only identical results",
+        "Remove one property, or supervise it with human approval"
+      ],
+      answer: 3,
+      explain: "It holds [A], [B] and [C] in one session, so it must not run autonomously: drop a leg by design, or supervise with human approval or another reliable validation." },
+    { q: "Which check fits an inline guardrail best?",
+      options: [
+        "An LLM judge scoring each summary's helpfulness",
+        "JSON schema validation of the extracted fields",
+        "Weekly human review of sampled production traces",
+        "Rubric ratings of every answer's writing clarity"
+      ],
+      answer: 1,
+      explain: "Guardrails are fast, deterministic and objective. Judges, rubrics and trace reviews belong in evals, which run after the response and do not block it." },
+    { q: "A customer wants every agent action approved by a reviewer. What is the main risk?",
+      options: [
+        "Token spend per report doubles with every approval",
+        "Reviewers need weeks of training on approval software",
+        "The model loses context while waiting for approvals",
+        "Reviewers stop reading prompts and approve by reflex"
+      ],
+      answer: 3,
+      explain: "Approval fatigue: people stop paying attention to what they approve. OWASP's ASI09 adds that polished explanations can talk them into harmful actions." },
+    { q: "With Mistral's <code>guardrails</code> request field, what happens when the moderation guardrail triggers?",
+      options: [
+        "The request is blocked and a 403 error is returned",
+        "The output is rewritten and the flagged span is cut",
+        "The request runs on and a warning flag is attached",
+        "The run is paused until a human reviewer approves it"
+      ],
+      answer: 0,
+      explain: "The request is blocked with a 403. The field applies input moderation only; output checks remain the harness's job." }
+  ]
+});
+</script>
+</body>
+</html>

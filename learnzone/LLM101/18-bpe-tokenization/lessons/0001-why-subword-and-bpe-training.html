@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why Subwords, and How BPE Trains</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/bpe-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">BPE Tokenization · Lesson 01 · ~30 min · <a href="../reference/bpe-tokenization-cheatsheet.html">cheat sheet</a></p>
+<h1>Why subwords, and how BPE learns its vocabulary</h1>
+<p class="subtitle">Start from 256 bytes. Merge the most frequent pair. Repeat.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain in under a minute why LLMs use subword tokens, then train a byte-level BPE tokenizer from scratch in about fifteen lines of plain Python.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">You tokenize text with a <em>word-level</em> vocabulary, and a user types a word the tokenizer never saw. Then you switch to <em>characters</em>. Name one thing that gets better and one that gets worse.</span>
+  </summary>
+  <p>Hold your guess. Section 1 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Words, characters, or something in between</h2>
+
+<p>A language model reads integers, so something must cut text into pieces and give each piece an id. The two obvious cuts both fail.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Words</th><th>Characters</th><th>Subwords (BPE)</th></tr>
+  <tr><td>Vocabulary</td><td>huge</td><td>tiny</td><td>you choose it</td></tr>
+  <tr><td>Unseen word</td><td>out of vocabulary (OOV)</td><td>always representable</td><td>always representable</td></tr>
+  <tr><td>Sequence length</td><td>short</td><td>long</td><td>in between</td></tr>
+</table>
+</div>
+
+<p>Sennrich et al. frame it as a trade-off: they want “a compact representation of the text itself, since an increase in text length reduces efficiency and increases the distances over which neural models need to pass information,” while keeping the vocabulary small.<sup class="cite"><a href="#ref-1">1</a></sup>
+Their answer is to treat translation as “an open-vocabulary problem” and encode rare words “as sequences of subword units”: frequent words stay whole, rare words are spelled out in pieces.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">Why this is a KV-cache topic too: the cache holds one k,v row per <em>token</em>, so tokens per text is exactly the <code>seq_len</code> from <a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">KV caching lesson 1</a>. A tokenizer that packs text into fewer tokens shrinks that cache.</span>
+
+<p>Modern LLMs go one step further and merge <em>bytes</em>, not characters. The GPT-2 paper explains why. Reference BPE implementations often work on Unicode code points, which “would result in a base vocabulary of over 130,000 before any multi-symbol tokens are added,” against the “32,000 to 64,000 token vocabularies often used with BPE.” A byte-level version “only requires a base vocabulary of size 256.”<sup class="cite"><a href="#ref-2">2</a></sup>
+Every string is some sequence of UTF-8 bytes, so <b>nothing is ever out of vocabulary</b>.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The algorithm</h2>
+
+<p>Sennrich et al. adapted a data-compression trick: “iteratively count all symbol pairs and replace each occurrence of the most frequent pair (‘A’, ‘B’) with a new symbol ‘AB’.” Their final vocabulary “is equal to the size of the initial vocabulary, plus the number of merge operations,” and the merge count is the only hyperparameter.<sup class="cite"><a href="#ref-1">1</a></sup>
+Karpathy’s <code>minbpe</code> does the same on bytes: it “always allocates the 256 individual bytes as tokens,” and merged tokens get ids starting at 256.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<pre>ids = list(text.encode("utf-8"))        # values 0..255
+for i in range(num_merges):
+    stats = get_stats(ids)               # {(a, b): count of adjacent a,b}
+    pair  = max(stats, key=stats.get)    # most frequent pair
+    ids   = merge(ids, pair, 256 + i)    # replace every (a, b) with new id
+    merges[pair] = 256 + i               # remember it: this IS the tokenizer</pre>
+
+<p class="math">vocab size = 256 + number of merges <span style="font-style:normal">(+ special tokens, lesson 2)</span></p>
+
+<p>That loop is the whole of training. The tokenizer is nothing more than the ordered list <code>merges</code>. It is trained <em>before</em> the LLM, on its own text, and then frozen.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Watch it train</h2>
+
+<p>Below is the loop on a 44-byte sentence. <b>Before each click, guess the pair that will win</b>, then check the highlighted row of the table. Pink chips are the occurrences about to be merged; green chips are the token minted last step. Edit the text to try your own.</p>
+
+<figure>
+  <div id="bpe"></div>
+  <figcaption>Byte-level BPE, same algorithm and tie-break rule as the exercise (ties go to the pair seen first). Small grey numbers are token ids. A middle dot is a space, and <code>\x</code> escapes are bytes that are not valid text on their own.</figcaption>
+</figure>
+
+<p>Three things to notice:</p>
+<ul>
+  <li><b>Merges build on merges.</b> Token 259 is 258 + 257, “th” + “e·”. Later tokens are made of earlier ones, which is why <em>order</em> matters in lesson 2.</li>
+  <li><b>Each merge shortens the sequence.</b> Bytes per token (the compression ratio) rises from 1.00 as the vocabulary grows, with diminishing returns once the common pairs are gone.</li>
+  <li><b>Spaces are just bytes.</b> Here “at·” became a token, so words are glued to their neighbours. Real tokenizers prevent this with a regex first. That is lesson 2.</li>
+</ul>
+
+<div class="callout">
+  <span class="label">Real numbers</span>
+  GPT-2’s vocabulary is 50,257 tokens, and its one special token, <code>&lt;|endoftext|&gt;</code>, has id 50256.<sup class="cite"><a href="#ref-2">2</a></sup><sup class="cite"><a href="#ref-4">4</a></sup> By the arithmetic that leaves 50,000 learned merges after the 256 bytes. The toy above is the same machine with 10 merges instead of 50,000.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“Why do LLMs tokenize into subwords instead of words or characters?” Two or three sentences.</span>
+  </summary>
+  <p><b>A strong answer:</b> Word-level vocabularies are huge and still hit out-of-vocabulary words. Character-level vocabularies never fail, but sequences get very long, which costs compute and makes long-range dependencies harder. Subwords sit in between: frequent words are single tokens, rare words split into pieces, so the vocabulary is fixed and nothing is unknown.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“Walk me through how BPE trains.”</span>
+  </summary>
+  <p><b>A strong answer:</b> Start with the text as UTF-8 bytes, so the vocabulary is the 256 byte values. Count every adjacent pair, take the most frequent, give it a new id (256, then 257, …), and replace all its occurrences. Repeat for a chosen number of merges. The output is the ordered merge list, and the vocabulary size is 256 plus the number of merges.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“Why start from bytes rather than characters or words?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Any text is a byte sequence, so a base vocabulary of 256 can represent every string, with no unknown token and no multi-lingual character list. Starting from Unicode code points would need a base vocabulary of over 130,000 before any merges.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Train it yourself</h2>
+
+<p>Open <code>exercises/l0001_train_bpe.py</code>. Implement <code>get_stats</code> and <code>merge</code>. The training loop is already written and calls them. The checker compares your ten learned merges and the final compression ratio (44 bytes / 14 tokens) against known answers, the same ones you just stepped through.</p>
+
+<pre>uv run python learnzone/LLM101/18-bpe-tokenization/exercises/l0001_train_bpe.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1: get_stats</summary>
+  <p>Loop over <code>zip(ids, ids[1:])</code>, which yields each adjacent pair as a tuple. Count in a dict with <code>stats[pair] = stats.get(pair, 0) + 1</code>. A dict remembers insertion order, which gives you the tie-break for free.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2: merge</summary>
+  <p>Walk <code>i</code> through <code>ids</code> with a <code>while</code> loop. If <code>(ids[i], ids[i+1]) == pair</code> (and <code>i</code> is not the last index), append <code>new_id</code> and advance by <b>2</b>; otherwise append <code>ids[i]</code> and advance by 1. Advancing by 2 is what makes <code>[7, 7, 7]</code> become <code>[99, 7]</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def get_stats(ids):
+    stats = {}
+    for pair in zip(ids, ids[1:]):
+        stats[pair] = stats.get(pair, 0) + 1
+    return stats
+
+def merge(ids, pair, new_id):
+    out, i = [], 0
+    while i &lt; len(ids):
+        if i &lt; len(ids) - 1 and (ids[i], ids[i + 1]) == pair:
+            out.append(new_id)
+            i += 2
+        else:
+            out.append(ids[i])
+            i += 1
+    return out</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Train on a 1 MB text for 50,000 merges with this code. What is slow, and what would you change?</span>
+  </summary>
+  <p>Each merge re-counts every pair in the whole sequence, so cost grows as merges × text length. Real implementations first split the text into chunks (lesson 2), count each distinct chunk once weighted by its frequency, and update pair counts incrementally. Sennrich et al. note the same trick: “we increase efficiency by indexing all pairs, and updating data structures incrementally.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://github.com/karpathy/minbpe">Andrej Karpathy: minbpe (<code>minbpe/basic.py</code> and README)</a>
+  <span class="why">A clean ~100-line version of exactly what you just wrote, plus the train / encode / decode split. Compare its <code>train</code> loop to yours. Original paper for the idea: <a href="https://arxiv.org/abs/1508.07909">Sennrich et al. (2016)</a>.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does BPE use frequency and not something smarter?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Sennrich, R., Haddow, B., &amp; Birch, A. (2016). <a href="https://arxiv.org/abs/1508.07909">“Neural Machine Translation of Rare Words with Subword Units.”</a> <i>ACL 2016</i>, arXiv:1508.07909. Sections 1, 3.1, 3.2.</li>
+    <li id="ref-2">Radford, A. et al. (2019). <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">“Language Models are Unsupervised Multitask Learners.”</a> OpenAI. Section 2.2 and 2.3.</li>
+    <li id="ref-3">Karpathy, A. <a href="https://github.com/karpathy/minbpe">minbpe</a>: README and <code>minbpe/basic.py</code>. GitHub.</li>
+    <li id="ref-4">OpenAI. <a href="https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py"><code>tiktoken_ext/openai_public.py</code></a> (<code>gpt2</code> encoding: <code>explicit_n_vocab</code> 50257, <code>&lt;|endoftext|&gt;</code> 50256).</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/bpe-tokenization-cheatsheet.html">↗ BPE cheat sheet</a>
+  <a href="0002-encoding-and-quirks.html">02 Encoding, regex and quirks →</a>
+</nav>
+
+</main>
+
+<script src="../assets/bpe-stepper.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+BpeStepper.mount(document.getElementById("bpe"), {
+  text: "the cat sat on the mat. the cat ate the rat.",
+  maxMerges: 12
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "bpe-lesson-0001",
+  questions: [
+    {
+      q: "A word-level tokenizer meets a word that never appeared in its training text. What happens?",
+      options: [
+        "It becomes an unknown token",
+        "It splits into smaller words",
+        "The tokenizer retrains on it",
+        "The model refuses the input"
+      ],
+      answer: 0,
+      explain: "A fixed word vocabulary has no entry for it, so it collapses to an unknown (OOV) token and its meaning is lost. Subword and byte-level schemes avoid this by spelling the word out in pieces."
+    },
+    {
+      q: "Byte-level BPE starts from which base vocabulary, and what does that guarantee?",
+      options: [
+        "256; nothing is ever unknown",
+        "130,000; nothing is ever unknown",
+        "256; Unicode text is unrepresentable",
+        "130,000; Unicode text is unrepresentable"
+      ],
+      answer: 0,
+      explain: "Every string is a sequence of UTF-8 bytes, so 256 base tokens can encode anything. The 130,000 figure is the size of the Unicode code-point base vocabulary that GPT-2 wanted to avoid."
+    },
+    {
+      q: "You run byte-level BPE training for 300 merges. Ignoring special tokens, how big is the vocabulary?",
+      options: ["300", "556", "256", "299"],
+      answer: 1,
+      explain: "256 byte tokens plus one new token per merge: 256 + 300 = 556."
+    },
+    {
+      q: "In each training round, which adjacent pair gets merged into a new token?",
+      options: [
+        "The longest adjacent byte pair",
+        "The rarest adjacent pair seen",
+        "The first adjacent pair found",
+        "The most frequent adjacent pair"
+      ],
+      answer: 3,
+      explain: "BPE is greedy on frequency: count all adjacent pairs, merge the top one. (“First found” only matters as the tie-break when several pairs share the top count.)"
+    },
+    {
+      q: "A 1,000-byte text becomes 400 tokens after training. What is the compression ratio in bytes per token?",
+      options: ["2.5", "0.4", "4.0", "1.5"],
+      answer: 0,
+      explain: "1000 / 400 = 2.5 bytes per token. Before any merges the ratio is exactly 1.0, because there is one token per byte."
+    },
+    {
+      q: "In the stepper, token 259 was made from tokens 258 and 257. What does that tell you about merges?",
+      options: [
+        "Merges only combine raw bytes",
+        "Merges may reuse earlier tokens",
+        "Merges are picked at random later",
+        "Merges skip counting after ten"
+      ],
+      answer: 1,
+      explain: "After a merge, the new id is an ordinary symbol and can appear in later pairs. That makes the merge list a hierarchy, and it is why encoding must replay merges in the order they were learned."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The MoE Layer</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/moe-router.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Dense vs MoE · Lesson 01 · ~30 min · <a href="../reference/moe-cheatsheet.html">cheat sheet</a></p>
+<h1>The MoE layer: many experts, few awake</h1>
+<p class="subtitle">Why a 47B-parameter model can run like a 13B one, and why it still needs 47B of memory.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain what a router does, why Mixtral 8x7B is “47B total, 13B active”, and why compute follows the active count while memory follows the total. Then prove the routing maths in about fifteen lines of NumPy.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A model has 8 experts per layer and sends each token to 2. Roughly what fraction of the <em>total</em> parameters does one token use? Is it exactly 2/8?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it with Mixtral’s real numbers.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Swap one block, keep the rest</h2>
+
+<p>A <b>dense</b> transformer sends every token through every parameter. A <b>Mixture of Experts</b> (MoE) transformer changes exactly one thing in each block: the feed-forward network (FFN) is replaced by <var>E</var> parallel FFNs called <em>experts</em>, plus a small <b>router</b> that decides which of them each token visits. Attention, embeddings and norms stay as they were.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>The idea is older than transformers. Shazeer et al. (2017) built a layer of many feed-forward sub-networks with a trainable gating network that picks a sparse subset of them per input, and report “greater than 1000x improvements in model capacity” with only minor losses in computational efficiency.<sup class="cite"><a href="#ref-2">2</a></sup>
+Mixtral applies it to a decoder: in every layer, “a router network selects two experts to process the current state and combine their outputs.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<span class="sidenote">“Sparse” here means <em>conditional computation</em>: only part of the network runs for a given token. It does not mean sparse weights or pruning. All experts are ordinary dense matrices.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>The router: score, pick, weigh</h2>
+
+<p>The router is one linear layer. Per token it produces one score per expert, keeps the <var>k</var> largest, and turns <em>only those</em> into weights with a softmax. Mixtral writes it as<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p class="math">y = Σ<sub>i=1..E</sub> Softmax( Top<sub>k</sub>( x · W<sub>g</sub> ) )<sub>i</sub> · FFN<sub>i</sub>( x )</p>
+
+<p>Unselected experts get a score of −∞ before the softmax, so their weight is exactly 0 and their FFN is never evaluated. Mixtral’s configuration is <var>E</var> = 8 and <var>k</var> = 2, with each expert a SwiGLU FFN.<sup class="cite"><a href="#ref-1">1</a></sup>
+Drag the logits and change <var>k</var>:</p>
+
+<figure>
+  <div id="router"></div>
+  <figcaption>Gate weights always sum to 1 over the chosen experts. Softmax over the top-<var>k</var> logits equals softmax over all logits followed by renormalising the kept ones, which is why the two descriptions you will hear in interviews agree.</figcaption>
+</figure>
+
+<p>Two details worth saying out loud. The choice is made <b>per token and per layer</b>, so one token can use different experts in layer 3 and layer 20. And the experts are not hand-assigned topics: Mixtral’s authors “do not observe obvious patterns in the assignment of experts based on the topic”, though routing shows some syntactic structure and consecutive tokens often share experts.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Total vs active parameters</h2>
+
+<p>Mixtral’s architecture table gives: dim 4096, 32 layers, 32 heads, 8 KV heads, head_dim 128, hidden_dim 14336, vocab 32000, 8 experts, top-2.<sup class="cite"><a href="#ref-1">1</a></sup>
+The paper states the outcome: “each token has access to 47B parameters, but only uses 13B active parameters during inference.”<sup class="cite"><a href="#ref-1">1</a></sup> Rebuild those two numbers from the table (this arithmetic is ours, not the paper’s; the exercise does it in code):</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Piece</th><th>Formula</th><th>Per layer</th></tr>
+  <tr><td>Attention (q, o, k, v)</td><td>2·4096·4096 + 2·4096·1024</td><td>≈ 42 M</td></tr>
+  <tr><td>One expert (SwiGLU, 3 matrices)</td><td>3·4096·14336</td><td>≈ 176 M</td></tr>
+  <tr><td>8 experts</td><td>8 × 176 M</td><td>≈ 1.41 B</td></tr>
+  <tr><td>2 experts</td><td>2 × 176 M</td><td>≈ 0.35 B</td></tr>
+</table>
+</div>
+
+<p class="math">total ≈ 32·(0.042 + 1.41) B + 0.26 B ≈ <b>46.7 B</b> &nbsp;&nbsp; active ≈ 32·(0.042 + 0.35) B + 0.26 B ≈ <b>12.9 B</b></p>
+
+<p>The 0.26 B is input embedding plus output head (2 × 32000 × 4096). So the name “8x7B” misleads: eight copies of a 7B model would be 56B, but only the FFNs are replicated, while attention and embeddings are shared. And the answer to the prediction: one token touches about 28% of the parameters, not 25%, because the shared parts always run.</p>
+
+<div class="callout">
+  <span class="label">Say the ratio, not just the numbers</span>
+  “Total” = every parameter that must exist. “Active” = the parameters one token actually multiplies through. With <var>E</var> experts and top-<var>k</var>, active ≈ shared + (<var>k</var>/<var>E</var>) × expert parameters.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Compute follows active, memory follows total</h2>
+
+<p>This is the sentence interviewers want. Per-token FLOPs scale with the parameters actually used: Mixtral uses 13B, and the paper notes that “with 5x lower active parameters, Mixtral is able to outperform Llama 2 70B across most categories.”<sup class="cite"><a href="#ref-1">1</a></sup>
+But any expert may be chosen by some token in the batch, so every expert’s weights must be resident: “the memory costs for serving Mixtral are proportional to its sparse parameter count, 47B.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Two more consequences from the same paper. The router adds overhead, and the authors say MoE layers are best suited to batched workloads.<sup class="cite"><a href="#ref-1">1</a></sup> And when experts are spread across GPUs (expert parallelism), “load balancing” becomes a challenge, the subject of Lesson 02.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Back to KV caching: attention in an MoE model is dense, and Mixtral uses 8 KV heads. Plugging its table into the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV-cache formula</a> gives 2 × 32 × 8 × 128 × 2 bytes = 128 KiB per token in FP16, the same as a dense GQA model of that shape. MoE shrinks nothing about the cache, so long-context serving still needs it on top of the 47B of weights (our derivation).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“What is a Mixture-of-Experts layer, and what does top-2 routing mean?” (three sentences)</span>
+  </summary>
+  <p>An MoE layer replaces the transformer’s FFN with several parallel expert FFNs and a small linear router. For each token, the router scores all experts, keeps the top two, and takes a softmax over just those two scores as mixing weights. The layer’s output is the weighted sum of those two experts’ outputs, and the other experts are never run for that token. This happens independently at every layer.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“Mixtral 8x7B is 47B total and 13B active. Why isn’t it 56B, and what does ‘active’ mean?”</span>
+  </summary>
+  <p>Only the FFNs are replicated eight times. Attention, embeddings and norms are shared, so the total is about 47B, not 8 × 7B. Active means the parameters one token actually uses: the shared parts plus two of eight experts per layer, about 13B.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“What do you gain and lose versus a dense model?”</span>
+  </summary>
+  <p>Per-token compute follows the 13B active parameters, so you get the capacity and quality of a much larger model at a lower FLOP cost. But memory follows the 47B total because any expert can be needed, routing adds overhead, and MoE pays off most with batched traffic. The KV cache is unchanged, since attention is dense.</p>
+</details>
+<details class="recall">
+  <summary>Drill 4
+    <span class="prompt">“Which number do I use to size GPUs for serving, and which to estimate FLOPs?”</span>
+  </summary>
+  <p>Size GPUs from total parameters (weights in memory, plus the KV cache). Estimate FLOPs per token from active parameters, roughly 2 × active.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0001_top2_moe.py</code>. A dense reference (every expert on every token, zeros for unselected gates) is given. You write <code>top_k_gate</code>, a sparse <code>moe_forward</code> that calls only the selected experts, and <code>count_params</code> for Mixtral. Shapes are in the docstrings.</p>
+
+<pre>uv run python learnzone/LLM101/08-dense-vs-moe/exercises/l0001_top2_moe.py</pre>
+
+<p>You are done when every line prints <code>OK</code>, the call counter shows <b>10</b> sparse versus <b>40</b> dense, and your totals land near 47B and 13B.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p><code>idx = np.argsort(logits, axis=-1)[:, -k:]</code> has shape <code>(T, k)</code>. Read their logits with <code>np.take_along_axis(logits, idx, axis=-1)</code>, then apply <code>softmax</code> to that <code>(T, k)</code> array.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>In <code>moe_forward</code>, start from <code>out = np.zeros_like(X)</code>. For each token <code>t</code> and each <code>j</code> in <code>range(k)</code>, add <code>w[t, j] * expert(idx[t, j], X[t])</code> to <code>out[t]</code>. In <code>count_params</code>, only the expert count differs between total and active.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def top_k_gate(logits, k):
+    idx = np.argsort(logits, axis=-1)[:, -k:]
+    top = np.take_along_axis(logits, idx, axis=-1)
+    return idx, softmax(top)
+
+def moe_forward(X, W_gate, k):
+    idx, w = top_k_gate(X @ W_gate, k)
+    out = np.zeros_like(X)
+    for t in range(X.shape[0]):
+        for j in range(k):
+            out[t] += w[t, j] * expert(idx[t, j], X[t])
+    return out
+
+# count_params
+attn = 2*dim*n_heads*head_dim + 2*dim*n_kv_heads*head_dim
+exp  = 3*dim*hidden
+emb  = 2*vocab*dim
+total  = layers*(attn + n_experts*exp) + emb
+active = layers*(attn + top_k*exp) + emb</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Your sparse loop is slow in NumPy. Real systems batch tokens per expert instead. Why is that hard when routing is uneven?</span>
+  </summary>
+  <p>Each expert receives a different number of tokens, so batches have ragged sizes, and if experts live on different GPUs the busiest one sets the pace. That is the load-balancing problem, and the reason Lesson 02 exists.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2401.04088">Jiang et al.: “Mixtral of Experts” (2024)</a>
+  <span class="why">Short and readable. Read Section 2 (architecture and the gating formula) and Section 3 (the active versus total discussion) after the exercise, then compare its Table 1 with your <code>count_params</code> call.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why softmax <em>after</em> top-k?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Jiang, A. Q. et al. (2024). <a href="https://arxiv.org/abs/2401.04088">“Mixtral of Experts.”</a> arXiv:2401.04088.</li>
+    <li id="ref-2">Shazeer, N. et al. (2017). <a href="https://arxiv.org/abs/1701.06538">“Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer.”</a> arXiv:1701.06538.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/moe-cheatsheet.html">↗ MoE cheat sheet</a>
+  <a href="0002-making-moe-work.html">02 Making MoE work →</a>
+</nav>
+
+</main>
+
+<script src="../assets/moe-router.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+MoeRouter.mount(document.getElementById("router"), { logits: [1.6, -0.4, 0.3, 2.2, -1.2, 0.9, -0.1, 0.5], k: 2 });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dense-vs-moe-lesson-0001",
+  questions: [
+    {
+      q: "In an MoE transformer, which sublayer does the set of experts replace?",
+      options: [
+        "The attention output projection",
+        "The feed-forward network block",
+        "The token embedding table",
+        "The final normalisation layer"
+      ],
+      answer: 1,
+      explain: "Each expert is an FFN, and the router picks among them. Attention, embeddings and norms stay dense and shared."
+    },
+    {
+      q: "Router logits are [2.0, 1.0, 0.5] and top-2 is kept. What are the two gate weights?",
+      options: [
+        "0.73 and 0.27",
+        "0.67 and 0.33",
+        "0.62 and 0.38",
+        "0.50 and 0.50"
+      ],
+      answer: 0,
+      explain: "Softmax over the two kept logits only: e<sup>2</sup> / (e<sup>2</sup> + e<sup>1</sup>) = 0.73, and 0.27 for the other. The 0.5 logit never enters the softmax."
+    },
+    {
+      q: "Why is Mixtral 8x7B about 47B parameters rather than 56B?",
+      options: [
+        "Half the experts get pruned after training",
+        "Weights are stored at much lower precision",
+        "Only the two most used experts remain",
+        "Attention and embeddings are shared, not copied"
+      ],
+      answer: 3,
+      explain: "Only the FFNs are replicated eight times. Attention, embeddings and norms exist once, so the total is about 47B.<sup class=\"cite\"><a href=\"#ref-1\">1</a></sup>"
+    },
+    {
+      q: "Serving Mixtral, which resource scales with the 47B total rather than the 13B active parameters?",
+      options: [
+        "FLOPs per generated token",
+        "Router overhead per token",
+        "GPU memory for weights",
+        "Experts activated per token"
+      ],
+      answer: 2,
+      explain: "Any expert might be picked by some token, so all of them must be in memory. FLOPs per token follow the active parameters."
+    },
+    {
+      q: "In Mixtral, when does a token get routed to its two experts?",
+      options: [
+        "Once, before the first layer",
+        "Once per sequence, then reused",
+        "At every layer, independently chosen",
+        "Only at the last layer"
+      ],
+      answer: 2,
+      explain: "Every MoE layer has its own router, so the same token can visit different experts in different layers."
+    },
+    {
+      q: "Mixtral’s attention is dense with 8 KV heads. How does its KV cache per token compare with a dense model of the same attention shape?",
+      options: [
+        "It becomes eight times larger",
+        "It doubles because of top-2",
+        "It shrinks to a quarter",
+        "It stays exactly the same"
+      ],
+      answer: 3,
+      explain: "The KV cache comes from attention, which MoE does not change. The experts only affect the FFN weights, so the cache formula from the KV-caching course applies unchanged."
+    }
+  ]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prefill and Decode</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/decode-grid.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">KV Caching · Lesson 02 · ~30 min · <a href="0001-why-cache-k-and-v.html">← lesson 01</a> · <a href="../reference/kv-cache-cheatsheet.html">cheat sheet</a></p>
+<h1>Prefill and decode: one cache per layer</h1>
+<p class="subtitle">The two phases of every LLM request, and the latency metric each one owns.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> walk an interviewer through a request phase by phase (prefill → decode, TTFT → TPOT), then build both phases for a 2-layer toy model in NumPy.
+</div>
+
+<details class="recall">
+  <summary>Warm-up from lesson 01 (answer before opening)
+    <span class="prompt">1. Why are a past token’s k and v safe to cache? 2. Why did your cached <code>attend_new_token</code> need no mask?</span>
+  </summary>
+  <p>1. The causal mask: earlier tokens never attend to later ones, so their hidden states, and therefore their k and v, are fixed at every layer.
+  2. During generation the cache only holds the past plus the new token itself, so there is nothing in the future to hide. Keep answer 2 in mind: today it gets a twist.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Where lesson 01 left a gap</h2>
+
+<p>In lesson 01 you fed tokens in one at a time, starting from an empty cache. A real request doesn’t start empty. It arrives with a <em>prompt</em>, often thousands of tokens long, that is fully known up front.
+Feeding a known prompt through one token at a time would give the right numbers but waste the hardware.
+So serving systems split each request into two phases.</p>
+
+<blockquote>
+  “An LLM service responds to a user query in two phases. The <i>prefill phase</i> processes a user’s prompt … to generate the first token of the response <i>in one step</i>. Following it, the <i>decoding phase</i> sequentially generates subsequent tokens <i>in multiple steps</i>.”
+  <cite>Zhong et al., <a href="https://arxiv.org/html/2401.09670v3">DistServe</a> (OSDI 2024)<sup class="cite"><a href="#ref-2">2</a></sup></cite>
+</blockquote>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Prefill: the whole prompt in one pass</h2>
+
+<p>Because the whole prompt is known, prefill computes q, k and v for <em>all</em> prompt tokens at once, as one big matrix multiplication per layer.
+NVIDIA describes it as “a matrix-matrix operation that’s highly parallelized. It effectively saturates GPU utilization.”<sup class="cite"><a href="#ref-1">1</a></sup>
+Prefill writes every prompt token’s <span class="k">k</span> and <span class="v">v</span> into the cache. The output at the <em>last</em> prompt position predicts the first new token.</p>
+
+<p>Here’s the twist on warm-up answer 2. Prefill <b>does need the causal mask</b>. All the prompt’s queries are processed together, and token 2’s query sits in the same matrix as token 5’s key. Without the mask it would peek ahead.</p>
+
+<p>In the grid below the first 4 tokens are the prompt. Press ▶ to leave prefill and start decoding.</p>
+
+<figure>
+  <div id="grid"></div>
+  <figcaption>The prefill step computes the whole prompt triangle at once (the mask still applies). After that, each decode step computes a single row. Switch to <b>No cache</b> to see what re-running everything would cost.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Decode: one token, every layer</h2>
+
+<p>Decode is exactly what you built in lesson 01, repeated once per layer.
+NVIDIA notes that “in some implementations, there is one KV cache for each layer of the model.”<sup class="cite"><a href="#ref-1">1</a></sup> Each layer’s cache holds the k and v computed from <em>that layer’s</em> input.
+The new token travels up the stack. At each layer it projects its q, k and v, appends k and v to that layer’s cache, attends over it, and passes its output to the next layer.</p>
+
+<pre>h = embedding(new_token)
+for layer in layers:
+    q, k, v = project(h, layer)      # new token only
+    cache[layer].append(k, v)        # +1 row in this layer
+    h = finish_layer(h, attend(q, cache[layer]), layer)
+next_token = sample(h)</pre>
+
+<span class="sidenote">This is why a layer’s cache can’t be computed from the embeddings alone: layer 2’s k and v come from layer 1’s <em>output</em>. Forgetting this is the most common bug in the exercise.</span>
+
+<p>Decode is cheap in arithmetic but slow per step:</p>
+<blockquote>
+  “This is like a matrix-vector operation that underutilizes the GPU compute ability compared to the prefill phase. The speed at which the data (weights, keys, values, activations) is transferred to the GPU from memory dominates the latency … this is a memory-bound operation.”
+  <cite>NVIDIA Technical Blog, <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">“Mastering LLM Techniques: Inference Optimization”</a><sup class="cite"><a href="#ref-1">1</a></sup></cite>
+</blockquote>
+
+<p>So every decode step streams all the weights, plus a cache that keeps growing, from memory, just to push one token through. A later lesson unpacks this, because it explains why batching, GQA and quantized caches matter.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>The two numbers interviewers ask about</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Prefill</th><th>Decode</th></tr>
+  <tr><td>Tokens per step</td><td>whole prompt</td><td>one</td></tr>
+  <tr><td>Shape of the work</td><td>matrix × matrix</td><td>matrix × vector</td></tr>
+  <tr><td>Bottleneck</td><td>compute (“tends to be compute-bound”)</td><td>memory bandwidth</td></tr>
+  <tr><td>Causal mask?</td><td>yes</td><td>no (nothing is in the future)</td></tr>
+  <tr><td>KV cache</td><td>written for every prompt token</td><td>read in full, plus 1 row appended per layer</td></tr>
+  <tr><td>Latency metric</td><td><b>TTFT</b>, time to first token</td><td><b>TPOT</b>, time per output token</td></tr>
+</table>
+</div>
+
+<p>DistServe defines them precisely: TTFT is “the duration of the prefill phase,” and TPOT is “the average time taken to generate a token for each request (except for the first token).”<sup class="cite"><a href="#ref-2">2</a></sup>
+So for an <var>n</var>-token reply, total latency ≈ TTFT + (<var>n</var> − 1) × TPOT.
+<span class="sidenote">Bottleneck row: DistServe says prefill “tends to be compute-bound” for prompts that are not brief, and decoding is “constrained by the GPU’s memory bandwidth.”<sup class="cite"><a href="#ref-2">2</a></sup></span></p>
+
+<div class="callout">
+  <span class="label">Interview signal</span>
+  A long prompt hurts <b>TTFT</b>, because there is more prefill work. A long reply hurts total time through the <b>(n − 1) × TPOT</b> term. Each decode step also gets slightly slower as the cache it reads grows. Naming which phase a symptom belongs to is exactly what interviewers listen for.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Questions 3 and 4 mix in lesson 01. Answer from memory.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill
+    <span class="prompt">“A user sends a 1,000-token prompt and gets a 200-token reply. Walk me through what happens, phase by phase, including the KV cache and the latency metrics.” Answer out loud in under a minute, then open.</span>
+  </summary>
+  <p><b>A strong answer:</b> First, <em>prefill</em>: all 1,000 prompt tokens go through every layer in one parallel pass. That is matrix-matrix work with a causal mask, and it keeps the GPU busy. Each layer writes k and v for all 1,000 tokens into its own cache, and the output at the last position gives the first reply token. The time up to here is TTFT.</p>
+  <p>Then <em>decode</em> runs 199 steps for the remaining tokens. Each step pushes one token through all the layers, appending one k,v row to each layer’s cache and attending over the whole cache. That is matrix-vector work, dominated by reading weights and cache from memory, so it is memory-bandwidth bound. Its average step time is TPOT, so total ≈ TTFT + 199 × TPOT.</p>
+  <p><b>Bonus detail:</b> at the end each layer’s cache holds 1,199 rows. The 200th token has been generated but never fed back in.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Build both phases</h2>
+
+<p>Open <code>exercises/l0002_prefill_decode.py</code>. It contains a 2-layer toy decoder with these pieces already built:</p>
+<ul>
+  <li><code>project_qkv</code>, which projects and counts the work</li>
+  <li><code>attention(Q, K, V)</code>, which masks correctly whether you pass many queries or just one</li>
+  <li><code>finish_layer</code>, which applies the residual, output projection and MLP</li>
+  <li><code>full_forward</code>, a no-cache reference</li>
+</ul>
+<p>Implement <code>prefill</code> and <code>decode_step</code>.</p>
+
+<pre>uv run python learnzone/LLM101/01-kv-caching/exercises/l0002_prefill_decode.py</pre>
+
+<p>You’re done when prefill and all 4 decode steps print <code>OK</code> with <b>18</b> projected rows (9 tokens × 2 layers) against <b>70</b> without a cache. The checker also requires prefill to make exactly one <code>project_qkv</code> call per layer, so no token-by-token loop.</p>
+
+<details class="recall">
+  <summary>Hint 1: prefill</summary>
+  <p>Start with <code>H = X_prompt</code>. For each layer: project <em>all</em> rows of <code>H</code>, save <code>(K, V)</code> into the cache list, then <code>H = finish_layer(H, attention(Q, K, V), layer)</code>. Return the last row of the final <code>H</code>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2: decode_step</summary>
+  <p>Make the new token a 1-row matrix: <code>h = x_new[None, :]</code>. For each layer, project <code>h</code>, <code>np.vstack</code> its k and v onto that layer’s cache, attend with the single query against the grown cache, then <code>finish_layer</code>. The <code>h</code> going into layer 2 must be layer 1’s output.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def prefill(X_prompt):
+    H = X_prompt
+    caches = []
+    for layer in range(N_LAYERS):
+        Q, K, V = project_qkv(H, layer)
+        caches.append((K, V))
+        H = finish_layer(H, attention(Q, K, V), layer)
+    return H[-1], caches
+
+def decode_step(x_new, caches):
+    h = x_new[None, :]
+    new_caches = []
+    for layer, (K_cache, V_cache) in enumerate(caches):
+        q, k, v = project_qkv(h, layer)
+        K = np.vstack([K_cache, k])
+        V = np.vstack([V_cache, v])
+        new_caches.append((K, V))
+        h = finish_layer(h, attention(q, K, V), layer)
+    return h[0], new_caches</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: two reflections
+    <span class="prompt">1. You <em>could</em> implement prefill by calling <code>decode_step</code> once per prompt token. Would the outputs differ? Why don’t real systems do it? 2. Read <code>attention</code>: what does its mask become when <code>n_q == 1</code>?</span>
+  </summary>
+  <p>1. The outputs would be identical, because causality guarantees it. But you would turn one parallel matrix-matrix pass into P sequential matrix-vector passes, re-reading the weights from memory every time. That throws away exactly what makes prefill fast.</p>
+  <p>2. With one query at position <code>n_k − 1</code>, the condition <code>k_pos &gt; q_pos</code> is never true, so nothing is masked. It’s one function for both phases. Real attention kernels use the same idea, which is also how a prompt can be processed in chunks.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA Technical Blog: “Mastering LLM Techniques: Inference Optimization” (2023)</a>
+  <span class="why">Read the “Understanding LLM inference” section, about 5 minutes. It covers prefill vs decode and the KV cache, and previews the memory formula you’ll use in lesson 03.</span>
+</div>
+<p>Going further: DistServe’s <a href="https://arxiv.org/html/2401.09670v3">introduction and §2.1</a> explain why prefill and decode interfere with each other when batched together, and why some systems now run them on separate GPUs.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p class="ask">Stuck on the exercise, or curious why decode is memory-bound? Ask me, your teacher, in the chat. For example: “check my prefill code” or “explain matrix-vector vs matrix-matrix with numbers.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Verma, S. &amp; Vaidya, N. (2023). <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">“Mastering LLM Techniques: Inference Optimization.”</a> <i>NVIDIA Technical Blog.</i></li>
+    <li id="ref-2">Zhong, Y. et al. (2024). <a href="https://arxiv.org/abs/2401.09670">“DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving.”</a> <i>OSDI 2024.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-why-cache-k-and-v.html">← 01 Why cache K and V</a>
+  <a href="../reference/kv-cache-cheatsheet.html">↗ cheat sheet</a>
+  <a href="0003-kv-cache-memory.html">03 How big is the cache →</a>
+</nav>
+
+</main>
+
+<script src="../assets/decode-grid.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+DecodeGrid.mount(document.getElementById("grid"), {
+  tokens: ["Translate", "to", "French", ":", "Le", "chat", "est", "noir"],
+  mode: "cache",
+  prefill: 4
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0002",
+  questions: [
+    {
+      q: "A user sends a 2,000-token prompt. What happens during prefill?",
+      options: [
+        "Each prompt token goes through its own pass",
+        "Only the last prompt token is ever processed",
+        "All prompt tokens go through in one pass",
+        "Prompt tokens skip the layers and are cached"
+      ],
+      answer: 2,
+      explain: "The whole prompt is known, so every layer processes all 2,000 tokens in one parallel matrix-matrix pass, writes their k,v to that layer’s cache, and the last position predicts the first new token. Going token by token would give the same numbers but waste the parallelism."
+    },
+    {
+      q: "Which phase does each latency metric measure?",
+      options: [
+        "TTFT is prefill; TPOT is each decode step",
+        "TTFT is decode; TPOT is each prefill step",
+        "Both measure the whole request, start to end",
+        "TTFT is tokenizing; TPOT is the whole prefill"
+      ],
+      answer: 0,
+      explain: "DistServe defines TTFT as “the duration of the prefill phase” and TPOT as the average time per generated token after the first. Total ≈ TTFT + (n − 1) × TPOT."
+    },
+    {
+      q: "Why does decode need no causal mask, while prefill does?",
+      options: [
+        "Decode uses smaller weights than prefill does",
+        "Prefill must hide the padding between tokens",
+        "Decode skips masking purely to save compute",
+        "Decode’s single query is the latest position"
+      ],
+      answer: 3,
+      explain: "In prefill, all prompt queries sit in one matrix next to keys from later positions, so the mask must hide them. In decode, the one query is the newest token, and every cached key is at or before it, so there is nothing to hide. Skipping the mask isn’t an approximation: the result is identical."
+    },
+    {
+      q: "A 32-layer model is decoding one sequence. How many KV caches does it keep, and what happens at each decode step?",
+      options: [
+        "One in total; it gains one row",
+        "One per layer; each gains one row",
+        "One per layer; each gains 32 rows",
+        "One per head; only the last grows"
+      ],
+      answer: 1,
+      explain: "Each layer caches the k,v computed from its own input (in HF, a [batch, heads, seq_len, head_dim] tensor per layer for K and for V). The new token passes up through all 32 layers and appends one row to each layer’s cache."
+    },
+    {
+      q: "Why is a decode step memory-bandwidth bound rather than compute bound?",
+      options: [
+        "The cache must be rebuilt at every step",
+        "It recomputes the attention for every past token",
+        "Each step reads all weights for one token",
+        "GPUs cannot run a matrix times a vector"
+      ],
+      answer: 2,
+      explain: "A decode step is matrix-vector work: it must stream all the weights (and the growing cache) from memory to do very little arithmetic for a single token. NVIDIA: the data transfer speed “dominates the latency.” Nothing is rebuilt or recomputed; that is what the cache prevents."
+    }
+  ]
+});
+</script>
+</body>
+</html>

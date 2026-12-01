@@ -1,0 +1,6 @@
+{
+  "_note": "Fictional EUR-per-unit rates for the lab. Design values, not market data.",
+  "USD": {
+    "2026-06-30": 0.92
+  }
+}

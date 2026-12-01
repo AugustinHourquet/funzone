@@ -1,0 +1,45 @@
+/* Styles for assets/pipeline-grid.js. Relies on tokens from course.css. */
+.pp {
+  --pp-f-l: 80%; --pp-b-l: 42%; --pp-f-ink: #1d1d1b; --pp-b-ink: #fff;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 1rem;
+  background: var(--surface); font-size: 0.85rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pp { --pp-f-l: 30%; --pp-b-l: 62%; --pp-f-ink: #e9e6da; --pp-b-ink: #151513; }
+}
+:root[data-theme="dark"] .pp { --pp-f-l: 30%; --pp-b-l: 62%; --pp-f-ink: #e9e6da; --pp-b-ink: #151513; }
+
+.pp-bar { display: flex; gap: 0.8rem 1.4rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+.pp-mode { display: flex; gap: 0.3rem; }
+.pp-btn {
+  font: inherit; font-family: var(--mono); font-size: 0.75rem; color: var(--ink);
+  background: var(--bg); border: 1px solid var(--rule); border-radius: 4px;
+  padding: 0.35rem 0.7rem; cursor: pointer;
+}
+.pp-btn.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pp-btn:focus-visible, .pp input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-slider, .pp-cursor { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); display: flex; align-items: center; gap: 0.4rem; }
+.pp-slider b { color: var(--ink); min-width: 1.2em; }
+.pp-slider input { width: 7rem; accent-color: var(--accent); }
+.pp-cursor { margin-top: 0.8rem; }
+.pp-cursor input { flex: 1; accent-color: var(--accent); }
+
+.pp-scroll { overflow-x: auto; padding-bottom: 0.3rem; }
+.pp-grid { display: grid; gap: 2px; align-items: stretch; min-width: 34rem; }
+.pp-corner, .pp-tick { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); text-align: center; align-self: end; }
+.pp-rowhead { font-family: var(--mono); font-size: 0.72rem; display: flex; align-items: center; }
+.pp-cell {
+  height: 1.7rem; border-radius: 3px; display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 0.58rem; font-weight: 600; transition: opacity 0.1s;
+}
+.pp-cell.fwd { background: hsl(var(--h) 55% var(--pp-f-l)); color: var(--pp-f-ink); }
+.pp-cell.bwd { background: hsl(var(--h) 50% var(--pp-b-l)); color: var(--pp-b-ink); }
+.pp-cell.idle {
+  background: repeating-linear-gradient(45deg, transparent 0 3px, var(--rule) 3px 4px);
+  border: 1px dashed var(--rule);
+}
+.pp-cell.cur { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pp-cell.dim { opacity: 0.25; }
+.pp-peak { font-family: var(--mono); font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.pp-stats { font-size: 0.82rem; color: var(--muted); margin: 0.8rem 0 0; line-height: 1.5; }
+.pp-stats b { color: var(--ink); }

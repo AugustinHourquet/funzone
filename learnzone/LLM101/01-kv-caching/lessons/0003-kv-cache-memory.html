@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KV Cache Memory</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/decode-grid.css">
+<link rel="stylesheet" href="../assets/kv-calculator.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">KV Caching · Lesson 03 (final) · ~30 min · <a href="0002-prefill-and-decode.html">← lesson 02</a> · <a href="../reference/kv-cache-cheatsheet.html">cheat sheet</a></p>
+<h1>How big is the cache, and how do we shrink it?</h1>
+<p class="subtitle">One formula, four levers, and the interview questions they answer.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> estimate a real model’s KV cache in your head, then name the four ways production systems shrink or manage it, with one trade-off each.
+</div>
+
+<details class="recall">
+  <summary>Warm-up from lesson 02 (answer before opening)
+    <span class="prompt">What does prefill write into the cache, and what does each decode step add? Which latency metric belongs to each phase?</span>
+  </summary>
+  <p>Prefill writes k and v for <em>every prompt token</em>, at every layer, in one parallel pass. That is TTFT. Each decode step appends <em>one row per layer</em> for the new token. Its average step time is TPOT.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The formula falls out of the shape</h2>
+
+<p>You already know the cache’s shape from lesson 01. Per layer there is one K and one V tensor, each shaped <code>[batch_size, num_heads, seq_len, head_dim]</code>.<sup class="cite"><a href="#ref-3">3</a></sup>
+Multiply everything out:</p>
+
+<p class="math">bytes = <b>2</b> × layers × K/V heads × head_dim × bytes per number × seq_len × batch</p>
+
+<p>The <b>2</b> is one tensor for K and one for V. NVIDIA writes the per-token part as “2 * (num_layers) * (num_heads * dim_head) * precision_in_bytes”, and notes that “the first factor of 2 accounts for the K and V matrices.”<sup class="cite"><a href="#ref-1">1</a></sup>
+<span class="sidenote">“K/V heads” instead of “heads”: in standard multi-head attention (MHA) they are the same number. Section 02 shows why some models cache fewer K/V heads than they have query heads.</span></p>
+
+<details class="recall">
+  <summary>Estimate before you calculate
+    <span class="prompt">Llama 2 7B: 32 layers, 32 heads × 128 head dim (hidden size 4096), FP16. How big is its cache for one 4,096-token sequence? Get the order of magnitude in your head first.</span>
+  </summary>
+  <p>Per token: 2 × 32 × 4096 × 2 bytes = 524,288 bytes, about <b>0.5 MB per token</b>. Times 4,096 tokens gives about <b>2 GB</b>. That matches NVIDIA’s worked example: “1 * 4096 * 2 * 32 * 4096 * 2 bytes, which is ~2 GB.”<sup class="cite"><a href="#ref-1">1</a></sup> Remember “half a megabyte per token” as your anchor for interviews.</p>
+</details>
+
+<figure>
+  <div id="calc"></div>
+  <figcaption>Pick a preset, then change the batch size and precision. Mistral 7B’s architecture numbers are from its paper (Table 1).<sup class="cite"><a href="#ref-5">5</a></sup></figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">The point interviewers are after</span>
+  The weights are fixed: Llama 2 7B in FP16 is “roughly 7B * sizeof(FP16) ~= 14 GB.”<sup class="cite"><a href="#ref-1">1</a></sup> The cache grows with <b>seq_len × batch</b>. Set batch to 16 in the calculator and the cache reaches about 34 GB, more than twice the weights.
+  So at serving scale, the KV cache, not the model, decides how many requests fit on a GPU at once. Since decode is memory-bound (lesson 02), bigger batches are how you get throughput.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Four levers</h2>
+
+<p>Each optimization attacks one term of the formula, or the gap between memory <em>reserved</em> and memory <em>used</em>.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Lever</th><th>Attacks</th><th>Trade-off</th></tr>
+  <tr><td><b>MQA / GQA</b></td><td>K/V heads</td><td>built into the model at training time; MQA can lose quality</td></tr>
+  <tr><td><b>Quantized cache</b> (FP8)</td><td>bytes per number</td><td>lower precision; calibration recommended</td></tr>
+  <tr><td><b>PagedAttention</b></td><td>wasted, reserved memory</td><td>needs a block-based memory manager and kernels</td></tr>
+  <tr><td><b>Prefix caching</b></td><td>recomputing shared prompts</td><td>only helps when requests share an identical prefix</td></tr>
+</table>
+</div>
+
+<h3>1 · Fewer K/V heads: MQA and GQA</h3>
+<p>Let several query heads share one K/V head, so there are fewer heads to cache. Multi-query attention (MQA) shares a single one: it “drastically speeds up decoder inference. However, MQA can lead to quality degradation.” Grouped-query attention (GQA) uses “an intermediate (more than one, less than number of query heads) number of key-value heads,” and the authors report “quality close to multi-head attention with comparable speed to MQA.”<sup class="cite"><a href="#ref-4">4</a></sup>
+Mistral 7B has 32 query heads and 8 K/V heads, so its cache is <b>4× smaller</b>. Its paper says GQA “reduces the memory requirement during decoding, allowing for higher batch sizes hence higher throughput.”<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<h3>2 · Fewer bytes: quantized KV cache</h3>
+<p>Store K and V in 8 bits instead of 16. In vLLM’s words, “quantizing the KV (Key-Value) cache to FP8 format can significantly reduce its memory footprint. This optimization enables you to store more tokens in memory, leading to improved throughput and support for longer context windows.”<sup class="cite"><a href="#ref-6">6</a></sup> This one costs precision, so vLLM recommends calibrating for best accuracy.</p>
+
+<h3>3 · Less waste: PagedAttention</h3>
+<p>Older servers reserved a contiguous chunk per request, big enough for the longest possible output. NVIDIA notes caches are often “statically ‘over-provisioned’ to account for the largest possible input.”<sup class="cite"><a href="#ref-1">1</a></sup>
+PagedAttention borrows paging from operating systems. It splits each request’s cache into fixed-size blocks, allocated on demand and stored non-contiguously. The vLLM paper reports “near-zero waste in KV cache memory” and 2–4× throughput over prior systems.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<h3>4 · Reuse across requests: prefix caching</h3>
+<p>Many requests start the same way: a system prompt, few-shot examples, a long document. vLLM: “we cache the kv-cache blocks of processed requests, and reuse these blocks when a new request comes in with the same prefix as previous requests.” Because the cached k and v are identical to recomputed ones (lesson 01), it is “almost a free lunch and won’t change model outputs.”<sup class="cite"><a href="#ref-7">7</a></sup>
+It skips prefill work for the shared part, so it cuts <b>TTFT</b>. This is what “prompt caching” in LLM APIs is built on.
+<span class="sidenote">Other names you might hear, out of scope for this course: Mistral’s sliding-window “rolling buffer” cache, which on 32k tokens “reduces the cache memory usage by 8x”<sup class="cite"><a href="#ref-5">5</a></sup>, plus cache eviction and compression schemes. Name-dropping them is enough.</span></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Check yourself: all three lessons</h2>
+<p>A mixed review. Questions 5 and 6 come from lessons 01 and 02.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Interview drills</h2>
+<p>Answer each one out loud before opening it. These three, plus the drills from lessons 01 and 02, cover most KV-cache questions.</p>
+
+<details class="recall">
+  <summary>Drill A: estimation
+    <span class="prompt">“Roughly how much memory does the KV cache take for Llama 2 7B serving 16 users at 4k context in FP16?”</span>
+  </summary>
+  <p>Per token: 2 (K and V) × 32 layers × 4096 hidden × 2 bytes ≈ 0.5 MB. Per 4k sequence that is about 2 GB, so 16 users is about 32 GiB (34 GB). That is more than double the ~14 GB of weights, so the cache is what limits batch size. Say the formula out loud as you multiply; interviewers care about the method more than the digits.</p>
+</details>
+
+<details class="recall">
+  <summary>Drill B: troubleshooting
+    <span class="prompt">“We run out of GPU memory when we raise the batch size on long-context traffic. What are your options?”</span>
+  </summary>
+  <p>Walk through the formula. <b>Fewer K/V heads:</b> pick or train a GQA model (a model-level change with a small quality risk). <b>Fewer bytes:</b> an FP8 KV cache, validated for accuracy. <b>Less waste:</b> a paged allocator like vLLM’s PagedAttention instead of reserving max length per request. <b>Reuse:</b> prefix caching if requests share prompts. Or cap <code>seq_len</code> and batch. Then name the trade-off of whichever you pick.</p>
+</details>
+
+<details class="recall">
+  <summary>Drill C: product
+    <span class="prompt">“How can an LLM API make repeated prompts cheaper and faster with prompt caching?”</span>
+  </summary>
+  <p>If a new request starts with exactly the same tokens as an earlier one, the server reuses that prefix’s stored k,v blocks instead of re-running prefill on them. The keys and values are identical, so outputs don’t change. Less prefill compute means lower cost and lower TTFT. It only works for an identical <em>prefix</em>, so put stable content (system prompt, documents) first and variable content last.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Ten-minute exercise</h2>
+
+<p>Open <code>exercises/l0003_kv_memory.py</code> and implement two one-liners: <code>kv_cache_bytes</code> and <code>max_sequences</code>.</p>
+<pre>uv run python learnzone/LLM101/01-kv-caching/exercises/l0003_kv_memory.py</pre>
+<p>When everything passes it prints a table: how many 4k-token sequences fit on an 80 GB GPU for Llama 2 7B (MHA), Mistral 7B (GQA), and Mistral 7B with an FP8 cache. That table is your answer to “why did Mistral adopt GQA?”</p>
+
+<details class="recall">
+  <summary>Hint</summary>
+  <p><code>kv_cache_bytes</code> is the formula above as a product. For <code>max_sequences</code>, divide the memory left after the weights by the per-sequence cost, and make sure you return an <code>int</code>: <code>80e9</code> is a float, so <code>//</code> alone returns <code>30.0</code>.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">NVIDIA Technical Blog: “Mastering LLM Techniques: Inference Optimization” (2023)</a>
+  <span class="why">You read the prefill/decode part in lesson 02. Now read the sections on the KV cache, multi-query and grouped-query attention, and PagedAttention. That covers this lesson in one industry source, in about 10 minutes.</span>
+</div>
+<p>If you have time for one more: the <a href="https://docs.vllm.ai/en/latest/design/prefix_caching.html">vLLM prefix caching design doc</a><sup class="cite"><a href="#ref-7">7</a></sup> is short and shows how blocks and prefix caching fit together.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Before the interview</h2>
+
+<p>That’s the course. Check yourself against what you set out to do:</p>
+<ul>
+  <li>Explain why K and V are cached but Q is not (<a href="0001-why-cache-k-and-v.html">lesson 01</a>)</li>
+  <li>Walk a request through prefill → decode, TTFT → TPOT (<a href="0002-prefill-and-decode.html">lesson 02</a>)</li>
+  <li>Estimate cache memory, about 0.5 MB per token for a 7B MHA model in FP16 (this lesson)</li>
+  <li>Name the four levers and a trade-off for each (this lesson)</li>
+</ul>
+
+<p><b>Spacing beats cramming.</b> The day before, print the <a href="../reference/kv-cache-cheatsheet.html">cheat sheet</a>, retake the three quizzes, and say all five interview drills out loud. A retrieval session a day or two before works better than rereading on the morning of.</p>
+
+<p class="ask">Want a dress rehearsal? Ask me, your teacher, to run a mock interview. I’ll ask KV-cache questions cold and push back on your answers like an interviewer would. Anything still fuzzy is fair game too.</p>
+
+<p>For real-world judgement beyond the course, <a href="https://www.reddit.com/r/LocalLLaMA/">r/LocalLLaMA</a> is full of people working through exactly these trade-offs (context length vs VRAM, FP8 caches) on their own hardware.</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Verma, S. &amp; Vaidya, N. (2023). <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">“Mastering LLM Techniques: Inference Optimization.”</a> <i>NVIDIA Technical Blog.</i></li>
+    <li id="ref-2">Kwon, W. et al. (2023). <a href="https://arxiv.org/abs/2309.06180">“Efficient Memory Management for Large Language Model Serving with PagedAttention.”</a> <i>SOSP 2023.</i></li>
+    <li id="ref-3">Hugging Face. <a href="https://huggingface.co/docs/transformers/en/cache_explanation">“Caching.”</a> <i>Transformers documentation.</i></li>
+    <li id="ref-4">Ainslie, J. et al. (2023). <a href="https://arxiv.org/abs/2305.13245">“GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints.”</a> <i>EMNLP 2023.</i></li>
+    <li id="ref-5">Jiang, A. Q. et al. (2023). <a href="https://arxiv.org/abs/2310.06825">“Mistral 7B.”</a> <i>arXiv:2310.06825.</i></li>
+    <li id="ref-6">vLLM. <a href="https://docs.vllm.ai/en/latest/features/quantization/quantized_kvcache.html">“Quantized KV Cache.”</a> <i>vLLM documentation.</i></li>
+    <li id="ref-7">vLLM. <a href="https://docs.vllm.ai/en/latest/design/prefix_caching.html">“Automatic Prefix Caching.”</a> <i>vLLM documentation.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0002-prefill-and-decode.html">← 02 Prefill and decode</a>
+  <a href="../reference/kv-cache-cheatsheet.html">↗ cheat sheet</a>
+  <a href="0001-why-cache-k-and-v.html">↺ back to 01</a>
+</nav>
+
+</main>
+
+<script src="../assets/kv-calculator.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+KVCalc.mount(document.getElementById("calc"), {
+  presets: [
+    { name: "Llama 2 7B (MHA)", layers: 32, kvHeads: 32, headDim: 128, weightsGB: 14,
+      note: "MHA: K/V heads = query heads (32 × 128 = hidden size 4096)." },
+    { name: "Mistral 7B (GQA)", layers: 32, kvHeads: 8, headDim: 128,
+      note: "GQA: 32 query heads share 8 K/V heads, so the cache is 4× smaller." }
+  ],
+  start: { seqLen: 4096, batch: 1, bytes: 2 }
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0003",
+  questions: [
+    {
+      q: "Why is there a factor of 2 at the front of the KV-cache formula?",
+      options: [
+        "Two bytes per value in FP16 precision",
+        "One tensor for keys, one for values",
+        "Prefill and decode each keep a copy",
+        "Each head is stored twice for safety"
+      ],
+      answer: 1,
+      explain: "NVIDIA: “the first factor of 2 accounts for the K and V matrices.” The 2 bytes of FP16 is a <em>separate</em> factor (bytes per number). Mixing the two up is a classic estimation slip."
+    },
+    {
+      q: "Mistral 7B has 32 query heads but only 8 K/V heads. Compared with the same model using 32 K/V heads, its KV cache is…",
+      options: [
+        "The same size, since queries dominate it",
+        "Eight times smaller, one head per layer",
+        "Twice as large, to store the groups",
+        "Four times smaller, from sharing K/V heads"
+      ],
+      answer: 3,
+      explain: "Only K/V heads are cached (queries never are, as in lesson 01). 32 → 8 K/V heads is a 4× smaller cache: 0.5 GiB instead of 2 GiB per 4k-token sequence in FP16."
+    },
+    {
+      q: "Your service runs many chats that share one long system prompt. Which lever cuts their TTFT most directly?",
+      options: [
+        "Prefix caching the shared system prompt blocks",
+        "Quantizing the cache from FP16 to FP8",
+        "Switching attention from GQA back to MHA",
+        "Allocating every request its full maximum length"
+      ],
+      answer: 0,
+      explain: "TTFT is the prefill phase. Prefix caching reuses the system prompt’s cached k,v blocks, so prefill only has to process the new part of each request. FP8 saves memory but still runs the full prefill."
+    },
+    {
+      q: "What problem does PagedAttention mainly solve?",
+      options: [
+        "Attention scores that overflow in FP8 precision",
+        "Recomputing keys for tokens already in cache",
+        "Cache memory wasted by fragmentation and reservation",
+        "Prompts too long for a single GPU"
+      ],
+      answer: 2,
+      explain: "Reserving a contiguous max-length chunk per request wastes memory through over-provisioning and fragmentation. PagedAttention allocates fixed-size blocks on demand, reaching “near-zero waste,” which fits more requests in the batch."
+    },
+    {
+      q: "Lesson 01: an interviewer asks why there is no “Q cache.” Best one-line answer?",
+      options: [
+        "Queries are too large to keep around",
+        "Queries are recomputed cheaply from cached keys",
+        "Queries change every time a token arrives",
+        "Only the newest query is ever needed"
+      ],
+      answer: 3,
+      explain: "The output at each decode step uses only the newest token’s query. A past query produced its own token’s output once and is never read again, so caching it would waste memory."
+    },
+    {
+      q: "Lesson 02: long prompts, short replies. Users complain the response takes too long to <em>start</em>. Which phase and metric?",
+      options: [
+        "Decode phase, so TPOT is too high",
+        "Prefill phase, so TTFT is too high",
+        "Decode phase, so TTFT is too high",
+        "Prefill phase, so TPOT is too high"
+      ],
+      answer: 1,
+      explain: "Time to first token is the duration of prefill, which grows with prompt length. The fixes are on the prefill side: prefix caching, shorter prompts, or giving prefill its own GPUs (DistServe’s disaggregation)."
+    }
+  ]
+});
+</script>
+</body>
+</html>

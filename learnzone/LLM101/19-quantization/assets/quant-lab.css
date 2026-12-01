@@ -1,0 +1,17 @@
+/* Styles for assets/quant-lab.js. Relies on tokens from course.css. */
+.qlab { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.1rem; margin: 1.5rem 0; background: var(--bg); }
+.qlab-controls { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; font-family: var(--mono); font-size: 0.74rem; margin-bottom: 0.8rem; align-items: center; }
+.qlab-controls label { display: inline-flex; gap: 0.4rem; align-items: center; color: var(--muted); }
+.qlab-controls select, .qlab-controls input[type="range"] { font: inherit; color: var(--ink); background: var(--bg); }
+.qlab-controls select { border: 1px solid var(--rule); border-radius: 3px; padding: 0.1rem 0.3rem; }
+.qlab svg { width: 100%; height: auto; display: block; }
+.qlab .ql-axis { stroke: var(--rule); stroke-width: 1; }
+.qlab .ql-grid { stroke: var(--rule); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
+.qlab .ql-orig { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.qlab .ql-deq { fill: var(--accent); }
+.qlab .ql-err { stroke: var(--accent); stroke-width: 1.5; opacity: 0.55; }
+.qlab .ql-out { stroke: var(--q); }
+.qlab .ql-grp { fill: var(--surface); }
+.qlab-read { display: flex; flex-wrap: wrap; gap: 0.3rem 1.6rem; font-family: var(--mono); font-size: 0.76rem; margin-top: 0.5rem; }
+.qlab-read b { font-weight: 600; color: var(--accent); }
+.qlab-note { font-size: 0.8rem; color: var(--muted); margin: 0.4rem 0 0; }

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making DP Efficient</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/ring-stepper.css">
+<style>
+  .acc { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); font-size: 0.9rem; }
+  .acc label { font-family: var(--mono); font-size: 0.75rem; margin-right: 0.8rem; }
+  .acc select { font: inherit; padding: 0.15rem 0.3rem; }
+  .acc .out { font-family: var(--mono); font-size: 0.78rem; margin-top: 0.8rem; line-height: 1.7; }
+</style>
+</head>
+<body>
+<main>
+
+<p class="kicker">Data parallelism · Lesson 02 · ~30 min · <a href="../reference/data-parallel-cheatsheet.html">cheat sheet</a></p>
+<h1>Making data parallelism efficient</h1>
+<p class="subtitle">Ring all-reduce, bucketing, overlap, accumulation and the batch-size arithmetic.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> say how much data a ring all-reduce moves per GPU and why that is nearly independent of the number of GPUs, explain how DDP hides that communication behind the backward pass, and compute a global batch size and learning rate on the spot.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Naive all-reduce: every GPU sends its whole gradient tensor to every other GPU. With 8 GPUs and a gradient of size <var>K</var>, how much does each GPU send? Can you design something that sends about <em>2K</em> instead?</span>
+  </summary>
+  <p>Naive: (<var>N</var>−1)<var>K</var> = 7<var>K</var>, and it grows with <var>N</var>. Hold your design idea; section 1 shows the ring.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Ring all-reduce</h2>
+
+<p>Lesson 1 treated all-reduce as a black box. The naive version has every process broadcast its tensor to every peer, then reduce locally.<sup class="cite"><a href="#ref-1">1</a></sup> Real libraries use smarter algorithms such as ring-based all-reduce.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>In a ring, the <var>N</var> GPUs sit in a circle and each sends only to its right neighbour. Cut every GPU’s buffer into <var>N</var> chunks. Then two phases, each of <var>N</var>−1 steps:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<ol>
+  <li><b>Reduce-scatter</b> (Gibiansky calls it scatter-reduce): in each step every GPU sends one chunk right and <em>adds</em> the chunk it receives into its own copy. After <var>N</var>−1 steps each GPU owns one chunk that is the full sum over all GPUs.</li>
+  <li><b>All-gather</b>: the same ring pattern, but received chunks <em>overwrite</em> instead of adding. After <var>N</var>−1 more steps everyone has every summed chunk.</li>
+</ol>
+
+<p>Step through it. Each cell shows whose data (A, B, C, D = the four workers) has been summed into that chunk on that worker. Green means fully summed.</p>
+
+<figure>
+  <div id="ring"></div>
+  <figcaption>Worker <var>i</var> always sends to worker <var>i</var>+1. Notice that all four links are busy in every step, and that no link ever carries more than one chunk (1/<var>N</var> of the buffer) at a time.</figcaption>
+</figure>
+
+<p>Count the traffic. Each GPU sends <var>K</var>/<var>N</var> values in each of 2(<var>N</var>−1) steps:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p class="math">data sent per GPU = 2 (<var>N</var>−1) · <var>K</var>/<var>N</var></p>
+<p>This is “independent of the number of GPUs,” in the sense that it tends to 2<var>K</var> as <var>N</var> grows, and Gibiansky notes that, counting bandwidth only, ring all-reduce is an optimal algorithm.<sup class="cite"><a href="#ref-2">2</a></sup> At <var>N</var> = 8 the factor is 2·7/8 = 1.75, against 7 for the naive scheme. For a 7B-parameter model with 2-byte gradients (<var>K</var> = 14 GB, my arithmetic), that is about 24.5 GB sent per GPU per step.</p>
+
+<span class="sidenote">Bandwidth-optimal is not latency-optimal. The ring has 2(<var>N</var>−1) sequential steps, and Hugging Face warns that at 512+ GPUs, ring latency stops DP communication from being fully overlapped.<sup class="cite"><a href="#ref-3">3</a></sup> That is when other parallelism dimensions come in.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>DDP hides the communication</h2>
+
+<p>A naive loop waits for the whole backward pass, then all-reduces everything while the GPUs idle. Hugging Face calls this sequential compute-then-communicate pattern “A BIG NO-NO.”<sup class="cite"><a href="#ref-3">3</a></sup> PyTorch DDP uses two ideas instead.</p>
+
+<h3>Overlap with backward</h3>
+<p>The backward pass produces gradients layer by layer, last layer first. DDP installs an autograd hook per parameter; when one bucket’s gradients are all ready, the Reducer “kicks off an asynchronous allreduce on that bucket,” then blocks only at the end for all of them to finish.<sup class="cite"><a href="#ref-4">4</a></sup> So early all-reduces run while earlier layers are still computing gradients. DDP builds buckets in roughly the reverse order of <code>model.parameters()</code> because that is the order gradients are expected to become ready.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<h3>Bucketing</h3>
+<p>Collective communication is more efficient on large tensors, so a dedicated all-reduce per tiny gradient wastes time. But one all-reduce for everything could not start until backward ends, so no overlap.<sup class="cite"><a href="#ref-5">5</a></sup> The compromise is a bucket: the paper calls bucket size “the key trade-off,” and the default is 25 MB (<code>bucket_cap_mb</code>), to be tuned by measurement.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<div class="callout">
+  <span class="label">Honest numbers</span>
+  The paper’s abstract claims near-linear scalability on 256 GPUs “when configured properly.” The body’s own measurement is more nuanced: on a shared 256-GPU cluster, NCCL per-iteration latency was 100% slower than local training for ResNet50, “meaning that the real scaling factor is 256 × 50% = 128.”<sup class="cite"><a href="#ref-5">5</a></sup> In an interview, say “near-linear when tuned, overhead grows with scale,” not “linear.”
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Gradient accumulation and the batch-size equation</h2>
+
+<p>If a micro-batch is all that fits in memory, run several forward/backward passes and step once. DDP offers <code>no_sync()</code> for the passes that should not communicate: inside it all hooks are disabled, and “the first backward pass out of the context will synchronize the accumulated gradients altogether.”<sup class="cite"><a href="#ref-5">5</a></sup> Without it, an all-reduce would run after every micro-batch, which Hugging Face notes is wasteful because a single reduce after the last one has the same effect.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>The global batch size then is:<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p class="math">gbs = mbs × grad_acc × dp</p>
+<p>(micro-batch per GPU × accumulation steps × number of data-parallel replicas). People maximise <code>dp</code> first, “since data parallelism is inherently parallel, unlike the sequential nature of gradient accumulation,” and add accumulation on top.<sup class="cite"><a href="#ref-3">3</a></sup> Accumulation is the same trade as the KV cache: compute time for memory.
+<a href="../../01-kv-caching/lessons/0001-why-cache-k-and-v.html">(There it was compute for memory the other way round.)</a></p>
+
+<figure>
+  <div class="acc" id="acc">
+    <label>global batch (samples): <select id="acc-g"><option>256</option><option selected>1024</option><option>4096</option></select></label>
+    <label>micro-batch/GPU: <select id="acc-m"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></label>
+    <label>GPUs (dp): <select id="acc-d"><option>8</option><option>32</option><option selected>128</option><option>512</option></select></label>
+    <div class="out" id="acc-out"></div>
+  </div>
+  <figcaption>The defaults are the Hugging Face worked example: 1,024 samples, micro-batch 2, 128 GPUs gives 4 accumulation steps; with 512 GPUs it gives 1.<sup class="cite"><a href="#ref-3">3</a></sup></figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>A bigger batch needs a bigger learning rate</h2>
+
+<p>More workers means a larger global batch, and the optimiser must adapt. Goyal et al.’s <b>linear scaling rule</b>: “When the minibatch size is multiplied by <var>k</var>, multiply the learning rate by <var>k</var>,” keeping other hyper-parameters unchanged.<sup class="cite"><a href="#ref-6">6</a></sup> The intuition is that <var>k</var> small steps with batches of <var>n</var> roughly equal one step on <var>kn</var> examples at <var>k</var> times the rate, provided the gradient does not change much between those steps.<sup class="cite"><a href="#ref-6">6</a></sup></p>
+
+<p>That proviso fails in two places, and the paper names both:<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<ul>
+  <li><b>Early training</b>, when the network changes rapidly. Fix: <b>gradual warmup</b>, ramping the learning rate from η to <var>k</var>η over the first 5 epochs in their ImageNet runs.</li>
+  <li><b>Very large batches.</b> Accuracy degraded rapidly beyond a point, which was about 8k on ImageNet. Their system trained ResNet-50 with batch 8192 on 256 GPUs in one hour with no loss of accuracy.<sup class="cite"><a href="#ref-7">7</a></sup></li>
+</ul>
+<p>Warning: these numbers are for ResNet-50 on ImageNet. For LLM pretraining the right batch size is found “by consulting the literature or by running experiments measuring model convergence,” per the playbook.<sup class="cite"><a href="#ref-3">3</a></sup> Treat the linear rule as a starting point.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Seven questions; two revisit lesson 1 on purpose (retrieval practice).</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“How does ring all-reduce work, and what does it cost?”</span>
+  </summary>
+  <p>GPUs form a ring and each sends only to its right neighbour. Each buffer is cut into <var>N</var> chunks. Reduce-scatter takes <var>N</var>−1 steps in which chunks are passed and added, leaving each GPU with one fully summed chunk. All-gather takes <var>N</var>−1 more steps in which finished chunks are copied around. Each GPU sends 2(<var>N</var>−1)/<var>N</var> times the buffer size, which approaches 2× and barely depends on <var>N</var>: bandwidth-optimal, though latency grows with the number of steps.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“Why isn’t gradient synchronisation a bottleneck in DDP?”</span>
+  </summary>
+  <p>Gradients are grouped in buckets (25 MB by default) and each bucket’s all-reduce starts as soon as its gradients are ready, while backward continues on earlier layers. Communication overlaps with compute. It still bites at scale, because the overlap only hides communication up to the backward-pass time.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“Target global batch 1,024 samples, 64 GPUs, micro-batch 2. How do you configure it?”</span>
+  </summary>
+  <p>gbs = mbs × grad_acc × dp, so grad_acc = 1,024 / (2 × 64) = 8. Use <code>no_sync()</code> on the first 7 micro-batches so only the last backward pass triggers the all-reduce.</p>
+</details>
+<details class="recall">
+  <summary>Drill 4
+    <span class="prompt">“You scale from 8 to 64 GPUs. What happens to the learning rate?”</span>
+  </summary>
+  <p>The global batch is 8× larger at the same micro-batch, so the linear scaling rule suggests multiplying the learning rate by 8, with a gradual warmup over the first few epochs. It works up to a limit (about 8k on ImageNet in Goyal et al.); beyond that accuracy degrades, and for LLMs you tune empirically.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/14-data-parallel/exercises/l0002_ring_all_reduce.py</code>. You implement <code>ring_all_reduce(buffers)</code> on an array of shape <code>(N, N, C)</code> (worker, chunk, values in chunk), moving chunks only between ring neighbours, and return both the result and how many numbers each worker sent.</p>
+
+<pre>uv run python learnzone/LLM101/14-data-parallel/exercises/l0002_ring_all_reduce.py</pre>
+
+<p>You’re done when all three sizes print <code>OK</code> twice: once for the correct sum on every worker, and once for sent = 2(<var>N</var>−1)<var>K</var>/<var>N</var>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Work on <code>buf = buffers.copy()</code>. In each step, <em>first</em> collect every worker’s message as <code>(sender, chunk_index, buf[sender, chunk_index].copy())</code>, and <em>then</em> apply them. Otherwise a worker may forward data it only just received in the same step.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Reduce-scatter step <code>s</code>: worker <code>i</code> sends chunk <code>(i - s) % n</code> to worker <code>(i + 1) % n</code>, which does <code>+=</code>. All-gather step <code>s</code>: chunk <code>(i + 1 - s) % n</code>, receiver does <code>=</code>. Add <code>c</code> (numbers per chunk) to <code>sent[i]</code> on every send.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>n, _, c = buffers.shape
+buf = buffers.copy()
+sent = np.zeros(n, dtype=int)
+for s in range(n - 1):                       # reduce-scatter
+    msgs = [(i, (i - s) % n, buf[i, (i - s) % n].copy()) for i in range(n)]
+    for i, ch, data in msgs:
+        buf[(i + 1) % n, ch] += data
+        sent[i] += c
+for s in range(n - 1):                       # all-gather
+    msgs = [(i, (i + 1 - s) % n, buf[i, (i + 1 - s) % n].copy()) for i in range(n)]
+    for i, ch, data in msgs:
+        buf[(i + 1) % n, ch] = data
+        sent[i] += c
+return buf, sent</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Reduce-scatter alone leaves each GPU with 1/<var>N</var> of the summed gradient. When would you want to stop there, not finish the all-gather?</span>
+  </summary>
+  <p>When each GPU only needs its own slice of the gradient to update its own slice of the optimiser state. That is exactly what the sharded approaches (ZeRO/FSDP, next topic) do, so all-reduce = reduce-scatter + all-gather is the bridge to them.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2006.15704">Li et al. (2020): “PyTorch Distributed: Experiences on Accelerating Data Parallel Training”</a>
+  <span class="why">The DDP design paper. Read §3 (gradient reduction: buckets, hooks, no_sync) and the §5 evaluation figures on bucket size and scaling; skim the rest.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the ring need N chunks, not 2?” or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Li, S. et al. (2020). <a href="https://arxiv.org/abs/2006.15704">“PyTorch Distributed: Experiences on Accelerating Data Parallel Training.”</a> VLDB 2020. §2.3 AllReduce.</li>
+    <li id="ref-2">Gibiansky, A. (2017). <a href="https://andrew.gibiansky.com/blog/machine-learning/baidu-allreduce/">“Bringing HPC Techniques to Deep Learning.”</a> (ring allreduce; cites Patarasuk &amp; Yuan, 2009, for bandwidth optimality).</li>
+    <li id="ref-3">Hugging Face (nanotron). <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">“The Ultra-Scale Playbook.”</a> Data Parallelism section.</li>
+    <li id="ref-4">PyTorch. <a href="https://docs.pytorch.org/docs/2.15/notes/ddp.html">“Distributed Data Parallel” (design notes).</a> Internal Design.</li>
+    <li id="ref-5">Li et al. (2020), same paper as [1]: §3.2.2 (bucketing), §3.2.3 (overlap), §3.2.4 (<code>no_sync</code>), §4.2 and §5.2 (bucket size), §5.3 (scalability).</li>
+    <li id="ref-6">Goyal, P. et al. (2017). <a href="https://arxiv.org/abs/1706.02677">“Accurate, Large Minibatch SGD: Training ImageNet in 1 Hour.”</a> §2.1 linear scaling rule, §2.2 warmup.</li>
+    <li id="ref-7">Goyal et al. (2017), abstract.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-replicate-split-average.html">← 01 Replicate, split, average</a>
+  <a href="../reference/data-parallel-cheatsheet.html">↗ Data parallelism cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/ring-stepper.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+RingStepper.mount(document.getElementById("ring"), { n: 4 });
+
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function update() {
+    var g = +$("acc-g").value, m = +$("acc-m").value, d = +$("acc-d").value, a = g / (m * d);
+    var ok = a >= 1 && Math.abs(a - Math.round(a)) < 1e-9;
+    $("acc-out").innerHTML = "grad_acc = gbs / (mbs × dp) = " + g + " / (" + m + " × " + d + ") = <b>" + (ok ? a : a.toFixed(3)) + "</b><br>" +
+      (ok ? "Valid. " + (a === 1 ? "No accumulation needed, so no <code>no_sync</code>." : "Run " + (a - 1) + " micro-batches under <code>no_sync()</code>, sync on the last.") :
+            "Not a whole number ≥ 1: use fewer GPUs, a smaller micro-batch, or a larger global batch.");
+  }
+  ["acc-g", "acc-m", "acc-d"].forEach(function (id) { $(id).addEventListener("input", update); });
+  update();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "dp-lesson-0002",
+  questions: [
+    {
+      q: "A ring all-reduce runs on 8 GPUs, and each GPU’s gradient buffer has size K. How much does each GPU send in total?",
+      options: [
+        "Roughly 7K bytes in total",
+        "Roughly 1.75K bytes in total",
+        "Roughly 0.5K bytes in total",
+        "Roughly 14K bytes in total"
+      ],
+      answer: 1,
+      explain: "2(N−1)/N × K = 2 × 7/8 × K = 1.75K. Seven K is what the naive send-everything-to-everyone scheme costs, and the ring factor never exceeds 2."
+    },
+    {
+      q: "DDP launches an all-reduce for each bucket as soon as its gradients are ready. What does this achieve?",
+      options: [
+        "Communication overlaps with remaining backward compute",
+        "Gradients become compressed before they travel",
+        "Optimiser states get sharded across workers",
+        "Forward activations stay in memory longer"
+      ],
+      answer: 0,
+      explain: "The backward pass produces late-layer gradients first, so their all-reduce can run while earlier layers are still computing. Nothing is compressed or sharded: the result is the same average, just hidden behind compute."
+    },
+    {
+      q: "You accumulate gradients over 4 micro-batches under DDP. When should the gradient all-reduce happen?",
+      options: [
+        "After every micro-batch backward",
+        "Only before the first micro-batch",
+        "Once every epoch of training",
+        "Only after the final micro-batch"
+      ],
+      answer: 3,
+      explain: "no_sync() skips communication on the early micro-batches. Gradients accumulate locally and the last backward pass synchronises them all at once, with the same result and less communication."
+    },
+    {
+      q: "The target global batch is 1,024 samples with micro-batch 2 per GPU on 64 GPUs. How many accumulation steps are needed?",
+      options: [
+        "1 step",
+        "4 steps",
+        "8 steps",
+        "16 steps"
+      ],
+      answer: 2,
+      explain: "gbs = mbs × grad_acc × dp, so grad_acc = 1,024 / (2 × 64) = 8."
+    },
+    {
+      q: "Per Goyal et al., the global batch grows from 256 to 2,048 by adding workers. What does the linear scaling rule say about the learning rate?",
+      options: [
+        "Stay the same value",
+        "Be multiplied by eight",
+        "Be multiplied by √8",
+        "Be divided by eight"
+      ],
+      answer: 1,
+      explain: "Batch × k means learning rate × k (here k = 8), together with a gradual warmup early in training. It holds up to a limit (about 8k on ImageNet), beyond which accuracy degraded."
+    },
+    {
+      q: "From lesson 1: equal-sized shards each give a mean gradient. Why does their mean reproduce the large-batch step?",
+      options: [
+        "Weights are averaged after every step",
+        "Each replica sees the whole batch",
+        "Mean of means equals overall mean",
+        "Optimiser momentum cancels the differences out"
+      ],
+      answer: 2,
+      explain: "With equal shard sizes the mean of the shard means is the mean over all examples, so one all-reduced step is one large-batch step. Weights are not averaged, and replicas see only their shards."
+    },
+    {
+      q: "From lesson 1: a 70B model does not fit on one 80 GB GPU. You add 7 more GPUs and keep plain data parallelism. What happens?",
+      options: [
+        "Still does not fit either",
+        "Fits by sharing the weights",
+        "Fits once gradients are averaged",
+        "Fits if the batch shrinks"
+      ],
+      answer: 0,
+      explain: "Plain DP keeps a full replica on every GPU, so per-GPU memory for weights, gradients and optimiser states does not change. Fixing that needs sharding (ZeRO/FSDP) or model parallelism."
+    }
+  ]
+});
+</script>
+</body>
+</html>

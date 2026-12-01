@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlashAttention Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">FlashAttention · Reference</p>
+<h1>FlashAttention cheat sheet</h1>
+<p class="subtitle">Exact attention, designed around bytes moved instead of FLOPs.</p>
+
+<section class="card">
+  <h2>The one-paragraph answer</h2>
+  <p>Standard attention writes and re-reads the n×n matrices S and P through slow HBM, and the softmax between two matmuls does little arithmetic per byte, so it is memory-bound. FlashAttention tiles Q, K, V into SRAM-sized blocks and uses an online softmax, so S and P never reach HBM. The result is <b>exact</b>, does slightly more FLOPs, moves far fewer bytes, and needs only O(n) extra memory.</p>
+  <p class="from">Lessons <a href="../lessons/0001-why-attention-is-memory-bound.html">01</a>, <a href="../lessons/0002-tiling-and-online-softmax.html">02</a> · source: <a href="https://arxiv.org/abs/2205.14135">Dao et al. 2022</a></p>
+</section>
+
+<section class="card">
+  <h2>Memory hierarchy (A100, as in the paper)</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Size</th><th>Bandwidth</th></tr>
+    <tr><td>HBM</td><td>40–80 GB</td><td>~1.5–2.0 TB/s</td></tr>
+    <tr><td>SRAM (per SM)</td><td>192 KB × 108 SMs</td><td>~19 TB/s (estimated)</td></tr>
+  </table>
+  </div>
+  <p><b>Arithmetic intensity</b> = FLOPs per byte moved. Big matmul: compute-bound. Softmax, layer norm, dropout: memory-bound. Cure: fuse, tile, move fewer bytes.</p>
+  <p class="from">source: Dao et al. 2022, Section 2.1</p>
+</section>
+
+<section class="card">
+  <h2>HBM traffic: counting model (one head, forward, elements)</h2>
+  <p class="math">naive = 4<var>nd</var> + 4<var>n</var>² &nbsp;&nbsp;&nbsp; tiled = 2<var>nd</var> + <var>T<sub>c</sub></var>(3<var>nd</var> + 4<var>n</var>), &nbsp; <var>T<sub>c</sub></var> = ⌈<var>n</var>/<var>B<sub>c</sub></var>⌉</p>
+  <p>Multiply by bytes per element (2 for FP16). Example <var>n</var>=1024, <var>d</var>=64, <var>B<sub>c</sub></var>=200: naive 8.9 MB, tiled 2.7 MB. Paper block size: <var>B<sub>c</sub></var> = ⌈<var>M</var>/4<var>d</var>⌉.</p>
+  <p>Paper’s asymptotics, <var>d</var> ≤ <var>M</var> ≤ <var>nd</var>: standard Θ(<var>nd</var> + <var>n</var>²); FlashAttention Θ(<var>n</var>²<var>d</var>²<var>M</var><sup>−1</sup>).</p>
+  <p class="from">Exercise: <code>exercises/l0001_hbm_bytes.py</code> · our counting model, not a measurement</p>
+</section>
+
+<section class="card">
+  <h2>Numbers worth remembering</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>GFLOPs</th><th>HBM R/W</th><th>Runtime</th></tr>
+    <tr><td>Standard</td><td>66.6</td><td>40.3 GB</td><td>41.7 ms</td></tr>
+    <tr><td>FlashAttention</td><td>75.2</td><td>4.4 GB</td><td>7.3 ms</td></tr>
+  </table>
+  </div>
+  <p>GPT-2 medium, <var>n</var>=1024, <var>d</var>=64, 16 heads, batch 64, A100, forward + backward. More FLOPs, ~9× less traffic, ~5.7× faster. S for <var>n</var>=4096 in FP16: 33.6 MB per head.</p>
+  <p class="from">source: Dao et al. 2022, Figure 2</p>
+</section>
+
+<section class="card">
+  <h2>Online softmax</h2>
+  <p class="math"><var>m<sub>j</sub></var> = max(<var>m<sub>j−1</sub></var>, <var>x<sub>j</sub></var>) &nbsp;&nbsp; <var>d<sub>j</sub></var> = <var>d<sub>j−1</sub></var> e<sup><var>m<sub>j−1</sub></var>−<var>m<sub>j</sub></var></sup> + e<sup><var>x<sub>j</sub></var>−<var>m<sub>j</sub></var></sup></p>
+  <p>Merge two blocks: <var>m</var> = max(<var>m</var><sub>1</sub>, <var>m</var><sub>2</sub>); <var>ℓ</var> = e<sup><var>m</var><sub>1</sub>−<var>m</var></sup><var>ℓ</var><sub>1</sub> + e<sup><var>m</var><sub>2</sub>−<var>m</var></sup><var>ℓ</var><sub>2</sub>. Safe softmax: 4 memory accesses per element; online: 3.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1805.02867">Milakov &amp; Gimelshein 2018</a>, Dao et al. 2022 §3.1</p>
+</section>
+
+<section class="card">
+  <h2>Tiled loop (per Q block, FA-2 order)</h2>
+<pre>m = -inf (rows,)   l = 0 (rows,)   O = 0 (rows, d)
+for each K/V tile:
+    S     = Qi @ Kj.T / sqrt(d)               # (rows, cols), lives in SRAM
+    m_new = maximum(m, S.max(axis=1))
+    P     = exp(S - m_new[:, None])
+    c     = exp(m - m_new)                    # rescale old state
+    l     = l*c + P.sum(axis=1)
+    O     = O*c[:, None] + P @ Vj
+    m     = m_new
+Oi = O / l[:, None]                           # divide once at the end</pre>
+  <p class="from">Exercise: <code>exercises/l0002_online_softmax_attention.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Backward pass</h2>
+  <p>Store only <var>O</var> and the softmax statistics (O(<var>n</var>) memory). Recompute S and P tile by tile in SRAM. Extra FLOPs, but fewer HBM accesses, so faster; the paper calls it a form of selective gradient checkpointing. FA-2 stores one logsumexp per row.</p>
+  <p class="from">sources: Dao et al. 2022 §3.1, App. B; FA-2 §3.1</p>
+</section>
+
+<section class="card">
+  <h2>FA-1 → FA-2 → FA-3</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>What changed</th><th>Reported</th></tr>
+    <tr><td>FA-1 (2022)</td><td>Tiling + online softmax + recompute</td><td>GPT-2 up to 3× vs HF; attention-only up to 7.6×</td></tr>
+    <tr><td>FA-2 (2023)</td><td>Fewer non-matmul FLOPs; parallel over row blocks; split-Q across warps</td><td>~2× vs FA-1; 50–73% of A100 peak</td></tr>
+    <tr><td>FA-3 (2024)</td><td>Hopper: async Tensor Cores + TMA; overlap softmax and matmul; FP8 (block quant, incoherent processing)</td><td>1.5–2.0× vs FA-2; 740 TFLOPs/s FP16 (75%); ~1.2 PFLOPs/s FP8</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2307.08691">FA-2</a>, <a href="https://arxiv.org/abs/2407.08608">FA-3</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <ul>
+    <li><b>Exact?</b> Yes. Reordered computation, same softmax(QKᵀ)V, only rounding differs.</li>
+    <li><b>Faster why?</b> Fewer HBM bytes, not fewer FLOPs.</li>
+    <li><b>Memory?</b> O(n) extra instead of O(n²); FLOPs still O(n²d).</li>
+    <li><b>Trap:</b> “it approximates” or “it does less compute” are both wrong.</li>
+    <li><b>Link to KV caching:</b> both fights are about HBM bandwidth.</li>
+  </ul>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../lessons/0001-why-attention-is-memory-bound.html">01 Why attention is memory-bound</a>
+  <a href="../lessons/0002-tiling-and-online-softmax.html">02 Tiling and online softmax</a>
+</nav>
+
+</main>
+</body>
+</html>

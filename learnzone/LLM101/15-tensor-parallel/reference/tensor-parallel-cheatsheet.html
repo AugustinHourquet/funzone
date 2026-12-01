@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tensor Parallel Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Tensor Parallelism · Reference</p>
+<h1>Tensor parallelism cheat sheet</h1>
+<p class="subtitle">Two lessons, compressed.</p>
+
+<section class="card">
+  <h2>Two cuts of Y = XA</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Column-parallel</th><th>Row-parallel</th></tr>
+    <tr><td>Split</td><td><var>A</var> by columns; <var>X</var> copied</td><td><var>A</var> by rows; <var>X</var> by columns</td></tr>
+    <tr><td>Device output</td><td>slice of columns, (<var>B</var>, <var>F</var>/<var>t</var>)</td><td>full-size partial sum, (<var>B</var>, <var>D</var>)</td></tr>
+    <tr><td>Combine</td><td>concatenate (free)</td><td><b>all-reduce</b> (sum)</td></tr>
+  </table>
+  </div>
+  <p>All-reduce: every device contributes an array, every device gets the elementwise sum.</p>
+  <p class="from">Lesson <a href="../lessons/0001-split-a-matmul.html">01</a> · sources: <a href="https://arxiv.org/abs/1909.08053">Megatron-LM</a>, <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale Playbook</a></p>
+</section>
+
+<section class="card">
+  <h2>The Megatron MLP</h2>
+  <p class="math">Z = all-reduce<sub>i</sub>( GeLU(X · A<sub>i</sub>) · B<sub>i</sub> )</p>
+<pre>A: (D, F) split by COLUMNS  -> A_i (D, F/t)
+B: (F, D) split by ROWS     -> B_i (F/t, D)
+H_i = gelu(X @ A_i)   (B, F/t)   local, no comm
+P_i = H_i @ B_i       (B, D)     partial sum
+Z   = all_reduce(P_i)            ONE all-reduce forward (g), one backward (f)</pre>
+  <p>Why column first: GeLU(a + b) ≠ GeLU(a) + GeLU(b), so a row split would need a sync before GeLU. f: identity fwd, all-reduce bwd. g: all-reduce fwd, identity bwd.</p>
+  <p class="from">Exercise: <code>exercises/l0001_shard_mlp.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Attention by heads</h2>
+<pre>Wq, Wk, Wv: (D, D) split by COLUMNS -> (D, D/t) = H/t whole heads
+Wo:         (D, D) split by ROWS    -> (D/t, D)
+K_i, V_i: (T, D/t)   this device's KV cache (its heads only)
+partial_i = attn_i @ Wo_i   (T, D)  ->  ONE all-reduce</pre>
+  <ul>
+    <li>Each GPU stores 1/<var>t</var> of the KV cache; no cache communication.</li>
+    <li>TP degree ≤ number of heads. With GQA (e.g. 32 query, 8 K/V heads) K/V heads need careful handling at high <var>t</var>.</li>
+  </ul>
+  <p class="from">Lesson <a href="../lessons/0002-attention-and-communication.html">02</a> · exercise: <code>exercises/l0002_shard_attention.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Communication per layer</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Item</th><th>Value</th></tr>
+    <tr><td>All-reduces per layer, training</td><td>2 forward + 2 backward = 4</td></tr>
+    <tr><td>All-reduces per layer, inference</td><td>2</td></tr>
+    <tr><td>Tensor per all-reduce</td><td><var>b</var>·<var>s</var>·<var>h</var> numbers</td></tr>
+    <tr><td>Ring all-reduce traffic per GPU</td><td>2(<var>t</var>−1)/<var>t</var> × tensor bytes</td></tr>
+  </table>
+  </div>
+  <p class="math">per GPU per layer (train) ≈ 4 × 2(t−1)/t × b·s·h × bytes</p>
+  <p>Example: <var>b</var>=1, <var>s</var>=4096, <var>h</var>=4096, fp16, <var>t</var>=8: tensor 32 MiB, 56 MiB per GPU per all-reduce, <b>224 MiB per layer</b>. One decode token (<var>s</var>=1): tensor 8 KiB.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1909.08053">Megatron-LM</a> (4 per layer), <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Playbook appendix</a> (ring formula)</p>
+</section>
+
+<section class="card">
+  <h2>Why TP stays in a node</h2>
+  <ul>
+    <li>The all-reduces are blocking and hard to overlap with compute: they sit on the critical path.</li>
+    <li>Megatron cluster (2019): 300 GB/s GPU-to-GPU in a server (NVSwitch) vs 100 GB/s between servers.</li>
+    <li>Playbook: biggest throughput drop going from TP=8 to TP=16 (NVLink to inter-node).</li>
+    <li>Rule: TP ≤ GPUs per node (about 8); pipeline or data parallelism across nodes. vLLM: TP size = GPUs per node, pipeline size = nodes.</li>
+    <li>Megatron-LM scaling: 8.3B params, 8-way, 77% of linear scaling.</li>
+  </ul>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1909.08053">Megatron-LM</a>, <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Playbook</a>, <a href="https://docs.vllm.ai/en/latest/serving/parallelism_scaling.html">vLLM docs</a></p>
+</section>
+
+<section class="card">
+  <h2>Sequence parallelism</h2>
+  <p>Plain TP replicates LayerNorm and dropout. SP shards them along the sequence; all-reduce becomes reduce-scatter + all-gather (same bandwidth).</p>
+  <p class="math">act. memory / layer: sbh(10 + 24/t + 5as/(ht)) → (sbh/t)(34 + 5as/h)</p>
+  <p>With selective recomputation: 5× less activation memory (Korthikanti et al.).</p>
+  <p class="from">source: <a href="https://arxiv.org/abs/2205.05198">Korthikanti et al. (2022)</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Tensor parallelism shards each weight matrix across the GPUs of a node. In the MLP the first matrix is split by columns so GeLU runs locally, and the second by rows, so one all-reduce sums the partial outputs; attention is split by heads, so each GPU owns its heads and their KV cache. That costs two all-reduces per layer forward and two backward on a batch-by-sequence-by-hidden tensor, which is why TP stays within an NVLink node.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

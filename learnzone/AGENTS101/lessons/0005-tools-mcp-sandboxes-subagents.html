@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools, MCP, sandboxes, subagents</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 05 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Tools, MCP, sandboxes, subagents</h1>
+<p class="subtitle">The model only sees what you wrote about a tool. Write it like a contract.</p>
+
+<div class="win"><strong>Today's win:</strong> you rewrite 3 bad tool definitions from a financial-extraction agent into good ones (name, description, parameters, error behaviour) and name the design rule each fix applies.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">A precise tool definition is about four times longer than a vague one, and it is re-sent on every model call. Does the agent's total token bill per task go up or down?</span>
+  </summary>
+  <p>Hold your guess. The lab answers it.</p>
+</details>
+
+<h2><span class="num">01</span>A tool is a contract</h2>
+<p>“Tools are a new kind of software which reflects a contract between deterministic systems and non-deterministic agents”.<sup class="cite"><a href="#ref-1">1</a></sup> The <a href="../reference/glossary.html#model">model</a> never runs a <a href="../reference/glossary.html#tool">tool</a>. It reads a tool definition and emits a call; the <a href="../reference/glossary.html#harness">harness</a> runs it. A tool definition is the name, description and input schema the harness sends to the model for one tool. The input schema is the JSON Schema of the tool's parameters: types, and which are required.</p>
+<p>In Mistral's API a tool is <code>type: "function"</code> with a nested <code>function</code> holding <code>name</code>, <code>description</code> and <code>parameters</code> (JSON Schema with <code>properties</code> and <code>required</code>).<sup class="cite"><a href="#ref-15">15</a></sup> Mistral calls this function calling; this course says tool.</p>
+<p>The definition is all the model knows about the tool: “Bad tool descriptions can send agents down completely wrong paths”.<sup class="cite"><a href="#ref-11">11</a></sup> And every definition sits in the <a href="../reference/glossary.html#context-window">context window</a> on every call.</p>
+
+<h2><span class="num">02</span>Seven rules</h2>
+<p>The seven rules are this course's synthesis; each is sourced.</p>
+<p><strong>R1. One clear job per tool.</strong> “More tools don't always lead to better outcomes.”<sup class="cite"><a href="#ref-2">2</a></sup> The test: “If a human engineer can't definitively say which tool should be used in a given situation, an AI agent can't be expected to do better.”<sup class="cite"><a href="#ref-9">9</a></sup></p>
+<p><strong>R2. The name says what it does, namespaced by system.</strong> “Namespacing (grouping related tools under common prefixes) can help delineate boundaries between lots of tools”. Settle prefix or suffix by evaluation.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+<p><strong>R3. A description for a new hire.</strong> “think of how you would describe your tool to a new hire on your team.”<sup class="cite"><a href="#ref-4">4</a></sup> “A good tool definition often includes example usage, edge cases, input format requirements”.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+<p><strong>R4. Parameters typed and constrained.</strong> “instead of a parameter named <code>user</code>, try a parameter named <code>user_id</code>.”<sup class="cite"><a href="#ref-4">4</a></sup> “Poka-yoke your tools. Change the arguments so that it is harder to make mistakes.”<sup class="cite"><a href="#ref-8">8</a></sup> Poka-yoke means designing parameters so wrong calls are impossible or rejected: required fields, enums, absolute paths.</p>
+<p><strong>R5. Return only what the agent needs.</strong> A <code>response_format</code> parameter lets the agent pick concise or detailed output: 72 against 206 tokens in Anthropic's own example (11 Sep 2025).<sup class="cite"><a href="#ref-5">5</a></sup> “For Claude Code, we restrict tool responses to 25,000 tokens by default” (Anthropic, 11 Sep 2025).<sup class="cite"><a href="#ref-6">6</a></sup></p>
+<p><strong>R6. Actionable errors.</strong> MCP separates protocol errors, “that models are less likely to be able to fix”, from tool execution errors. A tool execution error is a failure returned as a tool result with <code>isError: true</code>; its text should “contain actionable feedback that language models can use to self-correct and retry with adjusted parameters”.<sup class="cite"><a href="#ref-14">14</a></sup></p>
+<p><strong>R7. Side effects gated.</strong> “Tools represent arbitrary code execution and must be treated with appropriate caution.”<sup class="cite"><a href="#ref-13">13</a></sup> “there SHOULD always be a human in the loop with the ability to deny tool invocations”:<sup class="cite"><a href="#ref-14">14</a></sup> <a href="../reference/glossary.html#hitl">HITL</a> for writes, and no secrets within the agent's reach (section 05).</p>
+
+<h2><span class="num">03</span>Worked example</h2>
+<p>An ARES-like extraction <a href="../reference/glossary.html#agent">agent</a> on Mistral function calling must answer: “What was ACME SA's FY2024 net debt in EUR millions?”</p>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Token counts in this section are illustrative design values, not measurements. The LEI is a placeholder.</p>
+</div>
+<p><strong>Before.</strong></p>
+<pre><code>{"type": "function", "function": {
+  "name": "get_data",
+  "description": "Gets data.",
+  "parameters": {"type": "object",
+    "properties": {"id": {"type": "string"}, "period": {"type": "string"}},
+    "required": ["id"]}}}</code></pre>
+<ul>
+  <li>“data” overlaps with <code>search_report</code> (R1).</li>
+  <li><code>id</code> of what: company, document or line item? (R4)</li>
+  <li><code>period</code> is free text: “2024”, “FY24”, “last year”, or a calendar year when ACME's fiscal year ends 31 March (R4).</li>
+  <li>No unit or currency: is 1,234 EUR thousands or millions? (R3)</li>
+</ul>
+<p><strong>After.</strong></p>
+<pre><code>{"type": "function", "function": {
+  "name": "filings_get_line_item",
+  "description": "Return one reported figure from a company's audited annual report already loaded in the filings database. Use when you know the company and the fiscal year. Do NOT use to search free text; use filings_search_report for that. Values are as reported, in the currency and scale stated in the result. Example: {\"company_lei\": \"969500XXXXXXXXXXXX00\", \"fiscal_year\": 2024, \"line_item\": \"net_debt\"}. If the year is not available, the error lists the years that are.",
+  "parameters": {"type": "object",
+    "properties": {
+      "company_lei": {"type": "string", "description": "20-character Legal Entity Identifier, e.g. 969500XXXXXXXXXXXX00."},
+      "fiscal_year": {"type": "integer", "description": "Fiscal year label as printed on the report cover (FY2024 -&gt; 2024)."},
+      "line_item": {"type": "string", "enum": ["revenue", "ebitda", "net_income", "net_debt", "total_assets", "cash"]}},
+    "required": ["company_lei", "fiscal_year", "line_item"],
+    "additionalProperties": false}}}</code></pre>
+<p>Result: <code>{"value": 412.0, "currency": "EUR", "scale": "millions", "source": "Note 14, p. 87"}</code>. Error, as a tool execution error: <code>fiscal_year 2025 not in ACME SA filings. Available: 2024, 2023, 2022.</code> Reading the fiscal year from the report cover is this course's convention.</p>
+<p><strong>Cost of precision (illustrative).</strong> About 60 tokens before, 260 after. Six such tools add about 1,200 extra tokens to every call: about 6,000 over a 5-step run. Worth it only if it removes wrong calls: one wrong call that returns a 3,000-token page is re-sent on every later step, about 12,000 tokens over the same run.</p>
+
+<h2><span class="num">04</span>MCP standardizes plumbing, not quality</h2>
+<p><a href="../reference/glossary.html#mcp">MCP</a> “is an open protocol that enables seamless integration between LLM applications and external data sources and tools.” It runs JSON-RPC 2.0 between a host (the LLM application), clients (connectors inside the host) and servers (services offering tools, resources and prompts).<sup class="cite"><a href="#ref-13">13</a></sup> Clients list tools with <code>tools/list</code> and call them with <code>tools/call</code>; a definition has <code>name</code>, <code>description</code> and a required <code>inputSchema</code>.<sup class="cite"><a href="#ref-14">14</a></sup></p>
+<p>MCP says nothing about whether a description is clear; the seven rules still apply. And “descriptions of tool behavior such as annotations should be considered untrusted, unless obtained from a trusted server.”<sup class="cite"><a href="#ref-13">13</a></sup></p>
+<p>Most MCP clients load every definition up front; with thousands of tools an agent may process “hundreds of thousands of tokens before reading a request.”<sup class="cite"><a href="#ref-12">12</a></sup> Anthropic's alternative, MCP servers as code APIs called from an execution environment, cut about 150,000 tokens to 2,000 (98.7%) in one example of its own (4 Nov 2025). It “requires a secure execution environment with appropriate sandboxing”.<sup class="cite"><a href="#ref-12">12</a></sup></p>
+
+<h2><span class="num">05</span>Sandboxes: safe by construction</h2>
+<p>A <a href="../reference/glossary.html#sandbox">sandbox</a> is not just a container: “effective sandboxing requires <em>both</em> filesystem and network isolation.” Without network isolation, a compromised agent can send out SSH keys; without filesystem isolation, it can escape to the network.<sup class="cite"><a href="#ref-16">16</a></sup> A proxy outside the sandbox “enforces restrictions on the domains that a process can connect to”, and credentials such as signing keys “are never inside the sandbox”.<sup class="cite"><a href="#ref-16">16</a></sup></p>
+<p>Why not approve every call? Users approved about 93% of Claude Code permission prompts (Anthropic telemetry, 25 May 2026): approval fatigue.<sup class="cite"><a href="#ref-17">17</a></sup> From internal usage (20 Oct 2025), Anthropic reports that “sandboxing safely reduces permission prompts by 84%.”<sup class="cite"><a href="#ref-16">16</a></sup> Keep human approval for consequential actions.</p>
+<p>Credentials are the prize: in Anthropic's earlier coupled design, “a prompt injection only had to convince Claude to read its own environment”. Keep tokens in a vault behind a proxy: “The harness is never made aware of any credentials.”<sup class="cite"><a href="#ref-18">18</a></sup> <a href="../reference/glossary.html#prompt-injection">Prompt injection</a> and the <a href="../reference/glossary.html#lethal-trifecta">lethal trifecta</a> are lesson 14.</p>
+
+<h2><span class="num">06</span>Subagents are tools with a brief</h2>
+<p>Treat a <a href="../reference/glossary.html#subagent">subagent</a> like a tool: the same discipline applies. Each works in a clean context window and “returns only a condensed, distilled summary of its work (often 1,000-2,000 tokens)” (Anthropic, 29 Sep 2025).<sup class="cite"><a href="#ref-10">10</a></sup> Its brief is its description: “Each subagent needs an objective, an output format, guidance on the tools and sources to use, and clear task boundaries.”<sup class="cite"><a href="#ref-11">11</a></sup> That is <a href="../reference/glossary.html#context-engineering">context engineering</a> applied to delegation.</p>
+
+<h2><span class="num">07</span>Practice: rewrite 3 tool definitions</h2>
+<p>For each: name, description, parameters (types, enums, required), error behaviour, rules applied.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Bad definition (abbreviated)</th><th>Context</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>search(q: string)</code>: “Searches documents.” Returns full matching pages with internal document UUIDs.</td><td>Reports of 200 to 300 pages (illustrative). Find where net debt is disclosed.</td></tr>
+    <tr><td>2</td><td><code>convert(amount, from, to)</code>: “Converts currency.” All strings; no date.</td><td>USD revenue needed in EUR at the fiscal-year-end closing rate.</td></tr>
+    <tr><td>3</td><td><code>update(record, values)</code>: “Updates the database.”</td><td>Writes figures to the production table credit analysts read.</td></tr>
+  </tbody>
+</table>
+</div>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Write yours first. Score 1 point per item if it fixes the main defect and names one correct rule.</span></summary>
+  <ol>
+    <li><strong><code>filings_search_report(company_lei, fiscal_year, query, max_results=5)</code></strong>. Returns snippets of about 300 characters with page number and section heading, no UUIDs; supports <code>response_format: concise | detailed</code>. Description: use to locate where a figure is disclosed; use <code>filings_get_line_item</code> to read a known figure. Rules R1, R2, R3, R5: full pages flood the context window, and page references beat UUIDs.<sup class="cite"><a href="#ref-5">5</a>, <a href="#ref-6">6</a></sup></li>
+    <li><strong><code>fx_get_closing_rate(base_currency, quote_currency, rate_date)</code></strong>, all required: ISO 4217 codes, ISO 8601 date. Returns rate, date and source; code or a calculator tool does the multiplication. The error lists the nearest available dates. Rules R3, R4, R6: the schema makes ambiguous strings and a missing date impossible, and an actionable error lets the model retry.<sup class="cite"><a href="#ref-8">8</a>, <a href="#ref-14">14</a></sup></li>
+    <li><strong>Split it.</strong> <code>extractions_propose_update(company_lei, fiscal_year, line_item, value, unit, source_page)</code> writes to a staging table and returns a diff; a human or a validation workflow approves promotion to production. Credentials stay in the server, not in the sandbox. Rules R1, R4, R7.<sup class="cite"><a href="#ref-14">14</a>, <a href="#ref-16">16</a>, <a href="#ref-18">18</a></sup> Also accepted: keep one update tool behind HITL approval, if the schema is constrained. The staging split is stronger.</li>
+  </ol>
+  <p>Any consistent, namespaced naming scheme is fine; prefix or suffix is an evaluation question.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+</details>
+
+<h2><span class="num">08</span>Quiz</h2>
+<div id="quiz"></div>
+
+<div class="lab">
+  <span class="label">Optional lab · ~15 min</span>
+  <p><code>cd labs/05-tool-descriptions &amp;&amp; uv run lab.py</code>. <a href="../labs/05-tool-descriptions/">Lab folder</a>. Offline; all numbers are simulated. Turn <code>--tools vague</code> to <code>precise</code>, then <code>--schema strict</code>, then <code>--errors actionable</code> (after the TODO in <code>tools.py</code>). Watch accuracy, recoveries, and whether total tokens fall as definition tokens rise.</p>
+</div>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>An AI agent is only as reliable as the instructions for the systems it may use, so we write and test them like a new employee's brief. We connect your systems through an open standard, so connectors work across models and your security team reviews one interface. The agent works in an isolated environment that cannot reach your passwords or the open internet, and every change to production data waits for a person's approval.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">Your extraction agent picks the wrong tool on 30% of tasks (illustrative). Walk me through how you diagnose and fix it, and how you know the fix worked.</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Measure first.</strong> Build a task set with verifiable outcomes. Track accuracy (this course splits it into tool selection and arguments), task success, tool calls, tokens and tool errors per run.<sup class="cite"><a href="#ref-7">7</a></sup> Read the failing <a href="../reference/glossary.html#trace">traces</a> before changing anything.</li>
+      <li><strong>Classify each failure.</strong> Wrong tool: overlap or vague descriptions.<sup class="cite"><a href="#ref-9">9</a></sup> Right tool, wrong arguments: ambiguous parameters.<sup class="cite"><a href="#ref-4">4</a>, <a href="#ref-8">8</a></sup> Right call, bad use of the result: noisy or oversized returns.<sup class="cite"><a href="#ref-5">5</a>, <a href="#ref-6">6</a></sup> Loops after errors: opaque errors.<sup class="cite"><a href="#ref-14">14</a></sup></li>
+      <li><strong>Fix by rule.</strong> Merge or remove overlapping tools and namespace them (R1, R2). Rewrite descriptions with when to use, when not, formats and an example (R3). Constrain parameters with types and enums (R4). Bound outputs (R5). Return actionable execution errors (R6).</li>
+      <li><strong>Cost check.</strong> Every definition is in the context window on every call, so precision has a token price. With many tools, load definitions on demand or call tools from code in a sandbox.<sup class="cite"><a href="#ref-12">12</a></sup></li>
+      <li><strong>Verify.</strong> Re-run the same task set and compare the metrics. Keep a held-out set so descriptions are not overfitted to the examples. Anthropic reports that an agent rewriting tool descriptions after testing them cut task completion time by 40% (its own measurement, 13 Jun 2025).<sup class="cite"><a href="#ref-11">11</a></sup></li>
+      <li><strong>On Mistral.</strong> <code>tool_choice: "any"</code> forces a call when a step must use a tool; <code>parallel_tool_calls: false</code> when calls depend on each other.<sup class="cite"><a href="#ref-15">15</a></sup></li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://www.anthropic.com/engineering/writing-tools-for-agents">“Writing effective tools for agents — with agents”</a>, Ken Aizawa, Anthropic, 11 Sep 2025</span>
+  <span class="why">Rules R1 to R6 and tool evaluation in one read. Caveat: a vendor blog written around Claude, untested here on Mistral models. Optional, outside the 15 minutes.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question: paste your three rewrites and ask which one would still fail.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">Ken Aizawa, Anthropic, <a href="https://www.anthropic.com/engineering/writing-tools-for-agents">“Writing effective tools for agents — with agents”</a>, 11 Sep 2025. “What is a tool?”</li>
+    <li id="ref-2">Same article. “Choosing the right tools for agents”.</li>
+    <li id="ref-3">Same article. “Namespacing your tools”. Prefix vs suffix point paraphrased.</li>
+    <li id="ref-4">Same article. “Prompt-engineering your tool descriptions”.</li>
+    <li id="ref-5">Same article. “Returning meaningful context from your tools”. UUID point and token figures paraphrased; vendor's own example.</li>
+    <li id="ref-6">Same article. “Optimizing tool responses for token efficiency”.</li>
+    <li id="ref-7">Same article. “Running an evaluation”. Paraphrased.</li>
+    <li id="ref-8">Erik S. and Barry Zhang, Anthropic, <a href="https://www.anthropic.com/engineering/building-effective-agents">“Building effective agents”</a>, 19 Dec 2024. “Appendix 2: Prompt engineering your tools”.</li>
+    <li id="ref-9">Rajasekaran, Dixon, Ryan and Hadfield, Anthropic, <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents">“Effective context engineering for AI agents”</a>, 29 Sep 2025. Passage on tools.</li>
+    <li id="ref-10">Same article. Passage on sub-agent architectures.</li>
+    <li id="ref-11">Hadfield et al., Anthropic, <a href="https://www.anthropic.com/engineering/multi-agent-research-system">“How we built our multi-agent research system”</a>, 13 Jun 2025. Tool heuristics, delegation and artifacts passages. The 40% figure is Anthropic's own measurement.</li>
+    <li id="ref-12">Adam Jones and Conor Kelly, Anthropic, <a href="https://www.anthropic.com/engineering/code-execution-with-mcp">“Code execution with MCP: Building more efficient agents”</a>, 4 Nov 2025. Token figures paraphrased; one vendor example.</li>
+    <li id="ref-13">Model Context Protocol Specification, revision 2026-07-28, <a href="https://modelcontextprotocol.io/specification/2026-07-28">overview</a>. “Overview”; “Key Details”; “Security and Trust &amp; Safety”.</li>
+    <li id="ref-14">Same revision, <a href="https://modelcontextprotocol.io/specification/2026-07-28/server/tools">“Tools”</a>. “Tool Names”; “Data Types”; “Protocol Messages”; “Error Handling”; “User Interaction Model”; “Security Considerations”.</li>
+    <li id="ref-15">Mistral AI, <a href="https://docs.mistral.ai/studio/conversations/function-calling">“Function Calling”</a>, docs, undated, read 2026-11-12. Loop steps paraphrased. API behaviour may change.</li>
+    <li id="ref-16">David Dworken and Oliver Weller-Davies, Anthropic, <a href="https://www.anthropic.com/engineering/claude-code-sandboxing">“Beyond permission prompts: making Claude Code more secure and autonomous”</a>, 20 Oct 2025. Isolation rationale paraphrased; 84% from Anthropic internal usage.</li>
+    <li id="ref-17">Max McGuinness, Mikaela Grace, Jiri De Jonghe, Jake Eaton and Abel Ribbink, Anthropic, <a href="https://anthropic.com/engineering/how-we-contain-claude">“How we contain Claude across products”</a>, 25 May 2026. “Patterns for containing agents”. Paraphrased; vendor describing its own products.</li>
+    <li id="ref-18">Lance Martin, Gabe Cemaj and Michael Cohen, Anthropic, <a href="https://www.anthropic.com/engineering/managed-agents">“Scaling Managed Agents: Decoupling the brain from the hands”</a>, 8 Apr 2026.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0004-harness-context-engineering.html">← Previous: harness and context engineering</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0006-rag-in-production.html">Next: RAG in production →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0005-tool-rewrites",
+  title: "Tool definition rewrites",
+  fields: [
+    { key: "t1", label: "1. search(q)", hint: "New name. Description: what, when to use, when not. Parameters with types, enums, required. What it returns and how much. Error behaviour. Rules applied.", rows: 4 },
+    { key: "t2", label: "2. convert(amount, from, to)", hint: "New name. Description. Parameters with types, formats, required. Return shape. Error behaviour. Rules applied.", rows: 4 },
+    { key: "t3", label: "3. update(record, values)", hint: "New name or split. Description. Parameters. Who approves the write, and where credentials live. Error behaviour. Rules applied.", rows: 4 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0005",
+  questions: [
+    { q: "A tool named get_data, described as “Gets data.”, sits next to search_report. What is the first fix?",
+      options: [
+        "Add more tools so the model has more to choose.",
+        "Retry each call until the two tools return a match.",
+        "State what it returns, when to use it, when not.",
+        "Copy the same short text into the system prompt too."
+      ],
+      answer: 2,
+      explain: "If a human cannot say which tool to use, the agent cannot either. The description must say what the tool does, when to use it and when to use the other one (R1, R3). <a href=\"#ref-9\">[9]</a> <a href=\"#ref-8\">[8]</a>" },
+    { q: "Your extraction tool takes period: string. The model sends “FY24”, “2024” and “last year”. Best fix?",
+      options: [
+        "Make it a required integer named fiscal_year.",
+        "Retry three times, then keep the majority.",
+        "Keep the free string and document formats.",
+        "Default silently to the latest available year."
+      ],
+      answer: 0,
+      explain: "Poka-yoke: change the arguments so the mistake cannot be made (R4). A silent default hides the error. <a href=\"#ref-8\">[8]</a>" },
+    { q: "Under MCP, a call fails because the requested year is not in the database. How should the server report it?",
+      options: [
+        "A full Python traceback for the model to debug.",
+        "A JSON-RPC protocol error with a bare numeric code.",
+        "An empty result, so the model then assumes zero.",
+        "An isError tool result that lists the valid years."
+      ],
+      answer: 3,
+      explain: "It is a tool execution error, not a protocol error. Returned with isError: true and actionable text, the model can self-correct and retry (R6). <a href=\"#ref-14\">[14]</a>" },
+    { q: "An agent runs generated code in a sandbox. Which setup matches the sources?",
+      options: [
+        "No isolation; a human approves every single command.",
+        "Isolate files and network; keep secrets outside it.",
+        "Isolate files only; tools need open network access.",
+        "Isolate network only; secrets stay inside the sandbox."
+      ],
+      answer: 1,
+      explain: "Effective sandboxing needs both filesystem and network isolation, and credentials never enter the sandbox. Per-action approval suffers from approval fatigue. <a href=\"#ref-16\">[16]</a> <a href=\"#ref-17\">[17]</a>" },
+    { q: "Lesson 1. In an agent, who decides which tool is called next?",
+      options: [
+        "The model, from the tools the harness exposes.",
+        "The developer, through a code path fixed upfront.",
+        "The MCP server, following the order of tools/list.",
+        "The end user, naming tools inside each request."
+      ],
+      answer: 0,
+      explain: "In an agent the model decides the next step, choosing among the tools the harness exposes. A path fixed in code is a workflow." },
+    { q: "Lessons 1 and 4. Why do 40 tool definitions raise the cost of every model call?",
+      options: [
+        "They are all executed once before the model answers.",
+        "They hold KV cache memory that is never released.",
+        "They sit in the context window, re-sent each call.",
+        "They force the provider onto a larger, slower model."
+      ],
+      answer: 2,
+      explain: "Tool definitions are part of the context window, and the harness re-sends the context window on each call. <a href=\"#ref-12\">[12]</a>" }
+  ]
+});
+</script>
+</body>
+</html>

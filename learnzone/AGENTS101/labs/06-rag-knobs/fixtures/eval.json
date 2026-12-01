@@ -1,0 +1,129 @@
+{
+ "_note": "offset_tok = simulated token offset of the gold passage in its page (offline). marker = text that locates the passage in the .md file (live).",
+ "questions": [
+  {
+   "id": "q01",
+   "question": "What was Kestrel's revenue in 2024?",
+   "expect": "512.0",
+   "gold": [
+    {
+     "page": "highlights",
+     "offset_tok": 50,
+     "marker": "Revenue: EUR 512.0m"
+    }
+   ]
+  },
+  {
+   "id": "q02",
+   "question": "What was group EBITDA in 2024?",
+   "expect": "86.0",
+   "gold": [
+    {
+     "page": "segment",
+     "offset_tok": 620,
+     "marker": "Group EBITDA FY2024"
+    }
+   ]
+  },
+  {
+   "id": "q03",
+   "question": "What were the lease liabilities at year end 2024?",
+   "expect": "41.5",
+   "gold": [
+    {
+     "page": "note21",
+     "offset_tok": 400,
+     "marker": "IFRS 16 obligations"
+    }
+   ]
+  },
+  {
+   "id": "q04",
+   "question": "What was net debt at 31 December 2024?",
+   "expect": "146.0",
+   "gold": [
+    {
+     "page": "note14",
+     "offset_tok": 500,
+     "marker": "Total borrowings"
+    },
+    {
+     "page": "balance",
+     "offset_tok": 120,
+     "marker": "Cash and cash equivalents"
+    }
+   ]
+  },
+  {
+   "id": "q05",
+   "question": "What was net income in 2024?",
+   "expect": "38.0",
+   "gold": [
+    {
+     "page": "income",
+     "offset_tok": 700,
+     "marker": "Net income"
+    }
+   ]
+  },
+  {
+   "id": "q06",
+   "question": "What is the main risk the report names?",
+   "expect": "customer concentration",
+   "gold": [
+    {
+     "page": "risk",
+     "offset_tok": 200,
+     "marker": "Customer concentration"
+    }
+   ]
+  },
+  {
+   "id": "q07",
+   "question": "By how much did revenue change from 2023 to 2024, in EUR m?",
+   "expect": "32.0",
+   "gold": [
+    {
+     "page": "highlights",
+     "offset_tok": 50,
+     "marker": "Revenue: EUR 512.0m"
+    },
+    {
+     "page": "mdna",
+     "offset_tok": 80,
+     "marker": "Revenue rose from EUR 480.0m"
+    }
+   ]
+  },
+  {
+   "id": "q08",
+   "question": "How much did Kestrel spend on capital expenditure in 2024?",
+   "expect": "27.0",
+   "gold": [
+    {
+     "page": "mdna",
+     "offset_tok": 650,
+     "marker": "Capital expenditure was EUR 27.0m"
+    }
+   ]
+  },
+  {
+   "id": "q09",
+   "question": "What was total equity at 31 December 2024?",
+   "expect": "305.0",
+   "gold": [
+    {
+     "page": "balance",
+     "offset_tok": 560,
+     "marker": "Total equity"
+    }
+   ]
+  },
+  {
+   "id": "q10",
+   "question": "What dividend guidance does Kestrel give for 2025?",
+   "expect": "not in the documents",
+   "gold": []
+  }
+ ]
+}

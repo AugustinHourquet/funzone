@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encoding, Regex and Quirks</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/bpe-widgets.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">BPE Tokenization · Lesson 02 · ~30 min · <a href="../reference/bpe-tokenization-cheatsheet.html">cheat sheet</a></p>
+<h1>Encoding, regex splits, and why tokenizers cause weird bugs</h1>
+<p class="subtitle">Replay the merges, split first with a regex, and know which LLM quirks are really tokenizer quirks.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> implement <code>encode</code> and <code>decode</code> with a lossless round trip, then explain in an interview why LLMs stumble on arithmetic, spelling and non-English text.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">From <a href="0001-why-subword-and-bpe-training.html">lesson 1</a>: training produced an ordered list of merges. You now get a <em>new</em> string. Which merge do you apply first, and when do you stop?</span>
+  </summary>
+  <p>Hold your guess. Section 1 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Encoding replays the merges in order</h2>
+
+<p>Training gave you <code>merges</code>: pair → new id, learned earliest first. To tokenize new text, turn it into UTF-8 bytes and repeatedly apply the learned merge with the <b>lowest id</b> (the earliest learned) until no adjacent pair is in the list. Karpathy’s code says exactly this: “find the pair with the lowest merge index.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<pre>ids = list(text.encode("utf-8"))
+while len(ids) &gt;= 2:
+    stats = get_stats(ids)
+    pair  = min(stats, key=lambda p: merges.get(p, float("inf")))
+    if pair not in merges: break         # nothing left to merge
+    ids = merge(ids, pair, merges[pair])</pre>
+
+<p>Order matters because later merges are built from earlier ones (lesson 1): applying token 262’s merge before 261 exists would find nothing to merge. Sennrich et al. describe the same replay: “we first split words into sequences of characters, then apply the learned operations to merge the characters into larger, known symbols.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p><b>Decoding is easier:</b> each id maps to a fixed byte string, so join them and decode as UTF-8. Decoding the joined bytes uses <code>errors="replace"</code> because a model can emit a sequence of ids that is not valid UTF-8, for example a token that is half of a multi-byte character.<sup class="cite"><a href="#ref-1">1</a></sup> Because every token is just bytes, <b><code>decode(encode(s)) == s</code> for any text</b>. Nothing is ever lost.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Split with a regex first</h2>
+
+<p>Raw byte-BPE has a flaw. The GPT-2 authors saw it “including many versions of common words like <i>dog</i> since they occur in many variations such as <i>dog.</i> <i>dog!</i> <i>dog?</i>”, a “sub-optimal allocation of limited vocabulary slots.” Their fix: “prevent BPE from merging across character categories,” with an exception for spaces.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>So before BPE, a regex cuts the text into <b>chunks</b>: letters, numbers, punctuation, whitespace. BPE then runs <em>inside</em> each chunk, and merges never cross a boundary.<sup class="cite"><a href="#ref-1">1</a></sup> Try both patterns below. Type digits, a leading space, a contraction like <code>DON'T</code>, or Japanese.</p>
+
+<figure>
+  <div id="pretok"></div>
+  <figcaption>JavaScript port of the GPT-2 and GPT-4 split patterns (possessive quantifiers dropped; edge cases may differ). Each coloured block is one chunk. The dot marks a space.</figcaption>
+</figure>
+
+<p>Two differences to spot. GPT-2’s pattern keeps a whole number together (<code>␣12345678</code>). GPT-4’s (<code>cl100k_base</code>) uses <code>\p{N}{1,3}</code>, so digits are cut into groups of at most three, and its contraction rule is case-insensitive.<sup class="cite"><a href="#ref-4">4</a></sup> Also notice the leading space sticks to the <em>next</em> word: <code>␣world</code> is a different chunk, and so a different token, from <code>world</code>.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Special tokens live outside BPE</h2>
+
+<p>Tokens like <code>&lt;|endoftext|&gt;</code> are not learned from merges. They are assigned ids after the last merge: id 50256 in GPT-2 and 100257 in <code>cl100k_base</code>.<sup class="cite"><a href="#ref-4">4</a></sup> So the full count is <b>256 bytes + merges + special tokens</b>.</p>
+
+<p>Encoding splits the text on any allowed special-token string, maps those straight to their ids, and sends the rest through the regex and BPE.<sup class="cite"><a href="#ref-1">1</a></sup> minbpe makes special tokens opt-in via <code>allowed_special</code> for safety: without that, text a user typed that happens to contain the string could be tokenized as the real control token.<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Quirks that are really tokenizer quirks</h2>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Symptom</th><th>Tokenizer cause</th></tr>
+  <tr><td>Weak arithmetic</td><td>Numbers are chopped inconsistently. Karpathy’s example: 127 is one token, but 677 is two (<code>␣6</code> and <code>77</code>), so “numbers may be inconsistently decomposed by the tokenizer.”<sup class="cite"><a href="#ref-6">6</a></sup> GPT-4’s 1–3 digit chunks are a partial fix.<sup class="cite"><a href="#ref-4">4</a></sup></td></tr>
+  <tr><td>Whitespace sensitivity</td><td>Spaces belong to tokens: <code>␣is</code> and <code>is</code> are different ids. Karpathy: “be careful with whitespace because it is absolutely present in the string.”<sup class="cite"><a href="#ref-6">6</a></sup> A stray trailing space in a prompt changes the tokens the model sees.</td></tr>
+  <tr><td>Spelling, reversing strings</td><td>The model sees token ids, not letters. Karpathy lists both as tokenization issues.<sup class="cite"><a href="#ref-6">6</a></sup></td></tr>
+  <tr><td>Non-English costs more</td><td>Merges are learned from the training text, so rarer languages stay in small pieces. Petrov et al. found the same text in different languages can differ in token count by up to 15×, even with multilingual tokenizers, which raises cost, latency and context use.<sup class="cite"><a href="#ref-7">7</a></sup> Bytes add to it: in the widget above, Japanese starts at 3 UTF-8 bytes per character.</td></tr>
+  <tr><td>Glitch tokens</td><td>See below.</td></tr>
+</table>
+</div>
+
+<div class="callout">
+  <span class="label">Glitch tokens: SolidGoldMagikarp</span>
+  Some tokens make models behave strangely. One account of the cause: the BPE tokenizer saw the string in <em>its</em> training corpus a few times and minted a token for it, but the <em>model</em> rarely or never saw that token in its own training, so its embedding stayed close to arbitrary.<sup class="cite"><a href="#ref-8">8</a></sup> The tokenizer and the model are trained separately, on possibly different data. The mismatch is the bug. (This explanation comes from community posts, not a peer-reviewed paper.)
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>How big should the vocabulary be?</h2>
+
+<p>Merges are a dial. More merges means more tokens in the vocabulary and fewer tokens per text. Sennrich et al. already named the tension: vocabulary size against text size.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Bigger vocabulary</th><th>Smaller vocabulary</th></tr>
+  <tr><td>Embedding and output matrices</td><td>larger: <var>V</var> × <var>d</var> parameters each</td><td>smaller</td></tr>
+  <tr><td>Tokens per text</td><td>fewer: shorter sequences</td><td>more: longer sequences</td></tr>
+  <tr><td>Per-token training signal</td><td>rare tokens get few examples</td><td>every token is well trained</td></tr>
+</table>
+</div>
+
+<p>Make it concrete. The input embedding has one row per token, and the output layer scores every token, so both scale with <var>V</var>. GPT-2’s smallest model has vocabulary 50,257 and <var>d</var><sub>model</sub> = 768 with 117M parameters in total,<sup class="cite"><a href="#ref-3">3</a></sup> so one <var>V</var> × <var>d</var> matrix is 50,257 × 768 ≈ 38.6M parameters (our arithmetic). Shorter sequences also help at inference: attention cost and the <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">KV cache</a> both grow with the number of tokens.</p>
+
+<p>The sizes crept up over time: GPT-2’s 50,257; <code>cl100k_base</code>’s special-token ids start at 100,257, so it holds about 100k tokens; <code>o200k_base</code>’s <code>&lt;|endoftext|&gt;</code> is id 199,999, about 200k.<sup class="cite"><a href="#ref-4">4</a></sup> And bigger is not automatically better: Sennrich et al. observed “reducing the vocabulary size of subword models can actually improve performance” on rare words, and left the optimum as open.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Check yourself</h2>
+<p>Includes two questions from lesson 1, on purpose.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Drill 1
+    <span class="prompt">“How do you tokenize a new string with a trained BPE tokenizer?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Split with the regex into chunks, convert each chunk to UTF-8 bytes, and repeatedly apply the learned merge with the lowest id inside the chunk until none applies. Special tokens are matched first and mapped straight to their ids. Decoding joins each token’s bytes and decodes UTF-8, so the round trip is lossless.</p>
+</details>
+<details class="recall">
+  <summary>Drill 2
+    <span class="prompt">“Why are LLMs bad at arithmetic, spelling, and non-English text?” Name the shared cause.</span>
+  </summary>
+  <p><b>A strong answer:</b> The model works on tokens, not characters or digits. Numbers are split into inconsistent chunks, words are opaque ids so letters are not visible, and merges learned mostly from English leave other languages in small pieces: more tokens for the same content, so higher cost and less context. These are tokenizer artefacts, not just a model weakness.</p>
+</details>
+<details class="recall">
+  <summary>Drill 3
+    <span class="prompt">“How would you choose a vocabulary size?”</span>
+  </summary>
+  <p><b>A strong answer:</b> It is a trade-off. A bigger vocabulary means fewer tokens per text, so shorter sequences, cheaper attention and a smaller KV cache, but bigger embedding and output matrices and thinly trained rare tokens. A smaller one is the reverse. In practice it is set empirically, and has grown from about 50k (GPT-2) toward 100k–200k.</p>
+</details>
+<details class="recall">
+  <summary>Drill 4
+    <span class="prompt">“What is a glitch token?”</span>
+  </summary>
+  <p><b>A strong answer:</b> A token that exists in the vocabulary but was barely seen when the model was trained, because the tokenizer and the model were trained on different data. Its embedding is close to untrained, so prompts containing it produce strange behaviour.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Round-trip it yourself</h2>
+
+<p>Open <code>exercises/l0002_encode_decode.py</code>. Training and the helpers from lesson 1 are provided. Implement <code>decode(ids, vocab)</code> and <code>encode(text, merges)</code>. The checker verifies known token ids and then round-trips seven strings, including accented text, Japanese, emoji, tabs and repeated spaces.</p>
+
+<pre>uv run python learnzone/LLM101/18-bpe-tokenization/exercises/l0002_encode_decode.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. Notice the table at the end: English compresses well, but <code>日本語のテキスト</code> stays at one token per byte (24), because the toy merges never saw it. That is the non-English cost, in miniature.</p>
+
+<details class="recall">
+  <summary>Hint 1: decode</summary>
+  <p><code>vocab[i]</code> is a <code>bytes</code> object. Join them with <code>b"".join(...)</code>, then call <code>.decode("utf-8", errors="replace")</code> on the result.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2: encode</summary>
+  <p>Start with <code>ids = list(text.encode("utf-8"))</code>. Inside a <code>while len(ids) &gt;= 2</code> loop, take <code>min(stats, key=lambda p: merges.get(p, float("inf")))</code>. If that pair is not in <code>merges</code>, <code>break</code>. Otherwise call <code>merge</code> with <code>merges[pair]</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def decode(ids, vocab):
+    return b"".join(vocab[i] for i in ids).decode("utf-8", errors="replace")
+
+def encode(text, merges):
+    ids = list(text.encode("utf-8"))
+    while len(ids) &gt;= 2:
+        stats = get_stats(ids)
+        pair = min(stats, key=lambda p: merges.get(p, float("inf")))
+        if pair not in merges:
+            break
+        ids = merge(ids, pair, merges[pair])
+    return ids</pre>
+</details>
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">This <code>encode</code> has no regex step. What would change for the string <code>"cat sat. cat sat!"</code> if you added one?</span>
+  </summary>
+  <p>Merges could no longer glue a word to the punctuation after it, such as <code>at.</code> in the lesson 1 toy. You would run the loop once per chunk (<code>␣cat</code>, <code>␣sat</code>, <code>.</code>, …) and concatenate the results. That is <code>encode_ordinary</code> in minbpe’s <code>RegexTokenizer</code>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">09</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://www.youtube.com/watch?v=zduSFxRajkE">Andrej Karpathy: “Let’s build the GPT Tokenizer”</a>
+  <span class="why">The long-form version of both lessons: the same code, the regex, special tokens, and a tour of every quirk above. The <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">written outline</a> is in the minbpe repo. For the production implementation, skim <a href="https://github.com/openai/tiktoken">OpenAI’s tiktoken</a> and its <code>_educational</code> module.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does GPT-4 split digits in threes?” or “quiz me on lessons 1 and 2 again.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Karpathy, A. <a href="https://github.com/karpathy/minbpe">minbpe</a>: <code>minbpe/basic.py</code> and <code>minbpe/regex.py</code>. GitHub.</li>
+    <li id="ref-2">Sennrich, R., Haddow, B., &amp; Birch, A. (2016). <a href="https://arxiv.org/abs/1508.07909">“Neural Machine Translation of Rare Words with Subword Units.”</a> <i>ACL 2016</i>, arXiv:1508.07909.</li>
+    <li id="ref-3">Radford, A. et al. (2019). <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">“Language Models are Unsupervised Multitask Learners.”</a> OpenAI. Sections 2.2, 2.3 and Table 2.</li>
+    <li id="ref-4">OpenAI. <a href="https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py"><code>tiktoken_ext/openai_public.py</code></a>: split patterns, vocabulary sizes and special-token ids.</li>
+    <li id="ref-5">Karpathy, A. <a href="https://github.com/karpathy/minbpe/blob/master/README.md">minbpe README</a>, “special tokens” section.</li>
+    <li id="ref-6">Karpathy, A. <a href="https://github.com/karpathy/minbpe/blob/master/lecture.md">“Let’s build the GPT Tokenizer” (written outline)</a>, <code>lecture.md</code>.</li>
+    <li id="ref-7">Petrov, A., La Malfa, E., Torr, P., &amp; Bibi, A. (2023). <a href="https://arxiv.org/abs/2305.15425">“Language Model Tokenizers Introduce Unfairness Between Languages.”</a> <i>NeurIPS 2023</i>, arXiv:2305.15425. Read via abstract only.</li>
+    <li id="ref-8">LessWrong (2023). <a href="https://www.greaterwrong.com/posts/aPeJE8bSo6rAFoLqg/">“SolidGoldMagikarp (plus, prompt generation).”</a> LessWrong. The mechanism is from search-result summaries of the post and its comments, not read in full.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-why-subword-and-bpe-training.html">← 01 Why subwords and BPE training</a>
+  <a href="../reference/bpe-tokenization-cheatsheet.html">↗ BPE cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/bpe-pretok.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+BpePretok.mount(document.getElementById("pretok"), {
+  text: "Hello world, I have 12345678 apples. DON'T panic."
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "bpe-lesson-0002",
+  questions: [
+    {
+      q: "When encoding, why must merges be applied lowest id first?",
+      options: [
+        "Short merges always go first here",
+        "Counts must be recomputed on text",
+        "Later merges build on earlier ones",
+        "Dictionaries sort keys by value anyway"
+      ],
+      answer: 2,
+      explain: "A later merge’s pair contains an earlier merged token (like 259 = 258 + 257). Until the earlier merge has run, that pair does not exist yet. Encoding never re-counts frequencies: the rank is fixed at training time."
+    },
+    {
+      q: "Why is decode(encode(s)) == s guaranteed for any text with byte-level BPE?",
+      options: [
+        "Rare words become unknown tokens first",
+        "The vocabulary covers every character",
+        "Decoding guesses any missing letters first",
+        "Each token expands to fixed bytes"
+      ],
+      answer: 3,
+      explain: "Every token is a fixed byte string and the merges only concatenate bytes, so joining the bytes returns the original byte sequence exactly. There is no unknown token and no guessing."
+    },
+    {
+      q: "Why can GPT-2 give “ world” and “world” different token ids?",
+      options: [
+        "Leading spaces belong to tokens",
+        "Capital letters change the vocabulary",
+        "Whitespace is always stripped first",
+        "Special tokens mark each word"
+      ],
+      answer: 0,
+      explain: "The split regex attaches a leading space to the following word, so “ world” is its own chunk and gets its own token. That is why stray spaces in a prompt change what the model sees."
+    },
+    {
+      q: "Which description of arithmetic trouble under BPE tokenization is correct?",
+      options: [
+        "Numbers always become single tokens",
+        "Digits split into inconsistent chunks",
+        "Digits vanish during pre-tokenization",
+        "Plus signs become special tokens"
+      ],
+      answer: 1,
+      explain: "Common numbers may be one token while similar ones are two or more pieces, so the model must learn arithmetic over irregular chunks. GPT-4’s pattern limits digit chunks to three, which helps only partly."
+    },
+    {
+      q: "A Japanese sentence usually costs more tokens than its English translation. What is the main reason?",
+      options: [
+        "Japanese characters cannot become bytes",
+        "The regex rejects non-ASCII letters",
+        "Training text contained far less of it",
+        "Special tokens replace those characters"
+      ],
+      answer: 2,
+      explain: "Merges come from the tokenizer’s training text, which is mostly English. Rarer languages stay in small pieces, and each Japanese character is also 3 UTF-8 bytes to start from. The regex’s \\p{L} accepts non-ASCII letters, and bytes can encode anything."
+    },
+    {
+      q: "From lesson 1: you train 500 merges, then add 2 special tokens. What is the vocabulary size?",
+      options: ["756", "758", "502", "500"],
+      answer: 1,
+      explain: "256 byte tokens + 500 merges + 2 special tokens = 758. Special tokens take ids right after the last merge."
+    },
+    {
+      q: "From lessons 1 and 2: doubling the vocabulary mostly trades which two quantities?",
+      options: [
+        "Embedding size against sequence length",
+        "Attention heads against learning rate",
+        "Context window against batch size",
+        "Merge count against byte count"
+      ],
+      answer: 0,
+      explain: "A larger vocabulary grows the embedding and output matrices (V × d each) but packs text into fewer tokens, which shortens sequences. It does not change the number of attention heads or the byte count of the text."
+    }
+  ]
+});
+</script>
+</body>
+</html>

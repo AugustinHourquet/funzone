@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pretraining and Scaling</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/scaling-calc.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">Pretraining vs Finetuning · Lesson 01 · ~30 min · <a href="../reference/pretraining-vs-finetuning-cheatsheet.html">cheat sheet</a></p>
+<h1>Pretraining: one loss, a lot of text, and a compute budget</h1>
+<p class="subtitle">What a base model is, what it can’t do yet, and how to size the run that makes one.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> given a compute budget, state the Chinchilla-optimal model size and token count in your head (<var>N</var> = √(<var>C</var>/120), <var>D</var> = 20<var>N</var>), explain why real models deliberately overshoot it, and compute cross-entropy and perplexity from logits.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">Same compute budget, two options: a 280B-parameter model trained on 300B tokens, or a 70B model trained on 1.4T tokens. Which one is better, and what does that say about how the first one was sized?</span>
+  </summary>
+  <p>Hold your guess. Section 03 answers it. If you guessed the bigger model, you were thinking like the field did until 2022.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Pretraining is next-token prediction</h2>
+
+<p>A <b>base model</b> is a transformer trained to predict the next token of text, over and over, on a very large corpus. Nothing else.
+For each position <var>t</var> the model outputs a score (a <em>logit</em>) for every token in the vocabulary. A softmax turns those into probabilities, and the loss is the average surprise at the true next token:</p>
+
+<p class="math">L = − (1/<var>T</var>) Σ<sub><var>t</var></sub> log <var>p</var><sub>θ</sub>( <var>x</var><sub><var>t</var>+1</sub> | <var>x</var><sub>≤<var>t</var></sub> ) &nbsp;&nbsp;&nbsp; perplexity = <var>e</var><sup><var>L</var></sup></p>
+
+<p>That is plain cross-entropy with the natural log, so the unit is <em>nats</em>. Two anchors worth memorising:</p>
+<ul>
+  <li><b>Uniform guessing</b> over a vocabulary of <var>V</var> tokens gives <var>L</var> = ln <var>V</var>, so perplexity = <var>V</var>. Perplexity reads as “the model is as unsure as a fair die with this many sides.”</li>
+  <li><b>Perfect confidence in the right token</b> gives <var>L</var> = 0 and perplexity 1.</li>
+</ul>
+
+<p>“Web-scale” is literal. Chinchilla, the model this lesson is built around, was trained on 1.4 trillion tokens drawn from a mixture that is mostly web pages (45%) and books (30%), with C4, news, GitHub and Wikipedia making up the rest.<sup class="cite"><a href="#ref-1">1</a></sup>
+<span class="sidenote">The same paper reports that its training runs saw each token for less than one epoch, and warns that results may not carry over to the multi-epoch regime.<sup class="cite"><a href="#ref-1">1</a></sup> Data quality and repetition are open questions, not settled rules.</span></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>What a base model knows, and what it does not do</h2>
+
+<p>Pretraining forces the model to absorb grammar, facts, code and style, because all of them help predict the next token. What it does <em>not</em> learn is to treat your text as an instruction.</p>
+
+<blockquote>
+  “The language modeling objective used for many recent large LMs — predicting the next token on a webpage from the internet — is different from the objective ‘follow the user’s instructions helpfully and safely’.”
+  <cite>Ouyang et al., InstructGPT<sup class="cite"><a href="#ref-2">2</a></sup></cite>
+</blockquote>
+
+<p>The Hugging Face docs make the same point from the engineering side: “All causal LMs, whether chat-trained or not, continue a sequence of tokens.” Leave out the tokens that mark the start of an assistant turn and the model “may get confused and do something strange, like <b>continuing</b> the user’s message instead of replying to it.”<sup class="cite"><a href="#ref-3">3</a></sup>
+A base model handed a question can therefore just as happily produce more questions: that is a perfectly good continuation of a quiz page.</p>
+
+<div class="callout">
+  <span class="label">Size is not the missing ingredient</span>
+  In the InstructGPT paper, labelers preferred outputs from the 1.3B InstructGPT model over the 175B GPT-3, “despite having over 100x fewer parameters.” The two share an architecture; they differ only in that InstructGPT was fine-tuned on human data. The gap held even against a few-shot-prompted GPT-3.<sup class="cite"><a href="#ref-2">2</a></sup>
+  Closing that gap is the subject of <a href="0002-finetuning.html">lesson 2</a>.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>Compute-optimal scaling: C ≈ 6ND, D ≈ 20N</h2>
+
+<p><b>Step 1, what training costs.</b> Training compute <var>C</var> (total FLOPs) for <var>N</var> parameters and <var>D</var> tokens is approximately</p>
+<p class="math"><var>C</var> ≈ 6 · <var>N</var> · <var>D</var></p>
+<p>Kaplan et al. define it as roughly 6<var>N</var> floating-point operations per training token, because the backward pass costs about twice the forward pass (2<var>N</var> forward + 4<var>N</var> backward).<sup class="cite"><a href="#ref-4">4</a></sup>
+It ignores the attention-score terms, which are small when the model is wide relative to its context.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<p><b>Step 2, how to split a fixed <var>C</var>.</b> Before 2022 the habit was to grow the model and keep data near 300B tokens. Hoffmann et al. trained over 400 models and concluded that “the model size and the number of training tokens should be scaled equally: for every doubling of model size the number of training tokens should also be doubled.”<sup class="cite"><a href="#ref-1">1</a></sup>
+Their fitted exponents for <var>N</var><sub>opt</sub> ∝ <var>C</var><sup><var>a</var></sup> and <var>D</var><sub>opt</sub> ∝ <var>C</var><sup><var>b</var></sup> come out near 0.5 each, against 0.73 and 0.27 for Kaplan et al.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Their test: Chinchilla, 70B parameters on 1.4T tokens, used the same compute as Gopher (280B on 300B) and beat it, along with GPT-3, Jurassic-1 and Megatron-Turing NLG.<sup class="cite"><a href="#ref-1">1</a></sup> That answers the prediction at the top. Dividing tokens by parameters gives the rule of thumb:</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Model</th><th>Params <var>N</var></th><th>Tokens <var>D</var></th><th><var>D</var> / <var>N</var></th></tr>
+  <tr><td>Gopher</td><td>280 B</td><td>300 B</td><td>1.1</td></tr>
+  <tr><td>GPT-3</td><td>175 B</td><td>300 B</td><td>1.7</td></tr>
+  <tr><td>Megatron-Turing NLG</td><td>530 B</td><td>270 B</td><td>0.5</td></tr>
+  <tr><td><b>Chinchilla</b></td><td>70 B</td><td>1.4 T</td><td><b>20</b></td></tr>
+  <tr><td>LLaMA 7B (6.7B)</td><td>6.7 B</td><td>1.0 T</td><td>149</td></tr>
+</table>
+</div>
+<p class="sidenote">Rows 1–4 are from Table 1 of the Chinchilla paper;<sup class="cite"><a href="#ref-1">1</a></sup> the LLaMA row is from its Table 2.<sup class="cite"><a href="#ref-5">5</a></sup> The ratio column is my own division. The paper’s Table 3 keeps <var>D</var>/<var>N</var> between about 20 and 22 for compute-optimal models from 400M to 1T parameters (for example 1B with 20.2B tokens),<sup class="cite"><a href="#ref-1">1</a></sup> which is where “~20 tokens per parameter” comes from.</p>
+
+<p><b>Step 3, solve it.</b> Put <var>D</var> = 20<var>N</var> into <var>C</var> = 6<var>N</var><var>D</var>:</p>
+<p class="math"><var>C</var> = 120 <var>N</var><sup>2</sup> &nbsp;⇒&nbsp; <var>N</var> = √(<var>C</var> / 120), &nbsp; <var>D</var> = 20 <var>N</var></p>
+<p>Check with Chinchilla’s own budget, 5.76 × 10<sup>23</sup> FLOPs: <var>N</var> = √(4.8 × 10<sup>21</sup>) ≈ 69B and <var>D</var> ≈ 1.39T. That matches the 70B / 1.4T the team actually trained.</p>
+
+<p>Play with it. Presets are real runs. Drag the second slider to the right to see what “over-training” does to the model you can afford.</p>
+
+<figure>
+  <div id="calc"></div>
+  <figcaption>Move <var>C</var> and <var>D</var>/<var>N</var>. The three boxes always satisfy <var>C</var> = 6<var>N</var><var>D</var>. The LLaMA preset uses its 6.7B / 1.0T row.</figcaption>
+</figure>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Why modern models train past Chinchilla</h2>
+
+<p>The Chinchilla recipe answers one question: <em>for a fixed training budget, which <var>N</var> and <var>D</var> give the lowest loss?</em> It says nothing about what happens after training, when the model is served millions of times.</p>
+
+<p>The LLaMA authors state the other side directly: “given a target level of performance, the preferred model is not the fastest to train but the fastest at inference, and although it may be cheaper to train a large model to reach a certain level of performance, a smaller one trained longer will ultimately be cheaper at inference.” They note that Hoffmann et al. recommend a 10B model on 200B tokens, yet a 7B model’s performance “continues to improve even after 1T tokens.”<sup class="cite"><a href="#ref-5">5</a></sup></p>
+
+<p>Count the lifetime bill. Training costs about 6<var>N</var><var>D</var>. Serving costs per generated token scale with <var>N</var> too (about 2<var>N</var> FLOPs, the forward-pass share of the 6<var>N</var> above<sup class="cite"><a href="#ref-4">4</a></sup>), and every decode step has to read the weights, which is the memory-bound regime from the <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">KV-caching prefill/decode lesson</a>. So the interview answer is a trade:</p>
+
+<div class="callout">
+  <span class="label">Say it as a trade-off</span>
+  Chinchilla minimises <em>training</em> compute for a target loss. If you will serve the model heavily, spend extra training compute (more tokens, ratio far above 20) to get the same quality out of a smaller, cheaper-to-serve model. Smaller weights also leave more GPU memory for the KV cache (<a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">memory math</a>).
+</div>
+
+<p>Two honest caveats. The paper’s fits assume under one epoch of data and flag that large-model predictions may still be too big (the fitted frontier curves slightly).<sup class="cite"><a href="#ref-1">1</a></sup> And “20 tokens per parameter” is a rule of thumb read off fitted curves, not a law.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>Answer from memory. Each choice gives instant feedback and an explanation.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is pretraining, and what can a base model not do?” Two or three sentences, then compare.</span>
+  </summary>
+  <p><b>A strong answer:</b> Pretraining trains a transformer to minimise next-token cross-entropy on a huge web-scale corpus, so it learns language, facts and code as a side effect of predicting text. The result, a base model, just continues text: it was never trained to treat the prompt as an instruction, so it may answer a question with more questions. Following instructions comes from fine-tuning on top, which is a separate stage.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“I give you 10<sup>24</sup> FLOPs. How big a model, and how many tokens?” Work it with C = 6ND and D = 20N, out loud.</span>
+  </summary>
+  <p><b>A strong answer:</b> Compute is about 6<var>N</var><var>D</var>, and compute-optimal training uses about 20 tokens per parameter, so <var>C</var> = 120<var>N</var><sup>2</sup>. That gives <var>N</var> = √(10<sup>24</sup>/120) ≈ 9 × 10<sup>10</sup>, about 90B parameters, and <var>D</var> ≈ 1.8T tokens.</p>
+  <p><b>Likely follow-up:</b> <em>“Would you really train that?”</em> Only if training cost dominates. If the model will be served heavily I would pick a smaller model and train it on far more tokens.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Chinchilla says ~20 tokens per parameter. Why does LLaMA train a 7B model on 1T tokens?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Chinchilla optimises training compute for a given loss. LLaMA optimises total cost including inference: a smaller model trained longer reaches similar quality and is cheaper to serve on every request. The LLaMA authors say exactly that, and found a 7B model still improving after 1T tokens, roughly 150 tokens per parameter.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>learnzone/LLM101/09-pretraining-vs-finetuning/exercises/l0001_chinchilla_loss.py</code>. It has three stubs: <code>chinchilla_optimal(C)</code>, <code>cross_entropy(logits, targets)</code> and <code>perplexity(loss)</code>. The docstrings give every shape: <code>logits</code> is <code>(T, V)</code>, <code>targets</code> is <code>(T,)</code> of integer ids.</p>
+
+<pre>uv run python learnzone/LLM101/09-pretraining-vs-finetuning/exercises/l0001_chinchilla_loss.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. The checker includes a case with logits of ±1000 that breaks a naive softmax.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Sizing: from <var>C</var> = 6<var>N</var>·(<var>r</var><var>N</var>) with <var>r</var> = <code>tokens_per_param</code>, get <var>N</var> = <code>math.sqrt(C / (6 * r))</code>, then <var>D</var> = <var>r</var><var>N</var>.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Loss: subtract each row’s max (<code>keepdims=True</code>), take <code>z - np.log(np.exp(z).sum(axis=1, keepdims=True))</code> to get log-probabilities of shape <code>(T, V)</code>, then pick one entry per row with <code>logp[np.arange(T), targets]</code>. Average the negatives.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>N = math.sqrt(C / (6 * tokens_per_param))
+return N, tokens_per_param * N
+
+z = logits - logits.max(axis=1, keepdims=True)
+logp = z - np.log(np.exp(z).sum(axis=1, keepdims=True))
+return float(-logp[np.arange(len(targets)), targets].mean())
+
+return math.exp(loss)</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">Why is it fine to subtract the row maximum before the softmax?</span>
+  </summary>
+  <p>Softmax is unchanged by adding or subtracting the same constant from every logit in a row: the factor <var>e</var><sup>−<var>m</var></sup> cancels between numerator and denominator. Subtracting the max just keeps every exponent ≤ 0, so nothing overflows.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2203.15556">Hoffmann et al.: “Training Compute-Optimal Large Language Models” (2022)</a>
+  <span class="why">Read the abstract and Table 3 (compute budget → size and tokens), plus the paragraph that compares Chinchilla with Gopher. Skip the three fitting appendices unless you are curious how the exponents were estimated.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why is the backward pass 2× the forward pass?” or “quiz me again on lesson 1.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Hoffmann, J. et al. (2022). <a href="https://arxiv.org/abs/2203.15556">“Training Compute-Optimal Large Language Models.”</a> <i>arXiv:2203.15556.</i></li>
+    <li id="ref-2">Ouyang, L. et al. (2022). <a href="https://arxiv.org/abs/2203.02155">“Training language models to follow instructions with human feedback.”</a> <i>arXiv:2203.02155.</i></li>
+    <li id="ref-3">Hugging Face. <a href="https://huggingface.co/docs/transformers/en/chat_templating">“Chat templates.”</a> <i>Transformers documentation.</i></li>
+    <li id="ref-4">Kaplan, J. et al. (2020). <a href="https://arxiv.org/abs/2001.08361">“Scaling Laws for Neural Language Models.”</a> <i>arXiv:2001.08361.</i></li>
+    <li id="ref-5">Touvron, H. et al. (2023). <a href="https://arxiv.org/abs/2302.13971">“LLaMA: Open and Efficient Foundation Language Models.”</a> <i>arXiv:2302.13971.</i></li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="../reference/pretraining-vs-finetuning-cheatsheet.html">↗ Cheat sheet</a>
+  <a href="0002-finetuning.html">02 Finetuning →</a>
+</nav>
+
+</main>
+
+<script src="../assets/scaling-calc.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+ScalingCalc.mount(document.getElementById("calc"), {
+  start: { logC: Math.log10(5.76e23), logRatio: Math.log10(20) },
+  presets: [
+    { name: "Chinchilla-optimal at 5.76e23", C: 5.76e23, ratio: 20 },
+    { name: "Gopher (280B, 300B)", N: 280e9, D: 300e9 },
+    { name: "LLaMA 7B (6.7B, 1.0T)", N: 6.7e9, D: 1.0e12 },
+    { name: "Your 10^24 budget", C: 1e24, ratio: 20 }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "pft-lesson-0001",
+  questions: [
+    {
+      q: "What is the training objective of a base model?",
+      options: [
+        "Maximise reward from human preference rankings",
+        "Minimise embedding reconstruction error on sentences",
+        "Minimise next-token cross-entropy on web text",
+        "Maximise accuracy on held-out question benchmarks"
+      ],
+      answer: 2,
+      explain: "A base model only predicts the next token. Reward from human preferences belongs to a later stage (RLHF), and benchmark accuracy is how you <i>evaluate</i> a model, not what it is trained on."
+    },
+    {
+      q: "A model assigns equal probability to all 50,000 vocabulary tokens at every position. What are its loss (nats) and perplexity?",
+      options: [
+        "Loss 10.8, perplexity 50,000",
+        "Loss 50,000, perplexity 10.8",
+        "Loss 10.8, perplexity 10.8",
+        "Loss 0.0, perplexity 1.0"
+      ],
+      answer: 0,
+      explain: "Uniform guessing costs ln(50,000) ≈ 10.8 nats per token, and perplexity = e<sup>loss</sup> = 50,000 = the vocabulary size. Loss 0 and perplexity 1 would be perfect certainty."
+    },
+    {
+      q: "Which statement best describes a raw base model given a user question?",
+      options: [
+        "It reliably refuses every harmful request",
+        "It answers questions in polite chat",
+        "It memorises prompts instead of generalising",
+        "It continues text rather than obeying"
+      ],
+      answer: 3,
+      explain: "Its objective is to continue token sequences, so a question may be followed by more questions. Refusing, chatting and following instructions are all taught later by fine-tuning on demonstrations and preferences."
+    },
+    {
+      q: "A budget of 1.2 × 10<sup>22</sup> FLOPs. Which pair is Chinchilla-optimal (<var>N</var> params, <var>D</var> tokens)?",
+      options: [
+        "N = 1B, D = 20B",
+        "N = 20B, D = 100B",
+        "N = 10B, D = 200B",
+        "N = 100B, D = 2T"
+      ],
+      answer: 2,
+      explain: "N = √(C/120) = √(10<sup>20</sup>) = 10B, D = 20N = 200B, and 6·10B·200B = 1.2e22. The 20B/100B option also spends 1.2e22 FLOPs but has only 5 tokens per parameter: matching the budget is not enough, the ratio must be about 20."
+    },
+    {
+      q: "Why train a 7B model on over a trillion tokens, far beyond the Chinchilla ratio?",
+      options: [
+        "Larger datasets always reduce training compute",
+        "Cheaper inference outweighs extra training compute",
+        "Tokens cost nothing, GPUs cost everything",
+        "Smaller models never overfit large corpora"
+      ],
+      answer: 1,
+      explain: "Chinchilla minimises training compute only. A smaller model trained longer matches quality at a lower per-token serving cost, which matters once the model is used heavily. That is the LLaMA authors’ argument."
+    },
+    {
+      q: "What does C ≈ 6ND estimate?",
+      options: [
+        "Forward and backward FLOPs, whole training",
+        "Forward-pass FLOPs for a single token",
+        "Memory bytes needed for model weights",
+        "GPU hours for one training epoch"
+      ],
+      answer: 0,
+      explain: "About 2N FLOPs per token forward plus about 4N backward, times D training tokens. It is a FLOP count, not a time, and not memory."
+    }
+  ]
+});
+</script>
+</body>
+</html>

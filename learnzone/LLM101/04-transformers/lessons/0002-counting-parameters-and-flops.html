@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Counting Parameters and FLOPs</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/param-calculator.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">The Transformer · Lesson 02 · ~30 min · <a href="../reference/transformer-cheatsheet.html">cheat sheet</a></p>
+<h1>Counting parameters and FLOPs</h1>
+<p class="subtitle">Three formulas that let you size any transformer on a whiteboard: 12<var>d</var>², 6<var>ND</var> and 2<var>N</var>.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> estimate the parameter count of a decoder from its config in your head, state its training and per-token inference cost, and check the formulas against GPT-2 small and Llama 2 7B.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">A block has attention (q, k, v, output projections, all <var>d</var> × <var>d</var>) and an MLP that goes <var>d</var> → 4<var>d</var> → <var>d</var>. Without biases, how many parameters is that in terms of <var>d</var>? Which of the two parts is bigger?</span>
+  </summary>
+  <p>Hold your guess. Section 1 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>Parameters: 12<var>d</var>² per block</h2>
+
+<p>Use the block from <a href="0001-one-decoder-block.html">lesson 1</a> and count the matrices. Ignore biases and norms for now.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Part</th><th>Matrices</th><th>Parameters</th></tr>
+  <tr><td>Attention</td><td><var>W</var><sub>q</sub>, <var>W</var><sub>k</sub>, <var>W</var><sub>v</sub>, <var>W</var><sub>o</sub>, each <var>d</var> × <var>d</var></td><td>4<var>d</var>²</td></tr>
+  <tr><td>MLP</td><td><var>d</var> × 4<var>d</var> up, 4<var>d</var> × <var>d</var> down</td><td>8<var>d</var>²</td></tr>
+  <tr><td><b>Block</b></td><td></td><td><b>12<var>d</var>²</b></td></tr>
+</table>
+</div>
+
+<p class="math">N<sub>blocks</sub> ≈ 12 · L · d²</p>
+
+<p>That is Kaplan et al.’s formula: <var>N</var> ≈ 2<var>d</var><sub>model</sub><var>n</var><sub>layer</sub>(2<var>d</var><sub>attn</sub> + <var>d</var><sub>ff</sub>), which becomes 12 <var>n</var><sub>layer</sub><var>d</var><sub>model</sub>² under the “standard” choice <var>d</var><sub>attn</sub> = <var>d</var><sub>ff</sub>/4 = <var>d</var><sub>model</sub>.<sup class="cite"><a href="#ref-1">1</a></sup> Note that Kaplan’s <var>N</var> <em>excludes</em> embeddings: “excluding all vocabulary and positional embeddings.”<sup class="cite"><a href="#ref-1">1</a></sup> Splitting heads costs nothing: <var>h</var> heads of size <var>d</var>/<var>h</var> still add up to <var>d</var> × <var>d</var>.</p>
+
+<p>Then add what the rule leaves out: the embedding table <var>V</var> × <var>d</var> (plus <var>n</var><sub>ctx</sub> × <var>d</var> learned positions in GPT-2), the unembedding (free if tied), the norms (<var>d</var> or 2<var>d</var> each) and any biases. Play with the numbers. Start on GPT-2 small, then switch to Llama 2 7B.</p>
+
+<figure>
+  <div id="pc"></div>
+  <figcaption>GPT-2 small: <var>V</var> = 50,257, <var>n</var><sub>ctx</sub> = 1024, <var>d</var> = 768, 12 layers, 12 heads, <var>d</var><sub>ff</sub> = 3072.<sup class="cite"><a href="#ref-2">2</a></sup> Llama 2 7B: <var>d</var> = 4096, 32 layers, 32 heads, <var>d</var><sub>ff</sub> = 11008, <var>V</var> = 32000, untied embeddings, SiLU gated MLP.<sup class="cite"><a href="#ref-3">3</a></sup> The totals are our own arithmetic from these configs.</figcaption>
+</figure>
+
+<p>What you should see:</p>
+<ul>
+  <li><b>GPT-2 small, 124.4 M.</b> 12 × 12<var>d</var>² = 84.9 M; the real blocks are 85.05 M (0.14% more: biases and norms). Embeddings add 39.4 M, so they are almost a third of this small model. Untying them would add another 38.6 M. nanoGPT ties them and calls this model “GPT-2 (124M)”.<sup class="cite"><a href="#ref-4">4</a></sup></li>
+  <li><b>Llama 2 7B, 6.74 B.</b> It has no biases, RMSNorm, and a <em>gated</em> MLP with three matrices of size <var>d</var> × <var>d</var><sub>ff</sub>. Since 3 × 11008 ≈ 8 × 4096 (11008 is close to ⅔ · 4<var>d</var>), the block is still about 12<var>d</var>²: the gate pays for itself by shrinking the hidden width. Embeddings are untied, so they cost 2 × 131 M, only 4% of the total. At 7B the rule is nearly exact; at 124M the embedding term is the tail wagging the dog.</li>
+</ul>
+
+<span class="sidenote">GQA only changes <var>W</var><sub>k</sub> and <var>W</var><sub>v</sub>, shrinking them from <var>d</var> × <var>d</var> to <var>d</var> × (<var>n</var><sub>kv</sub> · head_dim). Llama 2 uses it only in its larger models.<sup class="cite"><a href="#ref-5">5</a></sup> Try <code>n_kv_head = 8</code> in the calculator and recall what it did to the KV cache in <a href="../../01-kv-caching/lessons/0003-kv-cache-memory.html">the memory lesson</a>.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>FLOPs: 2<var>N</var> forward, 6<var>N</var> to train</h2>
+
+<p>A matrix-vector product with an <var>m</var> × <var>n</var> weight does <var>m</var> · <var>n</var> multiply-adds, which is 2<var>mn</var> FLOPs. Every weight is used about once per token, so a forward pass costs about <b>2<var>N</var> FLOPs per token</b>. Kaplan et al. say it directly: “the factor of two comes from the multiply-accumulate operation used in matrix multiplication.”<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<p>Training adds the backward pass, which is “approximately twice the compute as the forwards pass.”<sup class="cite"><a href="#ref-1">1</a></sup> So 2<var>N</var> + 4<var>N</var> = <b>6<var>N</var> per training token</b>, and over <var>D</var> tokens:</p>
+
+<p class="math">C<sub>train</sub> ≈ 6 · N · D &nbsp;&nbsp;&nbsp;&nbsp; FLOPs<sub>generate 1 token</sub> ≈ 2 · N</p>
+
+<p>Kaplan writes the training estimate as <var>C</var> ≈ 6<var>NBS</var>, where <var>B</var> is the batch size in tokens and <var>S</var> the number of steps, so <var>D</var> = <var>BS</var>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Worked example</span>
+  Llama 2 7B was trained on 2.0 T tokens.<sup class="cite"><a href="#ref-5">5</a></sup> With <var>N</var> = 6.74 × 10<sup>9</sup>: 6 × 6.74 × 10<sup>9</sup> × 2 × 10<sup>12</sup> ≈ <b>8.1 × 10<sup>22</sup> FLOPs</b>. On a single A100 at its 312 TFLOPS bf16 peak<sup class="cite"><a href="#ref-4">4</a></sup> and an <em>assumed</em> 40% utilisation, that is 8.1 × 10<sup>22</sup> / (0.4 × 3.12 × 10<sup>14</sup>) ≈ 6.5 × 10<sup>8</sup> s, about 180,000 GPU-hours. Generating one token costs 2 × 6.74 × 10<sup>9</sup> ≈ 13.5 GFLOP.
+</div>
+
+<p>Two caveats an interviewer likes. First, 6<var>ND</var> ignores the attention-over-context term: Kaplan’s full forward count is 2<var>N</var> + 2<var>n</var><sub>layer</sub><var>n</var><sub>ctx</sub><var>d</var><sub>attn</sub>, small when the context is short compared to <var>d</var>.<sup class="cite"><a href="#ref-1">1</a></sup> nanoGPT’s MFU estimate uses 6<var>N</var> + 12<var>LHQT</var> per token for the same reason.<sup class="cite"><a href="#ref-4">4</a></sup> Second, 2<var>N</var> says how many FLOPs a token costs, not how long it takes. With fp16 weights (2 bytes per parameter) a decode step reads about 2<var>N</var> bytes for 2<var>N</var> FLOPs, roughly one FLOP per byte, which is why decoding is memory-bandwidth bound (our own arithmetic; see <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill and decode</a>).</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>The five-line mental model</h2>
+<ol>
+  <li>Block ≈ 12<var>d</var>² (4<var>d</var>² attention + 8<var>d</var>² MLP).</li>
+  <li>Total ≈ 12<var>Ld</var>² + <var>Vd</var> (tied) or + 2<var>Vd</var> (untied).</li>
+  <li>Train: 6<var>ND</var> FLOPs. Generate a token: 2<var>N</var> FLOPs.</li>
+  <li>Training a token costs 3× generating one.</li>
+  <li>Sanity check: 32 layers × 12 × 4096² ≈ 6.4 B, plus embeddings ≈ 6.7 B. “7B”.</li>
+</ol>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Check yourself</h2>
+<p>Questions 5 and 6 revisit lesson 1.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“How many parameters does a transformer with hidden size 4096 and 32 layers have? Don’t compute exactly.”</span>
+  </summary>
+  <p>Each block has about 12<var>d</var>²: 4<var>d</var>² for q, k, v and output projections, 8<var>d</var>² for the MLP going to 4<var>d</var> and back. 12 × 4096² ≈ 200 M per block, times 32 gives about 6.4 B. Add the embedding table, <var>V</var> × <var>d</var> (about 131 M for a 32 k vocabulary) once or twice depending on tying, and you land near 6.7 B: a “7B” model.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“How much compute to train a 7B model on 2 trillion tokens, and where does the 6 come from?”</span>
+  </summary>
+  <p>About 6 × 7 × 10<sup>9</sup> × 2 × 10<sup>12</sup> ≈ 8 × 10<sup>22</sup> FLOPs. The forward pass is about 2 FLOPs per parameter per token (one multiply and one add), and the backward pass costs about twice the forward, so 2 + 4 = 6.</p>
+</details>
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“What does one generated token cost, and why is generation still slow?”</span>
+  </summary>
+  <p>About 2<var>N</var> FLOPs, 14 GFLOP for a 7B model, which is tiny for a modern GPU. But each step must stream all the weights (about 14 GB in fp16) plus the KV cache from memory, so it is bound by memory bandwidth, not compute. That is why batching helps and why the KV cache matters.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Build the calculator</h2>
+
+<p>Open <code>exercises/l0002_param_flop_calculator.py</code>. Implement <code>count_params</code> (a config dict in, parameter counts out), <code>train_flops</code> and <code>decode_flops_per_token</code>. The docstring lists every matrix shape. The checker compares you against GPT-2 small (124,439,808 parameters) and Llama 2 7B, tests the 12<var>d</var>² rule, weight tying and GQA, and the 6<var>ND</var> and 2<var>N</var> rules.</p>
+
+<pre>uv run python learnzone/LLM101/04-transformers/exercises/l0002_param_flop_calculator.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Per block: attention = <code>d*d</code> (q) + <code>d*kv</code> (k) + <code>d*kv</code> (v) + <code>d*d</code> (o), where <code>kv = n_kv_head * (d // n_head)</code>. MLP = <code>n_mats * d * d_ff</code>, with <code>n_mats</code> 3 if gated else 2. Plus two norms.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>Biases add one number per output column: attention <code>2*d + 2*kv</code>, MLP <code>(n_mats - 1) * d_ff + d</code>. A norm has <code>d</code> parameters if RMSNorm, <code>2*d</code> otherwise. The total adds <em>one</em> extra final norm after the blocks.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="https://arxiv.org/abs/2001.08361">Kaplan et al. (2020): “Scaling Laws for Neural Language Models,” Section 2.1</a>
+  <span class="why">Table 1 there lists parameters and FLOPs per token for each part of the model, and is the origin of 12<var>n</var><sub>layer</sub><var>d</var>² and 6<var>N</var>. Read only Section 2.1; the rest is scaling-law research depth.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “why does the gated MLP use 11008?” or “run a mock interview on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Kaplan et al. (2020). <a href="https://arxiv.org/abs/2001.08361">“Scaling Laws for Neural Language Models.”</a> Sections 1.3 and 2.1, Eq. 2.1–2.2, Table 1.</li>
+    <li id="ref-2">Hugging Face. <a href="https://huggingface.co/openai-community/gpt2/blob/main/config.json">GPT-2 <code>config.json</code></a>; <i>d</i><sub>ff</sub> = 4<i>d</i> follows nanoGPT’s MLP (ref. 4).</li>
+    <li id="ref-3">Llama 2 7B <a href="https://huggingface.co/NousResearch/Llama-2-7b-hf/blob/main/config.json"><code>config.json</code></a> (NousResearch mirror of Meta’s config; the official repo is gated): <code>hidden_size</code> 4096, <code>intermediate_size</code> 11008, 32 layers, 32 heads, 32 KV heads, <code>vocab_size</code> 32000, <code>tie_word_embeddings</code> false, <code>hidden_act</code> silu.</li>
+    <li id="ref-4">Karpathy, A. <a href="https://github.com/karpathy/nanoGPT/blob/master/model.py">nanoGPT, <code>model.py</code></a> (weight tying, <code>estimate_mfu</code>, 312e12 A100 bf16 peak) and <a href="https://github.com/karpathy/nanoGPT">README</a> (“GPT-2 (124M)”).</li>
+    <li id="ref-5">Touvron et al. (2023). <a href="https://arxiv.org/abs/2307.09288">“Llama 2: Open Foundation and Fine-Tuned Chat Models.”</a> Table 1 (7B: 2.0 T tokens, no GQA; 34B and 70B use GQA); Section 2.2 (RMSNorm pre-normalization, SwiGLU).</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-one-decoder-block.html">← 01 One decoder block</a>
+  <a href="../reference/transformer-cheatsheet.html">↗ Transformer cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/param-calculator.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+ParamCalculator.mount(document.getElementById("pc"), { preset: "gpt2" });
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "tf-lesson-0002",
+  questions: [
+    {
+      q: "A standard block has multi-head attention and a 4<var>d</var> MLP, with no biases. How many parameters does it have?",
+      options: ["8 d²", "16 d²", "12 d²", "4 d²"],
+      answer: 2,
+      explain: "Attention: four <var>d</var> × <var>d</var> matrices = 4<var>d</var>². MLP: <var>d</var> × 4<var>d</var> plus 4<var>d</var> × <var>d</var> = 8<var>d</var>². Total 12<var>d</var>²."
+    },
+    {
+      q: "How are those 12<var>d</var>² split between attention and MLP?",
+      options: [
+        "Attention 4d², MLP 8d²",
+        "Attention 8d², MLP 4d²",
+        "Attention 6d², MLP 6d²",
+        "Attention 2d², MLP 10d²"
+      ],
+      answer: 0,
+      explain: "The MLP holds two-thirds of the block’s weights. Attention has four <var>d</var> × <var>d</var> projections; the MLP has two matrices each of size 4<var>d</var>²."
+    },
+    {
+      q: "A model has <var>N</var> = 10<sup>9</sup> parameters and trains on <var>D</var> = 10<sup>11</sup> tokens. Roughly how many training FLOPs?",
+      options: ["2 × 10²⁰", "3 × 10²⁰", "1.2 × 10²¹", "6 × 10²⁰"],
+      answer: 3,
+      explain: "6<var>ND</var> = 6 × 10⁹ × 10¹¹ = 6 × 10²⁰."
+    },
+    {
+      q: "Where does the 6 in 6<var>ND</var> come from?",
+      options: [
+        "Forward pass is counted twice",
+        "Backward costs about twice forward",
+        "Optimizer states triple the cost",
+        "Attention scores dominate all FLOPs"
+      ],
+      answer: 1,
+      explain: "Forward ≈ 2<var>N</var> (multiply and add per weight), backward ≈ 2 × forward = 4<var>N</var>, so 6<var>N</var> per training token."
+    },
+    {
+      q: "(Lesson 1 and this one.) GPT-2 small ties its unembedding to its token embedding. How many parameters would untying add?",
+      options: ["About 85 million", "About 0.8 million", "About 38.6 million", "About 124 million"],
+      answer: 2,
+      explain: "A second <var>V</var> × <var>d</var> matrix: 50,257 × 768 ≈ 38.6 M. Tying means the same matrix embeds on the way in and unembeds on the way out."
+    },
+    {
+      q: "(Lesson 1.) Hidden size 4096, 10 tokens. What is the shape of the tensor between two blocks?",
+      options: ["(4096, 10)", "(10, 4096)", "(10, 32000)", "(10, 11008)"],
+      answer: 1,
+      explain: "The residual stream is (<var>T</var>, <var>d</var>) between all blocks. (10, 11008) appears only inside a gated MLP; (10, 32000) is the logits."
+    },
+    {
+      q: "Roughly how many FLOPs does a 7-billion-parameter model need to generate one token?",
+      options: ["About 14 billion", "About 42 billion", "About 7 billion", "About 2 billion"],
+      answer: 0,
+      explain: "2<var>N</var> = 2 × 7 × 10⁹ = 14 GFLOP, forward pass only, ignoring attention over the context."
+    }
+  ]
+});
+</script>
+</body>
+</html>

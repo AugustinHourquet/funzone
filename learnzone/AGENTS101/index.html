@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGENTS101</title>
+<link rel="stylesheet" href="assets/course.css">
+<link rel="stylesheet" href="assets/index-progress.css">
+</head>
+<body>
+<div class="layout">
+<header class="intro">
+<p class="kicker">Shipping AI agents to production · 21 lessons · 10 labs · <a href="../LLM101/index.html">LLM101</a></p>
+<h1>AGENTS101</h1>
+<p class="subtitle">From use-case discovery to an agent running reliably in production. Each lesson: predict first, learn, practise, quiz, then say it to an executive and answer one deep-dive question.</p>
+<div class="win"><strong>How to use:</strong> one lesson is ~15 minutes. Labs are optional, ~15 minutes each: <code>cd learnzone/AGENTS101/labs/&lt;lab&gt; &amp;&amp; uv run lab.py</code>. Tick a lesson when you finish it, and tell your teacher your scores so the next lessons adapt. Keep the <a href="reference/glossary.html">glossary</a> open.</div>
+</header>
+<aside class="rail rail-left" aria-label="Progress">
+<div class="rail-inner">
+<p class="rail-label">Progress</p>
+<p class="p-big"><span id="p-done">0</span><span class="of"> / <span id="p-total">21</span></span></p>
+<p class="p-sub"><span id="p-pct">0%</span> of lessons done · <span id="p-left"></span></p>
+<div class="bar" id="p-bar" role="progressbar" aria-label="Lessons done" aria-valuemin="0" aria-valuemax="21" aria-valuenow="0"><span></span></div>
+<ul class="groups" id="p-groups"></ul>
+<button type="button" class="reset" id="p-reset">reset progress</button>
+</div>
+</aside>
+<aside class="rail rail-right" aria-label="Coming next">
+<div class="rail-inner">
+<p class="rail-label">Coming next</p>
+<div id="next"></div>
+</div>
+</aside>
+<main>
+<h2 id="discover">Discover and scope</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>01</td><td>Workflows vs agents</td><td><a href="lessons/0001-agent-model-harness.html">0001 · Agent = model + harness</a></td><td><a href="labs/01-workflow-vs-agent/README.md">lab</a> · <code>labs/01-workflow-vs-agent</code></td></tr>
+<tr><td>02</td><td>Success and kill criteria</td><td><a href="lessons/0002-discovery-pov-scoping.html">0002 · Discovery and PoV scoping</a></td><td>written exercise</td></tr>
+<tr><td>03</td><td>Baseline, cost per task, break-even</td><td><a href="lessons/0003-roi-value-realization.html">0003 · ROI and value realization</a></td><td>written exercise</td></tr>
+</tbody></table>
+<h2 id="build">Build the agent</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>04</td><td>Harness anatomy, context budget</td><td><a href="lessons/0004-harness-context-engineering.html">0004 · Harness and context engineering</a></td><td><a href="labs/04-context-budget/README.md">lab</a> · <code>labs/04-context-budget</code></td></tr>
+<tr><td>05</td><td>Tool design</td><td><a href="lessons/0005-tools-mcp-sandboxes-subagents.html">0005 · Tools, MCP, sandboxes, subagents</a></td><td><a href="labs/05-tool-descriptions/README.md">lab</a> · <code>labs/05-tool-descriptions</code></td></tr>
+<tr><td>06</td><td>Failure points and fixes</td><td><a href="lessons/0006-rag-in-production.html">0006 · RAG in production</a></td><td><a href="labs/06-rag-knobs/README.md">lab</a> · <code>labs/06-rag-knobs</code></td></tr>
+</tbody></table>
+<h2 id="evaluate">Evaluate and trust</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>07</td><td>Open and axial coding of traces</td><td><a href="lessons/0007-evals-error-analysis.html">0007 · Evals I: error analysis</a></td><td>written exercise</td></tr>
+<tr><td>08</td><td>Judge validation, TPR/TNR</td><td><a href="lessons/0008-evals-binary-judges.html">0008 · Evals II: binary evals and judges</a></td><td><a href="labs/08-judge-validation/README.md">lab</a> · <code>labs/08-judge-validation</code></td></tr>
+<tr><td>09</td><td>Offline vs online</td><td><a href="lessons/0009-evals-agents-ci-gates.html">0009 · Evals III: agent evals and CI gates</a></td><td>written exercise</td></tr>
+<tr><td>10</td><td>Model cards, contamination</td><td><a href="lessons/0010-benchmarks-critical-reading.html">0010 · Benchmarks, read critically</a></td><td>written exercise</td></tr>
+<tr><td>11</td><td>Mitigations, abstention</td><td><a href="lessons/0011-hallucination-management.html">0011 · Hallucination management</a></td><td><a href="labs/11-abstention-threshold/README.md">lab</a> · <code>labs/11-abstention-threshold</code></td></tr>
+</tbody></table>
+<h2 id="operate">Operate, govern, secure</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>12</td><td>OTel GenAI spans, alerts</td><td><a href="lessons/0012-observability-monitoring.html">0012 · Observability and monitoring</a></td><td><a href="labs/12-otel-spans/README.md">lab</a> · <code>labs/12-otel-spans</code></td></tr>
+<tr><td>13</td><td>EU AI Act, ISO 42001</td><td><a href="lessons/0013-auditability-governance.html">0013 · Auditability and governance</a></td><td>written exercise</td></tr>
+<tr><td>14</td><td>Lethal trifecta, OWASP</td><td><a href="lessons/0014-security-prompt-injection.html">0014 · Security: prompt injection</a></td><td><a href="labs/14-lethal-trifecta/README.md">lab</a> · <code>labs/14-lethal-trifecta</code></td></tr>
+<tr><td>15</td><td>Approval gates</td><td><a href="lessons/0015-guardrails-human-in-the-loop.html">0015 · Guardrails and human-in-the-loop</a></td><td>written exercise</td></tr>
+</tbody></table>
+<h2 id="serve">Serve, scale, optimise</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>16</td><td>API, VPC, on-prem, air-gapped</td><td><a href="lessons/0016-hosting-topologies.html">0016 · Hosting topologies</a></td><td>written exercise</td></tr>
+<tr><td>17</td><td>GPU sizing, TTFT, TPOT</td><td><a href="lessons/0017-capacity-planning-scaling.html">0017 · Capacity planning and scaling</a></td><td><a href="labs/17-vllm-concurrency/README.md">lab</a> · <code>labs/17-vllm-concurrency</code></td></tr>
+<tr><td>18</td><td>Caching, routing, downsizing</td><td><a href="lessons/0018-cost-latency-engineering.html">0018 · Cost and latency engineering</a></td><td><a href="labs/18-cost-knobs/README.md">lab</a> · <code>labs/18-cost-knobs</code></td></tr>
+<tr><td>19</td><td>Prompt vs RAG vs fine-tune vs distill</td><td><a href="lessons/0019-customization-decision-tree.html">0019 · Customization</a></td><td>written exercise</td></tr>
+<tr><td>20</td><td>Versioning, canary, rollback, postmortem</td><td><a href="lessons/0020-llmops-lifecycle.html">0020 · LLMOps lifecycle</a></td><td>written exercise</td></tr>
+</tbody></table>
+<h2 id="capstone">Capstone</h2>
+<table><thead><tr><th>#</th><th>Topic</th><th>Lesson</th><th>Practice</th></tr></thead><tbody>
+<tr><td>21</td><td>Design doc and oral defense</td><td><a href="lessons/0021-capstone-design-review.html">0021 · Capstone: deployment design review</a></td><td>design doc + oral defense</td></tr>
+</tbody></table>
+<section id="reference">
+<h2>Reference</h2>
+<ul>
+<li><a href="reference/glossary.html">Glossary</a>: the fixed vocabulary of the course.</li>
+<li><a href="reference/deployment-design-review-checklist.html">Deployment design review checklist</a>: the questions a reviewer asks, by lifecycle stage.</li>
+<li><a href="reference/interview-cheat-sheet.html">Interview cheat sheet</a>: one page for the day before.</li>
+<li><a href="MISSION.md">Mission</a> · <a href="RESOURCES.md">Resources</a></li>
+</ul>
+</section>
+<section id="suggested-order">
+<h2>Suggested order</h2>
+<p>The table follows the deployment lifecycle. With the technical interview on 17 November and the business interview on 18 November, study in this order instead. The chains that matter: harness → tools; error analysis → judges → agent evals; capacity → cost.</p>
+<h3>Before the technical deep dive</h3>
+<ol start="1">
+<li><a href="lessons/0001-agent-model-harness.html"><b>01 · Agent = model + harness</b></a>. Done. The vocabulary every later lesson uses.</li>
+<li><a href="lessons/0004-harness-context-engineering.html"><b>04 · Harness and context engineering</b></a>. What a harness is made of, and how to budget a context window.</li>
+<li><a href="lessons/0005-tools-mcp-sandboxes-subagents.html"><b>05 · Tools, MCP, sandboxes, subagents</b></a>. Tools are where most agent failures start.</li>
+<li><a href="lessons/0007-evals-error-analysis.html"><b>07 · Evals I: error analysis</b></a>. Error analysis comes before any automated eval.</li>
+<li><a href="lessons/0008-evals-binary-judges.html"><b>08 · Evals II: binary evals and judges</b></a>. Turn the failure taxonomy into binary evals and a validated judge.</li>
+<li><a href="lessons/0009-evals-agents-ci-gates.html"><b>09 · Evals III: agent evals and CI gates</b></a>. Agent-level evals, and where they run: CI and production.</li>
+<li><a href="lessons/0017-capacity-planning-scaling.html"><b>17 · Capacity planning and scaling</b></a>. GPU sizing with TTFT, TPOT and throughput. Builds on your KV-cache knowledge.</li>
+<li><a href="lessons/0018-cost-latency-engineering.html"><b>18 · Cost and latency engineering</b></a>. The cost levers, with the maths.</li>
+<li><a href="lessons/0016-hosting-topologies.html"><b>16 · Hosting topologies</b></a>. Where the model runs, per customer profile.</li>
+<li><a href="lessons/0006-rag-in-production.html"><b>06 · RAG in production</b></a>. Diagnose RAG by failure point. Builds on LLM101 RAG.</li>
+<li><a href="lessons/0011-hallucination-management.html"><b>11 · Hallucination management</b></a>. Mitigations and abstention-aware scoring.</li>
+<li><a href="lessons/0014-security-prompt-injection.html"><b>14 · Security: prompt injection</b></a>. Prompt injection and the lethal trifecta.</li>
+<li><a href="lessons/0012-observability-monitoring.html"><b>12 · Observability and monitoring</b></a>. Traces, spans and alerts.</li>
+<li><a href="lessons/0010-benchmarks-critical-reading.html"><b>10 · Benchmarks, read critically</b></a>. Reading model cards and benchmarks without being fooled.</li>
+</ol>
+<h3>Before the business interview</h3>
+<ol start="15">
+<li><a href="lessons/0002-discovery-pov-scoping.html"><b>02 · Discovery and PoV scoping</b></a>. Success criteria and a kill criterion for a PoV.</li>
+<li><a href="lessons/0003-roi-value-realization.html"><b>03 · ROI and value realization</b></a>. The business case: baseline, cost per task, break-even.</li>
+<li><a href="lessons/0019-customization-decision-tree.html"><b>19 · Customization</b></a>. Which customization a customer ask really needs.</li>
+<li><a href="lessons/0015-guardrails-human-in-the-loop.html"><b>15 · Guardrails and human-in-the-loop</b></a>. Where a person must approve, and why executives care.</li>
+<li><a href="lessons/0013-auditability-governance.html"><b>13 · Auditability and governance</b></a>. What a regulated customer will ask to see.</li>
+<li><a href="lessons/0020-llmops-lifecycle.html"><b>20 · LLMOps lifecycle</b></a>. Running it after launch: versions, canaries, rollbacks, postmortems.</li>
+</ol>
+<h3>Last</h3>
+<ol start="21">
+<li><a href="lessons/0021-capstone-design-review.html"><b>21 · Capstone: deployment design review</b></a>. Put it together: one design doc, defended out loud in 15 minutes.</li>
+</ol>
+</section>
+<p class="ask">Stuck on anything? Ask your teacher (the agent) a follow-up question in the session.</p>
+</main>
+</div>
+<script src="assets/index-progress.js"></script>
+</body>
+</html>

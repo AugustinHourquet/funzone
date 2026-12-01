@@ -1,0 +1,11 @@
+/* norm-lab: LayerNorm vs RMSNorm side by side. Uses course.css tokens. */
+.norm-lab { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); }
+.norm-lab .nl-ctl { display: grid; grid-template-columns: 7rem 1fr 3.5rem; gap: 0.4rem 0.8rem; align-items: center; font-size: 0.85rem; margin-bottom: 0.8rem; }
+.norm-lab .nl-ctl output { font-family: var(--mono); font-size: 0.75rem; text-align: right; }
+.norm-lab .nl-row { display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.8rem; align-items: center; margin: 0.35rem 0; }
+.norm-lab .nl-lab { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.norm-lab svg { width: 100%; height: 62px; display: block; }
+.norm-lab .nl-axis { stroke: var(--rule); stroke-width: 1; }
+.norm-lab .nl-in { fill: var(--muted); } .norm-lab .nl-ln { fill: var(--k); } .norm-lab .nl-rms { fill: var(--accent); }
+.norm-lab .nl-stats { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); margin: 0.6rem 0 0; line-height: 1.7; }
+.norm-lab .nl-stats b { color: var(--ink); font-weight: 600; }

@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customization decision tree</title>
+<link rel="stylesheet" href="../assets/course.css">
+<link rel="stylesheet" href="../assets/components.css">
+<link rel="stylesheet" href="../assets/quiz.css">
+</head>
+<body>
+<main>
+
+<p class="kicker"><a href="../index.html">AGENTS101</a> · Lesson 19 · ~15 min · <a href="../reference/glossary.html">glossary</a></p>
+<h1>Customization: prompt, context, fine-tune or distill</h1>
+<p class="subtitle">“Train it on our data” hides three different failures. Training is rarely the first lever.</p>
+
+<div class="win"><strong>Today's win:</strong> you route five customer asks through a decision tree to <a href="../reference/glossary.html#script">script</a>, prompt, context, fine-tune or distill, each with a reason naming the failure type: missing knowledge, inconsistent behavior, or cost and latency.</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds)
+    <span class="prompt">An insurer wants Mistral Large 4 fine-tuned on 3 million claim documents a month so it classifies them more cheaply. What do you test first? Does any training happen?</span>
+  </summary>
+  <p>Hold your guess. Section 06 answers it.</p>
+</details>
+
+<h2><span class="num">01</span>Three failures, three levers</h2>
+<p>This course uses <strong>customization</strong>, by convention, for any change to how a <a href="../reference/glossary.html#model">model</a> behaves on a customer's task: prompt, context, fine-tuning, distillation or custom training.</p>
+<p>OpenAI's accuracy guide splits the work on two axes. Context optimization is for when “the model lacks contextual knowledge because it wasn't in its training set”; it maximizes <strong>response accuracy</strong>. LLM optimization fixes inconsistent results and formatting; it maximizes <strong>consistency of behavior</strong>.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+<p>This course adds a third failure: quality is met, but cost or latency is too high at volume.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Failure type</th><th>What error analysis shows</th><th>First lever</th><th>Escalation</th></tr></thead>
+  <tbody>
+    <tr><td>Missing knowledge</td><td>Wrong or missing facts, stale data, no citation</td><td><a href="../reference/glossary.html#tool">Tool</a>, long prompt or <a href="../reference/glossary.html#rag">RAG</a></td><td>None: not fine-tuning</td></tr>
+    <tr><td>Inconsistent behavior</td><td>Wrong format, schema, tone or category boundary</td><td>Prompt</td><td>Fine-tune</td></tr>
+    <tr><td>Cost or latency</td><td>Quality met; bill or delay too high</td><td>Smaller model, same prompt</td><td>Distill</td></tr>
+  </tbody>
+</table>
+</div>
+<p>You cannot tell which row you are in without <a href="../reference/glossary.html#error-analysis">error analysis</a> on real <a href="../reference/glossary.html#trace">traces</a>.</p>
+
+<h2><span class="num">02</span>Start with the prompt</h2>
+<p><strong>Prompt engineering</strong> is wording the instructions and examples within one call; it is the narrow part of <a href="../reference/glossary.html#context-engineering">context engineering</a>.</p>
+<p>OpenAI: “Prompt engineering is typically the best place to start”.<sup class="cite"><a href="#ref-1">1</a></sup> Mistral's fine-tuning guide, now deprecated, agrees: “It's generally recommended to start with prompt engineering, as it's faster and less resource-intensive.”<sup class="cite"><a href="#ref-3">3</a></sup> Its legacy API guide adds: “For some applications, a system prompt is the best solution for an aligned model behavior.”<sup class="cite"><a href="#ref-4">4</a></sup></p>
+<p>Prompting has a gate. Anthropic's guide presumes “A clear definition of the success criteria for your use case” and “Some ways to empirically test against those criteria”.<sup class="cite"><a href="#ref-12">12</a></sup> That is a <a href="../reference/glossary.html#success-criterion">success criterion</a> and an <a href="../reference/glossary.html#eval">eval</a>. It also notes that “you can sometimes improve latency and cost more easily by choosing a different model.”<sup class="cite"><a href="#ref-12">12</a></sup></p>
+
+<h2><span class="num">03</span>Knowledge goes in context, not in weights</h2>
+<p>Ovadia et al. compared unsupervised fine-tuning with RAG on knowledge-intensive tasks: “RAG consistently outperforms it, both for existing knowledge encountered during training and entirely new knowledge.”<sup class="cite"><a href="#ref-7">7</a></sup> Gekhman et al. found that “large language models struggle to acquire new factual knowledge through fine-tuning.” New facts were learned slowly and, once learned, increased <a href="../reference/glossary.html#hallucination">hallucination</a>.<sup class="cite"><a href="#ref-8">8</a></sup></p>
+<p class="sidenote">Mistral's deprecated page says fine-tuning can “teach new facts and information”, but its examples (advanced tools, complicated workflows) are behavior.<sup class="cite"><a href="#ref-3">3</a></sup> Follow the research.</p>
+<p>Inside the context branch, pick by the shape of the data:</p>
+<ul>
+  <li><strong>Live or per-request data</strong> (prices, positions): a tool call at run time.</li>
+  <li><strong>Static corpus that fits the <a href="../reference/glossary.html#context-window">context window</a></strong>: a long prompt with a <a href="../reference/glossary.html#prefix-cache">prefix cache</a>. Anthropic, for Claude in September 2024: under 200,000 tokens (about 500 pages), include the whole knowledge base; prompt caching cuts “latency by &gt; 2x and costs by up to 90%”.<sup class="cite"><a href="#ref-11">11</a></sup> One vendor, one model: if it fits, try it first.</li>
+  <li><strong>Larger corpus</strong>: RAG.</li>
+</ul>
+
+<h2><span class="num">04</span>What fine-tuning and distillation are for</h2>
+<p><strong>Fine-tuning</strong> is further training of a model's weights on task examples so it behaves differently on that task. OpenAI: it is the lever “if the issues causing incorrect answers are due to consistency/behavior and not context”.<sup class="cite"><a href="#ref-1">1</a></sup> Supervised fine-tuning fits classification, “Generating content in a specific format” and fixing instruction-following failures.<sup class="cite"><a href="#ref-2">2</a></sup> It lets you supply more examples “than could fit within the context window of a single request.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>LoRA</strong> is a fine-tuning method that freezes the base weights and trains small low-rank matrices; on GPT-3 175B it can “reduce the number of trainable parameters by 10,000 times”, and GPU memory by 3 times.<sup class="cite"><a href="#ref-10">10</a></sup></p>
+<p><strong>Distillation</strong> is training a smaller student model on a larger teacher's outputs so it matches the teacher on one task at lower cost or latency.<sup class="cite"><a href="#ref-9">9</a></sup><sup class="cite"><a href="#ref-3">3</a></sup> OpenAI: “You can train a smaller, cheaper, faster model to excel at a particular task where a larger model is not cost-effective.”<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<p><strong>The market in November 2026.</strong> “OpenAI is winding down the fine-tuning platform”, with no date given.<sup class="cite"><a href="#ref-2">2</a></sup> Mistral's fine-tuning pages are marked deprecated.<sup class="cite"><a href="#ref-3">3</a></sup> Mistral now sells Forge, a training engagement (vendor announcement, 17 March 2026; no price).<sup class="cite"><a href="#ref-5">5</a></sup> Fine-tuning today means LoRA on a self-hosted open-weight model or a vendor engagement (lesson 20), not an API call.</p>
+
+<h2><span class="num">05</span>The decision tree</h2>
+<p>Course construction from sections 01 to 04, not a sourced diagram. Ask in order; stop at the first answer.</p>
+<ol start="0">
+  <li><strong>Is there a success criterion and an eval, and have you read the failures?</strong> No: build those first (lessons 2 and 7).</li>
+  <li><strong>Can a script do it?</strong> Yes: script.</li>
+  <li><strong>Does it fail on missing knowledge?</strong> Tool for live data, long prompt if the corpus fits, RAG if not. Not fine-tuning.</li>
+  <li><strong>Does it fail on behavior</strong> (format, schema, tone, instruction-following, a category boundary)? Prompt first: instructions, few-shot examples, structured output. Fine-tune only when prompting plateaus on the eval, the task is stable, and labelled examples exceed what fits in a prompt.</li>
+  <li><strong>Is quality met but cost or latency too high?</strong> Smaller model with the same prompt first (lesson 18). Distill only if it misses the bar and the saving beats the build cost (lesson 3).</li>
+  <li><strong>Fluency in a whole private domain across many tasks, after steps 2 to 4 failed?</strong> Custom training as a vendor engagement. Rare and expensive.</li>
+</ol>
+<p>Combinations are normal: RAG for facts plus a prompted or fine-tuned model for format.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<h2><span class="num">06</span>Worked example</h2>
+<div class="callout">
+  <span class="label">Illustrative</span>
+  <p>Volumes, token counts, pass rates, overhead and build cost are illustrative. Only the per-token prices are sourced: Mistral docs, USD, read 2026-11-12.<sup class="cite"><a href="#ref-6">6</a></sup> Prices change.</p>
+</div>
+<p><strong>Read the ask.</strong> “Classify correctly” is behavior; “more cheaply” is cost. The documents are the input, not a knowledge gap.</p>
+<p><strong>Check the evidence.</strong> Error analysis on 200 Large 4 traces: 96% match the claims team's labels; misses are ambiguous categories. Cost is the failure.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Model (2,000 in, 50 out)</th><th>Per document</th><th>Per month, 3M documents</th></tr></thead>
+  <tbody>
+    <tr><td>Mistral Large 4 ($0.7 / $2.1 per M)</td><td>$0.001505</td><td>$4,515.00</td></tr>
+    <tr><td>Mistral Small 4 ($0.15 / $0.6 per M)</td><td>$0.00033</td><td>$990.00</td></tr>
+    <tr><td>Ministral 3 8B ($0.15 / $0.15 per M)</td><td>$0.0003075</td><td>$922.50</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Cheapest lever first.</strong> Run the same prompt and eval on Small 4 and Ministral 3 8B. Say Small 4 scores 94%, Ministral 89%. If 94% meets the criterion, stop: $3,525 a month saved, no training.</p>
+<p><strong>Distill only if the small model misses.</strong> Label 20,000 past claims with Large 4 ($30.10), audit a sample, train the student, re-run the eval. Compare the student with untuned Small 4, not Large 4: it saves $67.50 a month before overhead (hosting, evals, retraining). Once overhead is counted, no <a href="../reference/glossary.html#break-even">break-even</a> exists. Distillation pays when the price gap is large, volume very high, or latency or self-hosting forces a small model.</p>
+<p><strong>Answer:</strong> no training yet. Test a smaller model with the same prompt this week.</p>
+<p><strong>Try it.</strong> Defaults compare Large 4 with a distilled Ministral 3 8B; then set the current model to Small 4 ($0.15 / $0.6).</p>
+<div id="calc"></div>
+<details class="recall">
+  <summary>Check <span class="prompt">Predict the payback for both settings first.</span></summary>
+  <p>Defaults: saving $3,092.50 a month, payback 8.1 months. Against Small 4: $990.00 against $922.50 + $500 = $1,422.50, a loss of $432.50 a month. Payback never. The default comparison flatters distillation.</p>
+</details>
+
+<h2><span class="num">07</span>Practice: five customer asks</h2>
+<p>Scenarios are illustrative. Name the failure type before you click.</p>
+<div id="practice"></div>
+
+<h2><span class="num">08</span>Quiz</h2>
+<div id="quiz"></div>
+
+<h2><span class="num">09</span>Your customization decision (5 minutes)</h2>
+<p>Take one ask you have heard: ARES, a customer, or the practice above. Copy it to your teacher.</p>
+<div id="sheet"></div>
+<details class="recall">
+  <summary>Model answer <span class="prompt">Fill yours first. ARES example; numbers are illustrative.</span></summary>
+  <ol>
+    <li><strong>Ask.</strong> “Fine-tune Mistral on our annual reports so it extracts EBITDA correctly.”</li>
+    <li><strong>Criterion and eval.</strong> Yes: 40 held-out reports, field accuracy ≥ 95% by code check.</li>
+    <li><strong>Failure type.</strong> Not missing knowledge: the values are in the report. Inconsistent behavior: 41 of 50 EBITDA misses take reported instead of adjusted EBITDA, or mix thousands and millions.</li>
+    <li><strong>Cheapest lever.</strong> Prompt: define adjusted EBITDA and the unit rule in the system prompt, add three few-shot examples, enforce a schema with a <code>unit</code> field.</li>
+    <li><strong>Escalation.</strong> If accuracy plateaus below 95% after two prompt iterations: LoRA fine-tune of a small open-weight model on about 2,000 analyst-checked extractions. Owner: data engineering; retrain on each base-model change.</li>
+    <li><strong>Business check.</strong> Not needed if step 4 meets the criterion.</li>
+    <li><strong>To the customer.</strong> “The model has the numbers; it is choosing the wrong one. We'll fix that with clearer instructions this week and only train if the measured accuracy stalls.”</li>
+  </ol>
+  <p>Self-check. Did you name the failure type with evidence? Is step 4 cheaper than step 5? Would your sentence make sense to someone who does not know what fine-tuning is?</p>
+</details>
+
+<div class="exec">
+  <span class="label">Say it to an executive</span>
+  <p>Most requests to “train the model on our data” are really requests for the model to look things up, and looking things up is cheaper, faster to update and easier to audit than training. We change the instructions first, give the model your documents second, and train only when measured results show the cheaper options have stopped improving. When we do train, it is to make outputs consistent or to make a smaller, cheaper model match a large one, and only when the savings pay for the work.</p>
+</div>
+
+<div class="deepdive">
+  <span class="label">Deep-dive question</span>
+  <p class="question">A regulated customer insists on fine-tuning an open-weight model on 10 years of its annual reports so that the model “knows” their numbers, and wants to self-host it. What do you recommend, why, and how do you measure the outcome?</p>
+  <details class="recall">
+    <summary>Model answer <span class="prompt">Answer out loud first.</span></summary>
+    <ul>
+      <li><strong>Separate the two needs.</strong> Knowing the numbers is a knowledge need. Self-hosting is a hosting constraint (lesson 16). Neither requires fine-tuning.</li>
+      <li><strong>Knowledge: the evidence is against fine-tuning.</strong> RAG “consistently outperforms” unsupervised fine-tuning on seen and new knowledge,<sup class="cite"><a href="#ref-7">7</a></sup> and fine-tuning on new facts is slow and raises hallucination.<sup class="cite"><a href="#ref-8">8</a></sup> For a regulated customer RAG adds two things: each value carries a source page (lesson 13), and a restatement is a re-index, not a retraining run. A fine-tuned model cannot say where a number came from.</li>
+      <li><strong>Measure it.</strong> Build the eval first:<sup class="cite"><a href="#ref-12">12</a></sup> held-out questions with gold values from the reports, scored by code on value, unit and period, plus a silent-error rate. Run prompt-only, long prompt (if one company's reports fit the context window) and RAG on the same self-hosted base model.</li>
+      <li><strong>Where fine-tuning fits.</strong> If after RAG the remaining failures are behavior (schema, fiscal-period convention, units) and prompting has plateaued, a LoRA fine-tune on labelled extraction examples is reasonable on self-hosted weights: the issue is “consistency/behavior and not context”.<sup class="cite"><a href="#ref-1">1</a></sup><sup class="cite"><a href="#ref-10">10</a></sup> Combine: RAG for facts, fine-tune for format.</li>
+      <li><strong>Cost and lifecycle.</strong> A fine-tuned model adds training runs, a model registry, regression evals on every base-model upgrade and a retraining cadence (lesson 20). Put that in the business case (lesson 3).</li>
+    </ul>
+  </details>
+</div>
+
+<div class="source">
+  <span class="tag">Read</span>
+  <span class="title"><a href="https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy">“Optimizing LLM Accuracy”</a>, OpenAI API docs</span>
+  <span class="why">The clearest statement of the two axes and the prompt-first order. Undated; OpenAI is winding down its fine-tuning platform, so read it for the reasoning.</span>
+</div>
+
+<p class="ask">Stuck or curious? Ask your teacher (the agent) a follow-up question. Paste a real customer ask and have it challenge your routing.</p>
+
+<div class="references">
+  <ol>
+    <li id="ref-1">OpenAI, <a href="https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy">“Optimizing LLM Accuracy”</a>, API docs, undated, read 2026-11-12. “LLM optimization context”; “Prompt engineering”; “Fine-tuning”; “All of the above”.</li>
+    <li id="ref-2">OpenAI, <a href="https://developers.openai.com/api/docs/guides/model-optimization">“Model optimization”</a>, API docs, undated, read 2026-11-12. Notice at top; fine-tuning section; fine-tuning methods table (paraphrased except the quoted item).</li>
+    <li id="ref-3">Mistral AI, <a href="https://docs.mistral.ai/resources/deprecated/finetuning">“Fine-tuning”</a>, docs, Deprecated features, undated, read 2026-11-12. “Fine-tuning vs. Prompting”; “Common use cases”; deprecation banner.</li>
+    <li id="ref-4">Mistral AI, <a href="https://docs.mistral.ai/resources/deprecated/customization">“Fine-tuning API (legacy)”</a>, docs, deprecated, undated, read 2026-11-12. Step 4; deprecation banner.</li>
+    <li id="ref-5">Mistral AI, <a href="https://mistral.ai/news/forge/">“Introducing Forge”</a>, 17 Mar 2026. Vendor announcement; cited only for what Mistral offers.</li>
+    <li id="ref-6">Mistral AI, <a href="https://docs.mistral.ai/inference/pricing">docs pricing page</a>, read 2026-11-12. Generalist models table, USD shown. Prices change. The page lists no fine-tuning, training or Forge price.</li>
+    <li id="ref-7">Ovadia, Brief, Mishaeli and Elisha, <a href="https://arxiv.org/abs/2312.05934">“Fine-Tuning or Retrieval? Comparing Knowledge Injection in LLMs”</a>, arXiv 2312.05934, v3 30 Jan 2024. Abstract only was read.</li>
+    <li id="ref-8">Gekhman, Yona, Aharoni, Eyal, Feder, Reichart and Herzig, <a href="https://arxiv.org/abs/2405.05904">“Does Fine-Tuning LLMs on New Knowledge Encourage Hallucinations?”</a>, arXiv 2405.05904, v3 1 Oct 2024. Abstract only was read; findings paraphrased.</li>
+    <li id="ref-9">Hinton, Vinyals and Dean, <a href="https://arxiv.org/abs/1503.02531">“Distilling the Knowledge in a Neural Network”</a>, arXiv 1503.02531, 9 Mar 2015. Abstract, paraphrased.</li>
+    <li id="ref-10">Hu et al., <a href="https://arxiv.org/abs/2106.09685">“LoRA: Low-Rank Adaptation of Large Language Models”</a>, arXiv 2106.09685, v2 16 Oct 2021. Abstract.</li>
+    <li id="ref-11">Anthropic, <a href="https://www.anthropic.com/news/contextual-retrieval">“Introducing Contextual Retrieval”</a>, 19 Sep 2024. “A note on simply using a longer prompt”. Vendor figures for Claude.</li>
+    <li id="ref-12">Anthropic, <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview">“Prompt engineering overview”</a>, Claude platform docs, undated, read 2026-11-12. “Before prompt engineering”; “When to prompt engineer”.</li>
+  </ol>
+</div>
+
+<nav class="lesson-nav">
+  <a href="0018-cost-latency-engineering.html">← Previous: cost and latency engineering</a>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="0020-llmops-lifecycle.html">Next: LLMOps lifecycle →</a>
+</nav>
+
+</main>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/calculator.js"></script>
+<script src="../assets/worksheet.js"></script>
+<script>
+/* Distill-or-not: current model vs distilled student plus its monthly overhead. */
+function distillCase(v) {
+  var cur = (v.in_tok * v.p_in_cur + v.out_tok * v.p_out_cur) / 1e6;
+  var stu = (v.in_tok * v.p_in_stu + v.out_tok * v.p_out_stu) / 1e6;
+  var monthCur = v.tasks * cur;
+  var monthStu = v.tasks * stu + v.overhead;
+  var saving = monthCur - monthStu;
+  return { cur: cur, stu: stu, monthCur: monthCur, monthStu: monthStu, saving: saving,
+           payback: saving > 0 ? v.build / saving : NaN };
+}
+
+Calc.mount(document.getElementById("calc"), {
+  inputs: [
+    { key: "tasks", label: "Tasks per month", value: 3000000, min: 0, step: 100000, unit: "illustrative" },
+    { key: "in_tok", label: "Input tokens per task", value: 2000, min: 0, step: 100, unit: "illustrative" },
+    { key: "out_tok", label: "Output tokens per task", value: 50, min: 0, step: 10, unit: "illustrative" },
+    { key: "p_in_cur", label: "Current model input price", value: 0.7, min: 0, step: 0.05, unit: "USD/M · Mistral Large 4, read 2026-11-12" },
+    { key: "p_out_cur", label: "Current model output price", value: 2.1, min: 0, step: 0.05, unit: "USD/M · Mistral Large 4, read 2026-11-12" },
+    { key: "p_in_stu", label: "Student input price", value: 0.15, min: 0, step: 0.05, unit: "USD/M · Ministral 3 8B, read 2026-11-12" },
+    { key: "p_out_stu", label: "Student output price", value: 0.15, min: 0, step: 0.05, unit: "USD/M · Ministral 3 8B, read 2026-11-12" },
+    { key: "build", label: "One-off build cost of distillation", value: 25000, min: 0, step: 1000, unit: "USD · illustrative" },
+    { key: "overhead", label: "Monthly overhead of the student (hosting, evals, retraining)", value: 500, min: 0, step: 50, unit: "USD · illustrative" }
+  ],
+  outputs: [
+    { label: "Cost per task, current model",
+      compute: function (v) { return distillCase(v).cur; },
+      format: Calc.fmt.money("USD", 6) },
+    { label: "Cost per task, student",
+      compute: function (v) { return distillCase(v).stu; },
+      format: Calc.fmt.money("USD", 6) },
+    { label: "Monthly cost, current model",
+      compute: function (v) { return distillCase(v).monthCur; },
+      format: Calc.fmt.money("USD") },
+    { label: "Monthly cost, student with overhead",
+      compute: function (v) { return distillCase(v).monthStu; },
+      format: Calc.fmt.money("USD") },
+    { label: "Monthly saving",
+      compute: function (v) { return distillCase(v).saving; },
+      format: Calc.fmt.money("USD"),
+      state: function (x) { return x > 0 ? "good" : "bad"; } },
+    { label: "Payback",
+      compute: function (v) { return distillCase(v).payback; },
+      format: function (x) { return isFinite(x) ? x.toFixed(1) + " months" : "never"; },
+      state: function (x) { return isFinite(x) && x <= 12 ? "good" : "bad"; } }
+  ]
+});
+
+Classify.mount(document.getElementById("practice"), {
+  id: "lesson-0019-routing",
+  categories: [
+    { key: "script", label: "Script" },
+    { key: "prompt", label: "Prompt" },
+    { key: "context", label: "Context: tool, long prompt or RAG" },
+    { key: "finetune", label: "Fine-tune" },
+    { key: "distill", label: "Smaller model, then distill" }
+  ],
+  items: [
+    { text: "<strong>Private bank:</strong> “Fine-tune a model on our 2,000 credit policies so analysts can ask it questions.” The policies change monthly.",
+      answer: "context",
+      explain: "Missing knowledge that changes monthly and needs citations. RAG; fine-tuning adds facts poorly. If the policies fit the context window (say 150k tokens), try a long prompt with a prefix cache first." },
+    { text: "<strong>Asset manager:</strong> “Our extraction JSON has inconsistent field names and units in 8% of reports. Fine-tune it.”",
+      answer: "prompt",
+      explain: "Inconsistent behavior. Fix with a strict schema, structured output and few-shot examples, and measure on the eval before considering fine-tuning." },
+    { text: "<strong>Insurer:</strong> “Large 4 classifies our 3M claims a month well, but it is too expensive.”",
+      answer: "distill",
+      explain: "Quality met; cost is the failure. Try Small 4 or Ministral 3 8B with the same prompt. Distill only if it misses the bar and the saving pays back." },
+    { text: "<strong>Treasury desk:</strong> “We want the agent to know today's FX rates and our live positions.”",
+      answer: "context",
+      explain: "Missing knowledge that changes per request. It enters through a tool call at run time, not through training or a static index." },
+    { text: "<strong>Audit firm:</strong> “Our prompted model writes audit memos in house style only 70% of the time, after three prompt rewrites. We have 3,000 partner-approved memos.”",
+      answer: "finetune",
+      explain: "Inconsistent behavior; prompting has plateaued on a measured rate; the task is stable; the examples exceed what fits in a prompt. LoRA on an open-weight model, or a vendor engagement: the provider-API route is closing." }
+  ]
+});
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "lesson-0019",
+  questions: [
+    { q: "An extraction model must answer from a bank's 2,000 internal credit policies, updated monthly. Which lever fits?",
+      options: [
+        "Fine-tuning on the policies, so it memorises them",
+        "Distilling a larger model, so answers become cheaper",
+        "Rewriting tone rules and examples in the prompts",
+        "RAG over the policies, since knowledge is missing"
+      ],
+      answer: 3,
+      explain: "Missing knowledge belongs in context. RAG beat unsupervised fine-tuning for both seen and new knowledge, and the policies change monthly." },
+    { q: "The model outputs the right values but uses inconsistent field names in 8% of documents. What do you try first?",
+      options: [
+        "A strict schema, structured output and few-shot examples",
+        "Fine-tuning now, because formatting is a behavior issue",
+        "RAG over previously approved outputs, copying field names",
+        "Bigger model, since format errors signal low capacity"
+      ],
+      answer: 0,
+      explain: "It is a behavior failure, so prompting comes first. Fine-tune only if prompting plateaus on the eval." },
+    { q: "Why is fine-tuning a weak way to add new facts, according to the research cited?",
+      options: [
+        "Training data must be English, so foreign documents fail",
+        "Providers delete all tuned weights after only thirty days",
+        "Models learn new facts slowly, and then hallucinate more",
+        "Facts need longer context windows than models can offer"
+      ],
+      answer: 2,
+      explain: "Gekhman et al.: examples with new facts are learned more slowly, and once learned they increase hallucination." },
+    { q: "Large 4 meets the quality bar but costs too much at 3 million documents a month. What is the first step?",
+      options: [
+        "Distill Large 4 into a small student model now",
+        "Same prompt and eval, run on a smaller model",
+        "Move documents into a RAG index to cut tokens",
+        "Fine-tune Large 4 on all of the past claims"
+      ],
+      answer: 1,
+      explain: "Quality is met, so cost is the failure. A smaller model with the same prompt needs no training. In the worked example Small 4 saves $3,525 a month if it meets the bar." },
+    { q: "Lesson 7. Before choosing any customization lever, what comes first?",
+      options: [
+        "Running a public benchmark and comparing the scores",
+        "Fine-tuning a small model and checking its accuracy",
+        "Reading traces by hand and grouping the failures",
+        "Writing a judge prompt that scores every output"
+      ],
+      answer: 2,
+      explain: "Error analysis: reading traces, noting what went wrong and grouping the notes into failure categories. It tells you which failure type you face." },
+    { q: "Lesson 3. A distillation project costs $25,000 to build and saves $3,092.50 a month. Which number decides whether it is worth doing?",
+      options: ["Retrieval quality", "Break-even month", "Peak throughput", "TTFT percentile"],
+      answer: 1,
+      explain: "$25,000 &divide; $3,092.50 = 8.1, so break-even falls in month 9. Compare that with how long the task and the base model will stay stable." }
+  ]
+});
+
+Worksheet.mount(document.getElementById("sheet"), {
+  id: "lesson-0019-customization-decision",
+  title: "Customization decision",
+  fields: [
+    { key: "ask", label: "1. The ask, in the customer's words", hint: "Quote it.", rows: 2 },
+    { key: "criterion", label: "2. Success criterion and eval in place?", hint: "Yes or no. If no: stop and build them.", rows: 1 },
+    { key: "failure", label: "3. Failure type, from error analysis", hint: "Missing knowledge, inconsistent behavior, or cost/latency too high. Evidence, e.g. “41 of 50 misses are wrong field names”.", rows: 3 },
+    { key: "lever", label: "4. Cheapest lever that targets this failure", hint: "Script, prompt, tool, long prompt or RAG.", rows: 2 },
+    { key: "escalation", label: "5. Escalation, only if step 4 plateaus on the eval", hint: "Fine-tune, distill or custom training, and what it needs: labelled examples, hosting, retraining owner.", rows: 3 },
+    { key: "business", label: "6. Business check", hint: "Monthly saving or quality gain vs build cost → break-even in N months.", rows: 1 },
+    { key: "sentence", label: "7. One sentence to the customer", hint: "No jargon.", rows: 2 }
+  ]
+});
+</script>
+</body>
+</html>

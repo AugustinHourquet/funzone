@@ -1,0 +1,42 @@
+{
+  "_note": "Recorded-style fixtures for the fake model client. Token counts and latencies are DESIGN VALUES chosen for the lab, not measurements of any real model. Latency rule: 400 ms + 20 ms per output token. tool_result_tokens is the design size of the tool result that the call triggers; it is re-sent as input on the next call.",
+  "workflow/A_standard": [
+    {"usage": {"input_tokens": 1150, "output_tokens": 120}, "latency_ms": 2800, "content": {"revenue_amount": 1250.0, "revenue_currency": "USD", "period_end": "2026-06-30", "net_income_eur": 84.0, "net_debt_eur": 430.0}},
+    {"usage": {"input_tokens": 300, "output_tokens": 90}, "latency_ms": 2200, "content": {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0}}
+  ],
+  "workflow/B_derived": [
+    {"usage": {"input_tokens": 1150, "output_tokens": 120}, "latency_ms": 2800, "content": {"revenue_amount": 1250.0, "revenue_currency": "USD", "period_end": "2026-06-30", "net_income_eur": 84.0, "net_debt_eur": null}},
+    {"usage": {"input_tokens": 300, "output_tokens": 90}, "latency_ms": 2200, "content": {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": null}}
+  ],
+  "workflow/C_tool_error": [
+    {"usage": {"input_tokens": 1150, "output_tokens": 120}, "latency_ms": 2800, "content": {"revenue_amount": 1250.0, "revenue_currency": "USD", "period_end": "2026-06-28", "net_income_eur": 84.0, "net_debt_eur": 430.0}}
+  ],
+  "agent/A_standard": [
+    {"usage": {"input_tokens": 500, "output_tokens": 40}, "latency_ms": 1200, "tool_call": {"name": "read_report", "arguments": {}}, "tool_result_tokens": 900},
+    {"usage": {"input_tokens": 1440, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-30"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1530, "output_tokens": 50}, "latency_ms": 1400, "tool_call": {"name": "calculator", "arguments": {"expressions": ["1250.0 * 0.92"]}}, "tool_result_tokens": 20},
+    {"usage": {"input_tokens": 1600, "output_tokens": 130}, "latency_ms": 3000, "content": {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0}}
+  ],
+  "agent/B_derived": [
+    {"usage": {"input_tokens": 500, "output_tokens": 40}, "latency_ms": 1200, "tool_call": {"name": "read_report", "arguments": {}}, "tool_result_tokens": 900},
+    {"usage": {"input_tokens": 1440, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "search_report", "arguments": {"query": "net debt"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1530, "output_tokens": 50}, "latency_ms": 1400, "tool_call": {"name": "read_section", "arguments": {"section": "note_14"}}, "tool_result_tokens": 400},
+    {"usage": {"input_tokens": 1980, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-30"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 2070, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "calculator", "arguments": {"expressions": ["1250.0 * 0.92", "640.0 - 210.0"]}}, "tool_result_tokens": 20},
+    {"usage": {"input_tokens": 2150, "output_tokens": 140}, "latency_ms": 3200, "content": {"revenue_eur": 1150.0, "net_income_eur": 84.0, "net_debt_eur": 430.0}}
+  ],
+  "agent/C_tool_error": [
+    {"usage": {"input_tokens": 500, "output_tokens": 40}, "latency_ms": 1200, "tool_call": {"name": "read_report", "arguments": {}}, "tool_result_tokens": 900},
+    {"usage": {"input_tokens": 1440, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1530, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1620, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1710, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1800, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1890, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 1980, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 2070, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 2160, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 2250, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30},
+    {"usage": {"input_tokens": 2340, "output_tokens": 60}, "latency_ms": 1600, "tool_call": {"name": "get_fx_rate", "arguments": {"currency": "USD", "date": "2026-06-28"}}, "tool_result_tokens": 30}
+  ]
+}

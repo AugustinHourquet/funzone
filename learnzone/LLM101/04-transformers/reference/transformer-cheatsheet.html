@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transformer Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">The Transformer · Reference</p>
+<h1>Decoder-only transformer cheat sheet</h1>
+<p class="subtitle">Shapes, block layout, and the three counting formulas.</p>
+
+<section class="card">
+  <h2>The forward pass, with shapes</h2>
+<pre>ids            (T,)
+x = wte[ids] + pos            (T, d)       residual stream starts here
+repeat L times:
+    x = x + Attn(Norm(x))     (T, d)       causal; scores (heads, T, T)
+    x = x + MLP(Norm(x))      (T, d)       d -> 4d -> d, per token
+x = Norm(x)                   (T, d)       final norm (pre-norm only)
+logits = x @ wte.T            (T, V)       unembedding, often tied
+next token = sample(logits[-1])</pre>
+  <p>Only attention mixes positions. Row <var>i</var> of the logits predicts token <var>i</var>+1.</p>
+  <p class="from">Lesson <a href="../lessons/0001-one-decoder-block.html">01</a> · source: <a href="https://github.com/karpathy/nanoGPT/blob/master/model.py">nanoGPT model.py</a></p>
+</section>
+
+<section class="card">
+  <h2>Pre-norm vs post-norm</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Post-norm</th><th>Pre-norm</th></tr>
+    <tr><td>Update</td><td><var>x</var> ← Norm(<var>x</var> + Sub(<var>x</var>))</td><td><var>x</var> ← <var>x</var> + Sub(Norm(<var>x</var>))</td></tr>
+    <tr><td>Used by</td><td>original Transformer</td><td>nanoGPT; Llama 2 (RMSNorm)</td></tr>
+    <tr><td>Training</td><td>large gradients near output at init; needs warm-up</td><td>well-behaved gradients at init</td></tr>
+    <tr><td>Final norm</td><td>not needed</td><td>needed</td></tr>
+  </table>
+  </div>
+  <p class="from">sources: <a href="https://arxiv.org/abs/1706.03762">Vaswani 2017</a>, <a href="https://arxiv.org/abs/2002.04745">Xiong 2020</a>, <a href="https://arxiv.org/abs/2307.09288">Llama 2</a></p>
+</section>
+
+<section class="card">
+  <h2>Encoder vs decoder vs encoder-decoder</h2>
+  <ul>
+    <li><b>Encoder-decoder</b> (original): unmasked encoder; masked decoder plus cross-attention (queries from decoder, keys and values from encoder).</li>
+    <li><b>Decoder-only</b> (GPT-2, Llama): masked self-attention + MLP only; next-token prediction.</li>
+    <li><b>Encoder-only</b> (BERT-style): unmasked; for embedding and classification. (General knowledge, not sourced in the lessons.)</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>Parameters</h2>
+  <p class="math">block ≈ 4d² (attention) + 8d² (MLP) = 12d² &nbsp;&nbsp; total ≈ 12·L·d² + V·d (tied)</p>
+  <p>Untied unembedding: add another <var>V</var>·<var>d</var>. Learned positions: add <var>n</var><sub>ctx</sub>·<var>d</var>. Gated MLP (3 matrices): 3·<var>d</var>·<var>d</var><sub>ff</sub>. GQA shrinks only <var>W</var><sub>k</sub>, <var>W</var><sub>v</sub>. Kaplan’s <var>N</var> excludes embeddings.</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Model</th><th>Config</th><th>Total</th></tr>
+    <tr><td>GPT-2 small</td><td>d 768 · L 12 · h 12 · V 50257 · ctx 1024 · tied · biases</td><td>124,439,808 (blocks 85.05 M)</td></tr>
+    <tr><td>Llama 2 7B</td><td>d 4096 · L 32 · h 32 · d<sub>ff</sub> 11008 · V 32000 · untied · no bias</td><td>6,738,415,616</td></tr>
+  </table>
+  </div>
+  <p class="from">Lesson <a href="../lessons/0002-counting-parameters-and-flops.html">02</a> · totals are our arithmetic from the configs · sources: <a href="https://arxiv.org/abs/2001.08361">Kaplan 2020</a>, <a href="https://huggingface.co/openai-community/gpt2/blob/main/config.json">GPT-2 config</a>, <a href="https://huggingface.co/NousResearch/Llama-2-7b-hf/blob/main/config.json">Llama 2 7B config</a></p>
+</section>
+
+<section class="card">
+  <h2>FLOPs</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>What</th><th>Rule</th><th>Why</th></tr>
+    <tr><td>Forward, per token</td><td>2<var>N</var></td><td>multiply-add = 2 FLOPs per weight</td></tr>
+    <tr><td>Train, per token</td><td>6<var>N</var></td><td>forward 2<var>N</var> + backward ≈ 4<var>N</var></td></tr>
+    <tr><td>Train, total</td><td>6<var>ND</var></td><td><var>D</var> = tokens seen</td></tr>
+    <tr><td>Generate, per token</td><td>2<var>N</var></td><td>forward only; memory-bound in practice</td></tr>
+  </table>
+  </div>
+  <p>Example: 7B × 2 T tokens ≈ 8 × 10<sup>22</sup> FLOPs. One generated token ≈ 14 GFLOP. Ignored: attention over context, 2<var>n</var><sub>layer</sub><var>n</var><sub>ctx</sub><var>d</var><sub>attn</sub> per token forward (Kaplan). A100 bf16 peak: 312 TFLOPS.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2001.08361">Kaplan 2020 §2.1</a>, <a href="https://github.com/karpathy/nanoGPT/blob/master/model.py">nanoGPT estimate_mfu</a>, <a href="https://arxiv.org/abs/2307.09288">Llama 2 Table 1</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <ul>
+    <li><em>“A decoder-only LLM embeds tokens into a residual stream of shape (T, d); each block adds attention and MLP outputs to it, using pre-norm; a final norm and unembedding give (T, V) logits, and the last row predicts the next token.”</em></li>
+    <li><em>“Each block is about 12d² parameters, so a model is about 12·L·d² plus embeddings.”</em></li>
+    <li><em>“Training costs about 6 FLOPs per parameter per token, inference about 2, because backward is twice forward.”</em></li>
+    <li><em>“Causality check: change a future token and confirm earlier logits do not move.”</em></li>
+  </ul>
+</section>
+
+</main>
+</body>
+</html>

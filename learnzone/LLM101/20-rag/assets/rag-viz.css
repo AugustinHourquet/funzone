@@ -1,0 +1,33 @@
+/* rag-viz.css: styles for Chunker and Fusion widgets (rag-viz.js). Uses course.css variables. */
+.rv { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); font-size: 0.9rem; }
+.rv-controls { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; align-items: center; margin-bottom: 0.8rem; font-family: var(--mono); font-size: 0.74rem; }
+.rv-controls label { display: flex; align-items: center; gap: 0.5rem; }
+.rv-controls input[type=range] { width: 8rem; accent-color: var(--accent); }
+.rv-controls b { min-width: 1.6rem; display: inline-block; }
+.rv-stats { font-family: var(--mono); font-size: 0.74rem; color: var(--muted); margin-top: 0.7rem; }
+.rv-stats .good { color: var(--good); font-weight: 600; }
+.rv-stats .bad { color: var(--bad); font-weight: 600; }
+
+/* chunker: one row per chunk, one cell per word */
+.rv-rows { overflow-x: auto; padding-bottom: 0.3rem; }
+.rv-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 3px; white-space: nowrap; }
+.rv-row .lab { font-family: var(--mono); font-size: 0.66rem; color: var(--muted); width: 3.2rem; flex: none; }
+.rv-cells { display: flex; gap: 1px; }
+.rv-cell { width: 11px; height: 14px; border-radius: 2px; background: var(--rule); opacity: 0.35; }
+.rv-cell.in { background: var(--k); opacity: 1; }
+.rv-cell.ov { background: var(--q); opacity: 1; }
+.rv-cell.key { outline: 1.5px solid var(--accent); outline-offset: 0; }
+.rv-text { margin-top: 0.8rem; font-size: 0.84rem; line-height: 1.7; }
+.rv-text .w { padding: 0 1px; border-radius: 2px; }
+.rv-text .w.key { background: var(--accent-soft); }
+.rv-legend { font-size: 0.74rem; color: var(--muted); margin-top: 0.4rem; }
+.rv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 0.25rem 0 0.7rem; vertical-align: -1px; }
+
+/* fusion: three columns */
+.rv-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; }
+.rv-col h4 { margin: 0 0 0.4rem; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.rv-item { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.15rem 0.45rem; margin-bottom: 2px; border-radius: 3px; background: var(--bg); font-family: var(--mono); font-size: 0.76rem; }
+.rv-item .n { color: var(--muted); }
+.rv-item.top { border-left: 3px solid var(--accent); }
+.rv-bar { height: 3px; background: var(--accent); border-radius: 2px; margin: 0 0.45rem 4px; }
+@media (max-width: 560px) { .rv-cols { grid-template-columns: 1fr; } }

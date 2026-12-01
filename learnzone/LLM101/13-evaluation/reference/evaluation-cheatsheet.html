@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluation Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">Evaluation · Reference</p>
+<h1>Evaluation cheat sheet</h1>
+<p class="subtitle">Formulas, definitions and interview one-liners from lessons 1 and 2.</p>
+
+<section class="card">
+  <h2>Perplexity</h2>
+  <p class="math">PPL = exp( −(1/<var>t</var>) Σ log <var>p</var>(<var>x</var><sub>i</sub> | <var>x</var><sub>&lt;i</sub>) ) = exp(cross-entropy)</p>
+  <p>Lower is better; uniform 1/8 per token gives 8. Counts <em>tokens</em>, so it is tokenizer-dependent: more, smaller tokens means lower PPL for the same total probability. Compare across tokenizers per word or per character. Protocol matters: chunked 19.44 vs sliding window 16.44 (GPT-2 large, WikiText-2).</p>
+<pre>ppl      = exp(-mean(logprobs))
+word_ppl = exp(-sum(logprobs) / n_words)</pre>
+  <p class="from">Lesson <a href="../lessons/0001-automatic-evaluation.html">01</a> · source: <a href="https://huggingface.co/docs/transformers/perplexity">HF Transformers, “Perplexity”</a></p>
+</section>
+
+<section class="card">
+  <h2>Benchmarks and scoring</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Family</th><th>Example</th><th>Metric</th></tr>
+    <tr><td>Multiple-choice knowledge</td><td>MMLU, 57 tasks</td><td>accuracy (chance 25%)</td></tr>
+    <tr><td>Math word problems</td><td>GSM8K, 8.5K problems</td><td>final-answer exact match</td></tr>
+    <tr><td>Code</td><td>HumanEval, 164 problems</td><td>pass@k via unit tests</td></tr>
+  </table>
+  </div>
+  <p><b>Log-likelihood scoring</b>: pick the option with highest probability (MMLU letters A-D); needs log-probs; deterministic. <b>Generative scoring</b>: model writes, you parse or execute; works with API-only models (<code>generate_until</code>). Harness metrics: <code>acc</code>, <code>acc_norm</code> (length-normalised). Few-shot: <code>num_fewshot</code>; prompt format alone swung accuracy up to 76 points, so quote shots + format + scoring mode.</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2009.03300">MMLU</a>, <a href="https://github.com/EleutherAI/lm-evaluation-harness">lm-evaluation-harness</a>, <a href="https://arxiv.org/abs/2310.11324">Sclar et al.</a></p>
+</section>
+
+<section class="card">
+  <h2>pass@k (unbiased)</h2>
+  <p class="math">pass@<var>k</var> = 1 − C(<var>n</var>−<var>c</var>, <var>k</var>)/C(<var>n</var>, <var>k</var>) = 1 − ∏<sub><var>i</var>=<var>n</var>−<var>c</var>+1</sub><sup><var>n</var></sup> (1 − <var>k</var>/<var>i</var>)</p>
+  <p><var>n</var> samples, <var>c</var> pass; return 1 if <var>n</var>−<var>c</var> &lt; <var>k</var>. Codex paper uses <var>n</var> = 200. Not the same as 1 − (1 − <var>c</var>/<var>n</var>)<sup><var>k</var></sup> (biased). Hand check: <var>n</var>=5, <var>c</var>=2 gives 0.4, 0.7, 0.9, 1.0 for <var>k</var>=1..4.</p>
+  <p class="from">Exercise: <code>exercises/l0001_perplexity_passk.py</code> · source: <a href="https://arxiv.org/abs/2107.03374">Chen et al. (2021)</a></p>
+</section>
+
+<section class="card">
+  <h2>When a score lies</h2>
+  <ul>
+    <li><b>Contamination</b>: test data in training. GSM1k (fresh, matched set): drops up to 8% for some models, many frontier models minimal.</li>
+    <li><b>Saturation</b>: top models bunch near the ceiling; gaps fall inside the noise.</li>
+    <li><b>Format sensitivity</b>: prompt template and shot count are part of the metric.</li>
+  </ul>
+  <p class="from">source: <a href="https://arxiv.org/abs/2405.00332">Zhang et al. (2024)</a></p>
+</section>
+
+<section class="card">
+  <h2>Elo and Bradley-Terry</h2>
+  <p class="math"><var>E</var><sub>A</sub> = 1/(1 + 10<sup>(<var>R</var><sub>B</sub>−<var>R</var><sub>A</sub>)/400</sup>) &nbsp;&nbsp; <var>R</var><sub>A</sub> ← <var>R</var><sub>A</sub> + <var>K</var>(<var>S</var><sub>A</sub> − <var>E</var><sub>A</sub>)</p>
+  <p class="math"><var>P</var>(<var>m</var> beats <var>m′</var>) = 1/(1 + <var>e</var><sup>ξ<sub>m′</sub>−ξ<sub>m</sub></sup>)</p>
+  <p>200 points = 76% expected. Elo is online, so battle order matters. BT is fitted to all votes by maximum likelihood (minimise cross-entropy), gives confidence intervals; Arena switched to it. 1 BT unit ≈ 174 Elo points. Hand check: A wins 3 of 4 gives ξ gap ln 3 = 1.0986 = 190.8 Elo points. Chatbot Arena paper: &gt;240K votes, sandwich CIs.</p>
+  <p class="from">Lesson <a href="../lessons/0002-evals-from-real-failures.html">02</a> · sources: <a href="https://arxiv.org/abs/2403.04132">Chiang et al. (2024)</a>, <a href="https://en.wikipedia.org/wiki/Elo_rating_system">Elo</a></p>
+</section>
+
+<section class="card">
+  <h2>LLM-as-a-judge</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Bias</th><th>Mitigation</th></tr>
+    <tr><td>Position (favours first/second)</td><td>swap order; count only consistent wins</td></tr>
+    <tr><td>Verbosity (longer wins)</td><td>length-aware rubric</td></tr>
+    <tr><td>Self-preference</td><td>judge from a different model family</td></tr>
+  </table>
+  </div>
+  <p>Strong judges: &gt;80% agreement with humans, about the human-human level. Also: reference-guided judging, chain-of-thought. Always audit a judge against human labels (precision and recall, not just agreement).</p>
+  <p class="from">sources: <a href="https://arxiv.org/abs/2306.05685">Zheng et al. (2023)</a>, <a href="https://hamel.dev/blog/posts/evals/">Husain</a></p>
+</section>
+
+<section class="card">
+  <h2>Your own eval set</h2>
+  <ol>
+    <li>Look at real traces (remove friction from reading them).</li>
+    <li>Error analysis: note each failure, group into failure modes, count.</li>
+    <li>Turn modes into tests: code assertions, or binary pass/fail judge with critique.</li>
+    <li>Audit the judge against human labels.</li>
+    <li>Add every new production failure.</li>
+  </ol>
+  <p class="from">sources: <a href="https://hamel.dev/blog/posts/evals/">Husain, “Your AI Product Needs Evals”</a>, <a href="https://hamel.dev/blog/posts/field-guide/">Field Guide</a></p>
+</section>
+
+<section class="card">
+  <h2>Error bars</h2>
+  <p class="math">SE = √( <var>p</var>(1−<var>p</var>)/<var>n</var> ) &nbsp;&nbsp; 95% CI = <var>p</var> ± 1.96·SE</p>
+  <p>70% on 100 items: ±9 points. Width ∝ 1/√<var>n</var>. Bootstrap: resample items with replacement, take accuracy of each resample, use the 2.5th and 97.5th percentiles. Compare two models with a paired difference (smaller SE); use clustered SEs for grouped questions (up to ~3× larger).</p>
+<pre>idx   = rng.integers(0, n, size=(n_boot, n))
+means = correct[idx].mean(axis=1)
+lo, hi = np.percentile(means, [2.5, 97.5])</pre>
+  <p class="from">Exercise: <code>exercises/l0002_elo_bootstrap.py</code> · source: <a href="https://arxiv.org/abs/2411.00640">Adding Error Bars to Evals</a></p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liner</h2>
+  <p><em>“Perplexity is exp of the average token NLL, so only compare it across models that share a tokenizer. Benchmarks like MMLU, GSM8K and HumanEval each have a scoring mode and failure modes: contamination, saturation, prompt sensitivity. For open-ended behaviour I use pairwise preferences fitted with Bradley-Terry or an audited LLM judge, build task evals from real failures, and put confidence intervals on every number.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KL in LLM Training</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<link rel="stylesheet" href="../../assets/quiz.css">
+<link rel="stylesheet" href="../assets/kl-estimators.css">
+</head>
+<body>
+<main>
+
+<p class="kicker">KL Divergence · Lesson 02 · ~30 min · <a href="../reference/kl-divergence-cheatsheet.html">cheat sheet</a></p>
+<h1>KL in LLM training: leash, estimator, teacher</h1>
+<p class="subtitle">Where KL appears in RLHF and distillation, which direction, and how it is computed from samples.</p>
+
+<div class="win">
+  <strong>Today’s win:</strong> explain which KL the RLHF penalty is and why it is written per token, define the estimators <em>k1, k2, k3</em> and say which to use, and say why reverse KL is used for distilling generative models.
+</div>
+
+<details class="recall">
+  <summary>Predict first (30 seconds, no peeking)
+    <span class="prompt">In RLHF you sample responses from the policy you are training, and also want to stay close to a frozen reference model. From lesson 1: which KL can you average over <em>your own samples</em>, KL(policy‖ref) or KL(ref‖policy)?</span>
+  </summary>
+  <p>Hold your guess. Section 01 answers it.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">01</span>The leash: a per-token KL penalty</h2>
+
+<p>InstructGPT fine-tunes the SFT model with PPO against a reward model. The authors “add a per-token KL penalty from the SFT model at each token to mitigate over-optimization of the reward model.”<sup class="cite"><a href="#ref-1">1</a></sup> Their objective (Eq. 2) is:</p>
+
+<p class="math">objective(φ) = E<sub>(x,y)∼π<sub>φ</sub></sub>[ r<sub>θ</sub>(x,y) − β log( π<sub>φ</sub>(y|x) / π<sup>SFT</sup>(y|x) ) ] + γ E<sub>x∼pretrain</sub>[ log π<sub>φ</sub>(x) ]</p>
+
+<p>Read the first term. The expectation is over responses <em>y sampled from the policy</em> π<sub>φ</sub>, and the penalty is the log-ratio policy over reference. By the lesson 1 definition, that is E<sub>y∼π</sub>[log π/π<sup>SFT</sup>] = <b>KL(policy ‖ reference)</b>: the <b>reverse</b> direction (expectation under the model being trained). β sets its strength.<sup class="cite"><a href="#ref-1">1</a></sup></p>
+
+<div class="callout">
+  <span class="label">Why this direction (the reasoning)</span>
+  <ul>
+    <li><b>It is computable from rollouts you already have.</b> You sample responses from the policy to get rewards anyway, so the log-ratio at each sampled token is free. Forward KL(ref‖policy) would need samples from the reference.</li>
+    <li><b>It is the “stay where the reference is plausible” direction.</b> Reverse KL punishes the policy for putting mass where the reference has little, but not for dropping some of the reference’s modes (lesson 1). That is what you want from a leash: no wandering into text the reference finds absurd.</li>
+  </ul>
+  <p>These two points are derived from the definitions, not quoted from the paper, which states the objective but not a justification for the direction.</p>
+</div>
+
+<p><b>Why per token.</b> A response’s log-probability is a sum over its tokens, log π(y|x) = Σ<sub>t</sub> log π(y<sub>t</sub> | x, y<sub>&lt;t</sub>). So the sequence-level penalty is the sum, over the response’s tokens, of (log π − log π<sup>ref</sup>) at each <em>sampled</em> token. In code, that is one reward-shaping term per token: <code>beta * (logp_policy - logp_ref)</code>, shape <code>(B, T)</code>, summed over <code>T</code>.
+You will write exactly this in the exercise.</p>
+
+<p>One systems note, again from reasoning rather than a source: the reference model scores the whole sampled response in a single parallel pass over all tokens, like <a href="../../01-kv-caching/lessons/0002-prefill-and-decode.html">prefill in the KV-caching course</a>, not token by token like decode.</p>
+
+<!-- ======================================================= -->
+<h2><span class="num">02</span>Estimating KL from samples: k1, k2, k3</h2>
+
+<p>In the per-token case you do not sum over the vocabulary. You have one sampled token and two log-probs. Schulman’s note asks: given samples x ∼ q and the ability to evaluate q(x) and p(x), how do you estimate KL(q‖p)? He defines r = p(x)/q(x) and three estimators:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<div class="table-wrap">
+<table>
+  <tr><th>Estimator</th><th>Formula</th><th>Bias</th><th>Variance</th></tr>
+  <tr><td>k1</td><td>−log r</td><td>none</td><td>high: negative for about half of the samples although KL ≥ 0</td></tr>
+  <tr><td>k2</td><td>(log r)² / 2</td><td>biased</td><td>low; always ≥ 0</td></tr>
+  <tr><td>k3</td><td>(r − 1) − log r</td><td>none</td><td>low; always ≥ 0</td></tr>
+</table>
+</div>
+
+<p><b>Mapping to RLHF.</b> Samples come from the policy, so q = π<sub>policy</sub> and p = π<sub>ref</sub>. Then log r = log π<sub>ref</sub> − log π<sub>policy</sub>, and <b>k1 = log π<sub>policy</sub> − log π<sub>ref</sub></b>. That is exactly the per-token term in the InstructGPT objective: the standard penalty is the k1 estimator.</p>
+
+<p><b>Why each behaves as it does.</b></p>
+<ul>
+  <li><b>k1</b> is unbiased because E<sub>q</sub>[log q/p] is the definition of KL. It is noisy because single samples can be negative.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+  <li><b>k2</b> is biased, but its expectation is an f-divergence, and “all f-divergences with differentiable f look like KL divergence up to second order when q is close to p.” So the bias is tiny when the distributions are close and grows as they separate.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+  <li><b>k3</b> is k1 plus a control variate, (r − 1), which has expectation zero under q (E<sub>q</sub>[r] = 1). Because log x ≤ x − 1, the sum is never negative: it is the vertical distance between log and its tangent at 1.<sup class="cite"><a href="#ref-2">2</a></sup></li>
+</ul>
+
+<p>Schulman’s Gaussian experiment, with q = N(0,1) and 10 million samples:<sup class="cite"><a href="#ref-2">2</a></sup></p>
+<div class="table-wrap">
+<table>
+  <tr><th>p</th><th>true KL</th><th>k1 std/true</th><th>k2 bias/true, std/true</th><th>k3 bias/true, std/true</th></tr>
+  <tr><td>N(0.1, 1)</td><td>0.005</td><td>20</td><td>0.002, 1.42</td><td>0, 1.42</td></tr>
+  <tr><td>N(1, 1)</td><td>0.5</td><td>2</td><td>0.25, 1.73</td><td>0, 1.7</td></tr>
+</table>
+</div>
+
+<p>The pattern: when the policy is close to the reference (the usual RLHF regime, small KL), k1 is very noisy relative to its target, k2 is nearly unbiased, and k3 is unbiased and quiet. Schulman’s verdict: k3 “appears to be a strictly better estimator” than k2 on this experiment.<sup class="cite"><a href="#ref-2">2</a></sup></p>
+
+<p><b>Lab.</b> Pick a pair of categorical distributions and a sample size n, then draw 2,000 independent estimates. Compare each estimator’s average with the exact value, and note the spread.</p>
+
+<figure>
+  <div id="lab"></div>
+  <figcaption>Each estimate is the average of n single-sample values. “Bias / true” is (mean − exact) / exact; “std / true” is the spread of the 2,000 estimates divided by the exact KL. Try n = 1 and n = 100 on both pairs.</figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">Scope warning</span>
+  Everything above is about estimating the KL <em>value</em>. Whether the gradient of an estimator is an unbiased gradient of the KL is a separate question that matters when the penalty sits inside the loss. This course does not cover it, and I have not verified a source for it, so do not claim it in an interview.
+</div>
+
+<!-- ======================================================= -->
+<h2><span class="num">03</span>KL in distillation: forward or reverse?</h2>
+
+<p>In knowledge distillation a small student q<sub>θ</sub> imitates a teacher p. Standard distillation fits the student to the teacher’s token distributions, which MiniLLM describes as minimising approximately the forward KL, KL[p‖q<sub>θ</sub>], “which forces q<sub>θ</sub> to cover all modes of p.”<sup class="cite"><a href="#ref-3">3</a></sup>
+Per token, that is cross-entropy against the teacher’s <em>soft</em> distribution: by lesson 1, the same as forward KL up to the constant H(p).</p>
+
+<p>MiniLLM’s argument: for open-ended generation, the teacher’s distribution has many more modes than the small student can express. Forward KL then “causes q<sub>θ</sub> to assign unreasonably high probabilities to the void regions of p,” which yields “very unlikely samples under p during free-run generation.” Their fix is reverse KL[q<sub>θ</sub>‖p], so the student “avoids learning too many long-tail variants” and focuses on correctness.<sup class="cite"><a href="#ref-3">3</a></sup></p>
+
+<p>This is the lesson 1 figure with LLM names: teacher = bimodal target, student = single Gaussian.</p>
+
+<div class="table-wrap">
+<table>
+  <tr><th></th><th>Forward KL(p‖q<sub>θ</sub>)</th><th>Reverse KL(q<sub>θ</sub>‖p)</th></tr>
+  <tr><td>Samples from</td><td>teacher (or its full distribution)</td><td>the student itself</td></tr>
+  <tr><td>Student behaviour</td><td>covers every mode, smears into voids</td><td>commits to major modes</td></tr>
+  <tr><td>Cost</td><td>simple supervised loss</td><td>on-policy sampling and policy-gradient optimisation<sup class="cite"><a href="#ref-3">3</a></sup></td></tr>
+</table>
+</div>
+
+<p>MiniLLM reports the student losing little diversity: on DollyEval the distinct-4-gram score is 99.0 against 99.3 for the teacher.<sup class="cite"><a href="#ref-3">3</a></sup> That is one evaluation set; it is evidence, not a law.</p>
+
+<span class="sidenote">Same idea, two places: the RLHF penalty and MiniLLM both put the expectation under the model being trained, and both rely on sampling from it. That is why both are reverse KL and both need rollouts.</span>
+
+<!-- ======================================================= -->
+<h2><span class="num">04</span>Temperature: softening the teacher</h2>
+
+<p>Hinton et al. introduce distillation by raising “the temperature of the final softmax until the cumbersome model produces a suitably soft set of targets,” then training the student at the same high temperature.<sup class="cite"><a href="#ref-4">4</a></sup>
+With logits z, the softmax at temperature T is exp(z<sub>i</sub>/T) / Σ<sub>j</sub> exp(z<sub>j</sub>/T). Higher T flattens it. Soft targets carry more information per example than hard labels: “when the soft targets have high entropy, they provide much more information per training case than hard targets.”<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<figure>
+  <div id="temp"></div>
+  <figcaption>Fixed teacher logits [5, 3, 2, 0]. Drag T. The student matches this softened distribution with a KL / cross-entropy loss.</figcaption>
+</figure>
+
+<p>One detail worth remembering: the gradients from the soft targets scale as 1/T², so Hinton et al. multiply that loss by T² when mixing it with a hard-label loss, keeping the relative weights stable as T changes.<sup class="cite"><a href="#ref-4">4</a></sup></p>
+
+<!-- ======================================================= -->
+<h2><span class="num">05</span>Check yourself</h2>
+<p>The first two questions revisit <a href="0001-kl-definition-and-direction.html">lesson 1</a>.</p>
+<div id="quiz"></div>
+
+<!-- ======================================================= -->
+<h2><span class="num">06</span>Say it out loud</h2>
+
+<details class="recall">
+  <summary>Interview drill 1
+    <span class="prompt">“What is the KL penalty in RLHF? Which direction, and why per token?”</span>
+  </summary>
+  <p><b>A strong answer:</b> The reward is reduced by β times the log-ratio of the policy to the frozen reference at each generated token. Averaged over the policy’s own samples, that is KL(policy‖reference), the reverse direction. It keeps the policy from drifting into text the reference finds implausible while chasing reward-model score. It is per token because a response’s log-probability is a sum over tokens, and the sampled-token log-ratio is cheap: one forward pass of each model.</p>
+  <p><b>Likely follow-up:</b> <em>“Why not forward KL?”</em> It would need samples from the reference, and it would push the policy to cover all of the reference’s modes rather than stay in the high-probability ones.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 2
+    <span class="prompt">“What are k1, k2, k3, and which would you use?”</span>
+  </summary>
+  <p><b>A strong answer:</b> They are Monte-Carlo estimators of KL(q‖p) from samples of q, with r = p/q. k1 = −log r is unbiased but noisy, with negative samples. k2 = ½(log r)² is low-variance but biased. k3 = (r−1) − log r is unbiased, never negative, and low-variance, because it adds a zero-mean control variate to k1. When the KL is small, k3 is the better default. The RLHF penalty in InstructGPT is k1.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 3
+    <span class="prompt">“Forward or reverse KL for distilling an LLM, and what is the trade-off?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Standard distillation is forward KL: the student covers all of the teacher’s modes, but a small student cannot represent them all, so it spreads mass onto low-quality text. MiniLLM uses reverse KL, which commits to the teacher’s major modes and gives better generations. The cost is on-policy training: sampling from the student and optimising with policy gradients.</p>
+</details>
+
+<details class="recall">
+  <summary>Interview drill 4
+    <span class="prompt">“What does temperature do in distillation?”</span>
+  </summary>
+  <p><b>A strong answer:</b> Dividing the logits by T before the softmax flattens the teacher’s distribution, exposing how it ranks the wrong answers (more information per example than a near-one-hot target). The student is trained against it at the same T, and the soft-target loss is scaled by T² to keep its gradient size comparable.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">07</span>Prove it in NumPy</h2>
+
+<p>Open <code>exercises/l0002_kl_estimators.py</code>. Part A: implement <code>kl_estimators(logr)</code>, returning k1, k2, k3 from a <code>(N,)</code> array of log-ratios. The checker then draws thousands of sample sets from a pair of categorical distributions and prints bias and spread for each. Part B: implement <code>kl_penalty(logp_policy, logp_ref, beta)</code>, the RLHF per-response penalty, from <code>(B, T)</code> arrays.</p>
+
+<pre>uv run python learnzone/LLM101/12-kl-divergence/exercises/l0002_kl_estimators.py</pre>
+
+<p>You’re done when every line prints <code>OK</code>. Compare the table it prints with the lab above.</p>
+
+<details class="recall">
+  <summary>Hint 1</summary>
+  <p>Compute <code>r = np.exp(logr)</code> once. Then k1 is <code>-logr</code>, k2 is <code>0.5 * logr**2</code>, and k3 is <code>(r - 1) - logr</code>. Return the three arrays as a tuple.</p>
+</details>
+<details class="recall">
+  <summary>Hint 2</summary>
+  <p>For Part B, subtract the two <code>(B, T)</code> arrays, sum over tokens with <code>axis=1</code> to get shape <code>(B,)</code>, and multiply by <code>beta</code>.</p>
+</details>
+<details class="recall">
+  <summary>Reference solution (try first!)</summary>
+<pre>def kl_estimators(logr):
+    r = np.exp(logr)
+    return -logr, 0.5 * logr**2, (r - 1) - logr
+
+def kl_penalty(logp_policy, logp_ref, beta):
+    return beta * (logp_policy - logp_ref).sum(axis=1)</pre>
+</details>
+
+<details class="recall">
+  <summary>After you pass: one reflection
+    <span class="prompt">In the checker’s run, k2’s bias is negative. In Schulman’s Gaussian example it was positive. What does that tell you about the bias of k2?</span>
+  </summary>
+  <p>Its sign and size depend on the pair of distributions. Its only guarantee is that it matches KL to second order when q is close to p, so treat it as “approximately right for small KL,” not as a consistently over- or under-estimating quantity.</p>
+</details>
+
+<!-- ======================================================= -->
+<h2><span class="num">08</span>Read next</h2>
+
+<div class="source">
+  <span class="tag">Primary</span>
+  <a class="title" href="http://joschu.net/blog/kl-approx.html">John Schulman, “Approximating KL Divergence” (2020)</a>
+  <span class="why">A five-minute read and the source of k1, k2, k3. It ends with the PyTorch snippet behind the table above. Re-run it for your own p and q.</span>
+</div>
+
+<p class="ask">Something unclear, or want to go deeper? Ask me, your teacher, in the chat. For example: “walk me through the control-variate argument for k3” or “quiz me again on lessons 1 and 2.”</p>
+
+<section class="references">
+  <h3>References</h3>
+  <ol>
+    <li id="ref-1">Ouyang, L. et al. (2022). <a href="https://arxiv.org/abs/2203.02155">“Training language models to follow instructions with human feedback.”</a> arXiv:2203.02155, §3.5 Models, paragraph “Reinforcement learning (RL)”, Eq. 2.</li>
+    <li id="ref-2">Schulman, J. (2020). <a href="http://joschu.net/blog/kl-approx.html">“Approximating KL Divergence.”</a> Blog post. (He writes KL[q,p] = E<sub>x∼q</sub>[log q/p] and r = p/q.)</li>
+    <li id="ref-3">Gu, Y., Dong, L., Wei, F., Huang, M. (2023). <a href="https://arxiv.org/abs/2306.08543">“MiniLLM: On-Policy Distillation of Large Language Models.”</a> arXiv:2306.08543, §1–2 and Table 3.</li>
+    <li id="ref-4">Hinton, G., Vinyals, O., Dean, J. (2015). <a href="https://arxiv.org/abs/1503.02531">“Distilling the Knowledge in a Neural Network.”</a> arXiv:1503.02531, §1–2.</li>
+  </ol>
+</section>
+
+<nav class="lesson-nav">
+  <a href="0001-kl-definition-and-direction.html">← 01 KL definition and direction</a>
+  <a href="../reference/kl-divergence-cheatsheet.html">↗ KL divergence cheat sheet</a>
+</nav>
+
+</main>
+
+<script src="../assets/kl-estimators.js"></script>
+<script src="../../assets/quiz.js"></script>
+<script>
+KLEstimators.mount(document.getElementById("lab"));
+
+(function () {  // temperature widget: softmax(z / T) as bars
+  var z = [5, 3, 2, 0], root = document.getElementById("temp");
+  root.innerHTML = '<label style="font-family:var(--mono);font-size:0.78rem">T = <b id="tv">1.0</b> <input id="ts" type="range" min="0.5" max="8" step="0.1" value="1" style="accent-color:var(--accent)"></label><div id="tb" style="font-family:var(--mono);font-size:0.78rem;margin-top:0.6rem"></div>';
+  function draw() {
+    var T = parseFloat(document.getElementById("ts").value), e = z.map(function (v) { return Math.exp(v / T); });
+    var s = e.reduce(function (a, b) { return a + b; }), p = e.map(function (v) { return v / s; });
+    var H = -p.reduce(function (a, b) { return a + b * Math.log(b); }, 0);
+    document.getElementById("tv").textContent = T.toFixed(1);
+    document.getElementById("tb").innerHTML = p.map(function (v, i) {
+      return "<div>token " + (i + 1) + " (z=" + z[i] + ") " + '<span style="display:inline-block;height:0.8em;background:var(--accent);vertical-align:middle;width:' + (v * 60).toFixed(1) + '%"></span> ' + v.toFixed(3) + "</div>";
+    }).join("") + "<div style='color:var(--muted);margin-top:0.3rem'>entropy " + H.toFixed(2) + " nats (max " + Math.log(z.length).toFixed(2) + ")</div>";
+  }
+  document.getElementById("ts").addEventListener("input", draw); draw();
+})();
+
+Quiz.mount(document.getElementById("quiz"), {
+  id: "kl-lesson-0002",
+  questions: [
+    {
+      q: "Which identity shows that cross-entropy training is forward-KL minimisation? (Lesson 1)",
+      options: [
+        "H(P,Q) = H(Q) + KL(P‖Q)",
+        "H(P,Q) = H(P) − KL(P‖Q)",
+        "H(P,Q) = H(P) + KL(P‖Q)",
+        "H(P,Q) = H(P) + KL(Q‖P)"
+      ],
+      answer: 2,
+      explain: "H(P,Q) = H(P) + KL(P‖Q), with P the data. H(P) does not depend on the model Q, so minimising cross-entropy over Q minimises forward KL(P‖Q)."
+    },
+    {
+      q: "Which direction penalises a model for ignoring one of the target’s modes? (Lesson 1)",
+      options: [
+        "Forward KL, expectation under P",
+        "Reverse KL, expectation under Q",
+        "Both directions penalise it equally",
+        "Neither one ever penalises it"
+      ],
+      answer: 0,
+      explain: "Forward KL(P‖Q) averages over samples from the target P. Samples from the ignored mode have Q ≈ 0 and so a huge −log Q. Reverse KL averages over Q’s samples and never visits the ignored mode."
+    },
+    {
+      q: "The RLHF penalty averages the policy-to-reference log-ratio over policy samples. Which KL is that?",
+      options: [
+        "KL(reference‖policy), the forward direction",
+        "Symmetrised average of both directions",
+        "Jensen–Shannon divergence via mixtures",
+        "KL(policy‖reference), the reverse direction"
+      ],
+      answer: 3,
+      explain: "E<sub>y∼π</sub>[log π/π<sup>ref</sup>] is KL(π‖π<sup>ref</sup>): expectation under the policy, which is the model being trained. That direction can be estimated from the rollouts you already generate."
+    },
+    {
+      q: "Samples come from q. Which estimator of KL(q‖p) is both unbiased and never negative?",
+      options: [
+        "Only k1",
+        "Only k3",
+        "Only k2",
+        "All three"
+      ],
+      answer: 1,
+      explain: "k1 = −log r is unbiased but goes negative. k2 = (log r)²/2 is never negative but biased. k3 = (r−1) − log r is unbiased and non-negative, since log x ≤ x − 1."
+    },
+    {
+      q: "Why does Schulman call k1 the high-variance estimator?",
+      options: [
+        "It squares the log-ratio, amplifying noise",
+        "It needs samples from both distributions",
+        "It is negative for many samples",
+        "It ignores samples from the policy"
+      ],
+      answer: 2,
+      explain: "KL is always positive, yet single k1 values are negative for about half the samples, so the average only converges slowly. In his small-KL Gaussian test, k1’s standard deviation was 20 times the true KL."
+    },
+    {
+      q: "MiniLLM swaps forward-KL distillation for reverse KL mainly to…",
+      options: [
+        "avoid mass on low-probability teacher regions",
+        "speed up training with no sampling",
+        "match teacher logits exactly at temperature",
+        "cover every mode of teacher text"
+      ],
+      answer: 0,
+      explain: "A small student cannot cover all of the teacher’s modes. Forward KL then smears mass into void regions and produces unlikely text; reverse KL commits to the major modes. It costs on-policy sampling, so it does not speed training up."
+    },
+    {
+      q: "Raising the softmax temperature T on the teacher’s logits makes its soft targets…",
+      options: [
+        "sharper, with lower entropy",
+        "unchanged, only rescaled gradients",
+        "identical to the hard labels",
+        "flatter, with higher entropy"
+      ],
+      answer: 3,
+      explain: "Dividing logits by T before the softmax flattens the distribution, raising its entropy and revealing how the teacher ranks wrong answers. That extra information is why soft targets help the student."
+    }
+  ]
+});
+</script>
+</body>
+</html>

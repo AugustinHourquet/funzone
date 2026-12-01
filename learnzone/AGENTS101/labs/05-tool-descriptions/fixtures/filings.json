@@ -1,0 +1,105 @@
+{
+  "_note": "Fictional companies and figures, made up for this lab. Page texts are short stand-ins; design_tokens is the size a real report page would have (a design value, not a measurement).",
+  "ACME SA": {
+    "currency": "EUR", "scale": "millions", "fiscal_year_end": "12-31",
+    "years": {
+      "2022": {
+        "line_items": {"revenue": 1598.0, "ebitda": 255.7, "net_income": 97.0, "net_debt": 498.6, "total_assets": 2700.0, "cash": 141.9},
+        "pages": [
+          {"page": 4, "section": "Highlights", "design_tokens": 2500,
+           "text": "Key figures, EUR millions. Revenue 1,598.0. EBITDA 255.7. Adjusted EBITDA 270.2 (before restructuring costs). Net income 97.0. Net debt 498.6. Total assets 2,700.0. Cash 141.9."}
+        ]
+      },
+      "2023": {
+        "line_items": {"revenue": 1712.0, "ebitda": 280.1, "net_income": 109.8, "net_debt": 455.3, "total_assets": 2810.0, "cash": 160.2},
+        "pages": [
+          {"page": 4, "section": "Highlights", "design_tokens": 2500,
+           "text": "Key figures, EUR millions. Revenue 1,712.0. EBITDA 280.1. Net income 109.8. Net debt 455.3. Total assets 2,810.0. Cash 160.2."},
+          {"page": 18, "section": "Business review", "design_tokens": 2500,
+           "text": "Orders were strong in every region. The order backlog at year end was EUR 2.1 billion (2022: EUR 1.9 billion), about 15 months of revenue."}
+        ]
+      },
+      "2024": {
+        "line_items": {"revenue": 1840.0, "ebitda": 301.5, "net_income": 122.4, "net_debt": 412.0, "total_assets": 2950.0, "cash": 188.0},
+        "pages": [
+          {"page": 4, "section": "Highlights", "design_tokens": 2500,
+           "text": "Key figures, EUR millions. Revenue 1,840.0. EBITDA 301.5. Net income 122.4. Net debt 412.0. Total assets 2,950.0. Cash 188.0."},
+          {"page": 31, "section": "People", "design_tokens": 2500,
+           "text": "The group had 6,420 employees at year end (2023: 6,180), in 14 countries."},
+          {"page": 87, "section": "Note 14 Net debt", "design_tokens": 2500,
+           "text": "Net debt is borrowings of EUR 600.0 million less cash of EUR 188.0 million: EUR 412.0 million."}
+        ]
+      }
+    }
+  },
+  "Brightwater plc": {
+    "currency": "GBP", "scale": "millions", "fiscal_year_end": "03-31",
+    "years": {
+      "2023": {
+        "line_items": {"revenue": 902.0, "ebitda": 128.6, "net_income": 47.1, "net_debt": 334.0, "total_assets": 1365.0, "cash": 70.2},
+        "pages": [
+          {"page": 6, "section": "Highlights", "design_tokens": 2500,
+           "text": "Year ended 31 March 2023, GBP millions. Revenue 902.0. EBITDA 128.6. Net income 47.1. Net debt 334.0. Total assets 1,365.0. Cash 70.2."}
+        ]
+      },
+      "2024": {
+        "line_items": {"revenue": 960.0, "ebitda": 141.0, "net_income": 52.3, "net_debt": 310.0, "total_assets": 1420.0, "cash": 75.5},
+        "pages": [
+          {"page": 6, "section": "Highlights", "design_tokens": 2500,
+           "text": "Year ended 31 March 2024, GBP millions. Revenue 960.0. EBITDA 141.0. Net income 52.3. Net debt 310.0. Total assets 1,420.0. Cash 75.5."},
+          {"page": 66, "section": "Note 19 Leases", "design_tokens": 2500,
+           "text": "Lease liabilities at 31 March 2024 were GBP 88.4 million (2023: GBP 91.0 million), mostly for stores and warehouses."}
+        ]
+      }
+    }
+  },
+  "Corvo SpA": {
+    "currency": "EUR", "scale": "thousands", "fiscal_year_end": "12-31",
+    "years": {
+      "2023": {
+        "line_items": {"revenue": 640900.0, "ebitda": 84100.0, "net_income": 37800.0, "net_debt": 131500.0, "total_assets": 941000.0, "cash": 49700.0},
+        "pages": [
+          {"page": 3, "section": "Highlights", "design_tokens": 2500,
+           "text": "Figures in EUR thousands. Revenue 640,900. EBITDA 84,100. Net income 37,800. Net debt 131,500. Total assets 941,000. Cash 49,700."}
+        ]
+      },
+      "2024": {
+        "line_items": {"revenue": 684200.0, "ebitda": 91300.0, "net_income": 41250.0, "net_debt": 120400.0, "total_assets": 990000.0, "cash": 55800.0},
+        "pages": [
+          {"page": 3, "section": "Highlights", "design_tokens": 2500,
+           "text": "Figures in EUR thousands. Revenue 684,200. EBITDA 91,300. Net income 41,250. Net debt 120,400. Total assets 990,000. Cash 55,800."},
+          {"page": 12, "section": "Shareholders", "design_tokens": 2500,
+           "text": "The board proposes a dividend of EUR 0.42 per share (2023: EUR 0.38 per share), payable in May."}
+        ]
+      }
+    }
+  },
+  "Delta Holdings Inc": {
+    "currency": "USD", "scale": "millions", "fiscal_year_end": "12-31",
+    "years": {
+      "2022": {
+        "line_items": {"revenue": 1985.0, "ebitda": 330.0, "net_income": 140.0, "net_debt": 610.0, "total_assets": 3400.0, "cash": 205.0},
+        "pages": [
+          {"page": 5, "section": "Highlights", "design_tokens": 2500,
+           "text": "USD millions. Revenue 1,985.0. EBITDA 330.0. Net income 140.0. Net debt 610.0. Total assets 3,400.0. Cash 205.0."}
+        ]
+      },
+      "2023": {
+        "line_items": {"revenue": 2090.0, "ebitda": 352.0, "net_income": 151.0, "net_debt": 575.0, "total_assets": 3520.0, "cash": 221.0},
+        "pages": [
+          {"page": 5, "section": "Highlights", "design_tokens": 2500,
+           "text": "USD millions. Revenue 2,090.0. EBITDA 352.0. Net income 151.0. Net debt 575.0. Total assets 3,520.0. Cash 221.0."}
+        ]
+      },
+      "2024": {
+        "line_items": {"revenue": 2210.0, "ebitda": 371.0, "net_income": 162.0, "net_debt": 530.0, "total_assets": 3650.0, "cash": 240.0},
+        "pages": [
+          {"page": 5, "section": "Highlights", "design_tokens": 2500,
+           "text": "USD millions. Revenue 2,210.0. EBITDA 371.0. Net income 162.0. Net debt 530.0. Total assets 3,650.0. Cash 240.0."},
+          {"page": 40, "section": "Workforce", "design_tokens": 2500,
+           "text": "Delta had 9,150 employees at 31 December 2024 (2023: 8,870)."}
+        ]
+      }
+    }
+  }
+}

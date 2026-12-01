@@ -1,0 +1,7 @@
+/* ffn-params: parameter-count calculator for standard vs SwiGLU FFN. Uses course.css tokens. */
+.ffn-params { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; background: var(--surface); }
+.ffn-params .fp-ctl { display: grid; grid-template-columns: 7rem 1fr 4.5rem; gap: 0.4rem 0.8rem; align-items: center; font-size: 0.85rem; margin-bottom: 0.6rem; }
+.ffn-params .fp-ctl output { font-family: var(--mono); font-size: 0.75rem; text-align: right; }
+.ffn-params table { margin: 0.4rem 0 0; font-family: var(--mono); font-size: 0.78rem; }
+.ffn-params td.n, .ffn-params th.n { text-align: right; }
+.ffn-params tr.hl td { color: var(--accent); font-weight: 600; }

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPE Tokenization Cheat Sheet</title>
+<link rel="stylesheet" href="../../assets/course.css">
+<style>
+  .card { border: 1px solid var(--rule); border-radius: 6px; padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+  .card h2 { margin-top: 0; font-size: 1.2rem; }
+  .card > :last-child { margin-bottom: 0; }
+  .from { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="page">
+
+<p class="kicker">BPE Tokenization · Reference</p>
+<h1>BPE tokenization cheat sheet</h1>
+<p class="subtitle">Both lessons, compressed.</p>
+
+<section class="card">
+  <h2>Why subwords</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Vocabulary</th><th>Unseen word</th><th>Sequence</th></tr>
+    <tr><td>Words</td><td>huge</td><td>OOV</td><td>short</td></tr>
+    <tr><td>Characters</td><td>tiny</td><td>fine</td><td>long</td></tr>
+    <tr><td>Subwords / byte BPE</td><td>chosen</td><td>fine</td><td>in between</td></tr>
+  </table>
+  </div>
+  <p>Byte-level base vocabulary is 256, against 130,000+ for Unicode code points. Nothing is ever out of vocabulary.</p>
+  <p class="from">Lesson <a href="../lessons/0001-why-subword-and-bpe-training.html">01</a> · <a href="https://arxiv.org/abs/1508.07909">Sennrich et al. 2016</a>, <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf">GPT-2 paper §2.2</a></p>
+</section>
+
+<section class="card">
+  <h2>Training (the whole algorithm)</h2>
+<pre>ids = list(text.encode("utf-8"))           # 0..255
+for i in range(num_merges):
+    stats = get_stats(ids)                  # count adjacent pairs
+    pair  = max(stats, key=stats.get)       # most frequent (ties: first seen)
+    ids   = merge(ids, pair, 256 + i)       # replace all occurrences
+    merges[pair] = 256 + i</pre>
+  <p class="math">vocab size = 256 + merges + special tokens</p>
+  <p>Output = ordered merge list. Compression ratio = bytes / tokens (1.0 before any merge). Toy: 44 bytes → 14 tokens after 10 merges = 3.14.</p>
+  <p class="from">Exercise: <code>exercises/l0001_train_bpe.py</code> · <a href="https://github.com/karpathy/minbpe">minbpe</a></p>
+</section>
+
+<section class="card">
+  <h2>Encode and decode</h2>
+<pre>encode: ids = bytes(text)
+        loop: pair = adjacent pair with LOWEST merge id
+              if pair not in merges: stop
+              ids = merge(ids, pair, merges[pair])
+decode: b"".join(vocab[i] for i in ids).decode("utf-8", errors="replace")</pre>
+  <p>Rank order matters: later merges are built from earlier tokens. Decode(encode(s)) == s always, since tokens are fixed byte strings.</p>
+  <p class="from">Lesson <a href="../lessons/0002-encoding-and-quirks.html">02</a> · Exercise: <code>exercises/l0002_encode_decode.py</code></p>
+</section>
+
+<section class="card">
+  <h2>Regex pre-tokenization</h2>
+  <p>Split text into chunks first; BPE runs inside each chunk, so merges never cross a boundary (stops <i>dog.</i> <i>dog!</i> <i>dog?</i> eating vocabulary slots; spaces are the exception).</p>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>GPT-2 (<code>r50k</code>)</th><th>GPT-4 (<code>cl100k</code>)</th></tr>
+    <tr><td>Digits</td><td>whole run <code>␣\p{N}+</code></td><td><code>\p{N}{1,3}</code>: groups of ≤3</td></tr>
+    <tr><td>Contractions</td><td>lowercase only</td><td>case-insensitive</td></tr>
+    <tr><td>Leading space</td><td>joins next word</td><td>joins next word</td></tr>
+  </table>
+  </div>
+  <p class="from"><a href="https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py">tiktoken openai_public.py</a> · <a href="https://github.com/karpathy/minbpe/blob/master/minbpe/regex.py">minbpe regex.py</a></p>
+</section>
+
+<section class="card">
+  <h2>Special tokens</h2>
+  <p>Not learned. Ids sit after the last merge. <code>&lt;|endoftext|&gt;</code>: 50256 (GPT-2), 100257 (cl100k), 199999 (o200k). Matched first and mapped straight to ids; opt-in (<code>allowed_special</code>) so user text cannot inject control tokens.</p>
+</section>
+
+<section class="card">
+  <h2>Quirks → cause</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th>Symptom</th><th>Cause</th></tr>
+    <tr><td>Weak arithmetic</td><td>numbers split into inconsistent chunks</td></tr>
+    <tr><td>Whitespace sensitivity</td><td>leading space is part of the token (<code>␣is</code> ≠ <code>is</code>)</td></tr>
+    <tr><td>Bad spelling, string reversal</td><td>model sees ids, not letters</td></tr>
+    <tr><td>Non-English costs more</td><td>merges learned from mostly English; up to 15× token gap between languages (Petrov et al.); 3 bytes/char for Japanese in UTF-8</td></tr>
+    <tr><td>Glitch tokens</td><td>token exists in the tokenizer’s data but was barely seen in the model’s training</td></tr>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Vocabulary size trade-off</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th></th><th>Bigger <var>V</var></th><th>Smaller <var>V</var></th></tr>
+    <tr><td>Embedding + output matrices (<var>V</var>×<var>d</var> each)</td><td>larger</td><td>smaller</td></tr>
+    <tr><td>Tokens per text, attention cost, KV cache</td><td>lower</td><td>higher</td></tr>
+    <tr><td>Rare-token training signal</td><td>thin</td><td>strong</td></tr>
+  </table>
+  </div>
+  <p>GPT-2: <var>V</var> = 50,257, <var>d</var> = 768 (117M model) → 50,257 × 768 ≈ 38.6M per matrix. cl100k ≈ 100k, o200k ≈ 200k.</p>
+</section>
+
+<section class="card">
+  <h2>Interview one-liners</h2>
+  <p><em>“Subwords keep the vocabulary fixed without out-of-vocabulary words, and keep sequences shorter than characters. BPE starts from the 256 bytes, repeatedly merges the most frequent adjacent pair into a new token, and the vocabulary size is 256 plus the number of merges.”</em></p>
+  <p><em>“To encode, split by regex, then replay the learned merges in the order they were learned. Many LLM quirks (arithmetic, spelling, non-English cost, glitch tokens) are tokenizer artefacts: the model sees token ids, not characters.”</em></p>
+</section>
+
+</main>
+</body>
+</html>

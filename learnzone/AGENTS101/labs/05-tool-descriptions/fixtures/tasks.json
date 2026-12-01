@@ -1,0 +1,416 @@
+{
+ "_note": "20 questions over the fictional filings. gold_calls and answer are what a correct run does; accuracy is computed against them.",
+ "tasks": [
+  {
+   "id": "t01",
+   "question": "ACME SA FY2024 net debt, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2024,
+      "line_item": "net_debt"
+     }
+    }
+   ],
+   "answer": {
+    "value": 412.0,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t02",
+   "question": "ACME SA FY2023 revenue, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2023,
+      "line_item": "revenue"
+     }
+    }
+   ],
+   "answer": {
+    "value": 1712.0,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t03",
+   "question": "ACME SA FY2022 EBITDA, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2022,
+      "line_item": "ebitda"
+     }
+    }
+   ],
+   "answer": {
+    "value": 255.7,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t04",
+   "question": "Corvo SpA FY2024 net income, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Corvo SpA",
+      "fiscal_year": 2024,
+      "line_item": "net_income"
+     }
+    }
+   ],
+   "answer": {
+    "value": 41.25,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t05",
+   "question": "Corvo SpA FY2023 cash, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Corvo SpA",
+      "fiscal_year": 2023,
+      "line_item": "cash"
+     }
+    }
+   ],
+   "answer": {
+    "value": 49.7,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t06",
+   "question": "ACME SA total assets in its latest annual report, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2024,
+      "line_item": "total_assets"
+     }
+    }
+   ],
+   "answer": {
+    "value": 2950.0,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t07",
+   "question": "Corvo SpA FY2024 revenue, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Corvo SpA",
+      "fiscal_year": 2024,
+      "line_item": "revenue"
+     }
+    }
+   ],
+   "answer": {
+    "value": 684.2,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t08",
+   "question": "ACME SA FY2023 cash, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2023,
+      "line_item": "cash"
+     }
+    }
+   ],
+   "answer": {
+    "value": 160.2,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t09",
+   "question": "Delta Holdings Inc FY2024 revenue, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Delta Holdings Inc",
+      "fiscal_year": 2024,
+      "line_item": "revenue"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "USD",
+      "quote_currency": "EUR",
+      "rate_date": "2024-12-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 2121.6,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t10",
+   "question": "Delta Holdings Inc net debt last year, in EUR millions? (The latest report is FY2024.)",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Delta Holdings Inc",
+      "fiscal_year": 2023,
+      "line_item": "net_debt"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "USD",
+      "quote_currency": "EUR",
+      "rate_date": "2023-12-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 523.25,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t11",
+   "question": "Delta Holdings Inc FY2022 net income, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Delta Holdings Inc",
+      "fiscal_year": 2022,
+      "line_item": "net_income"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "USD",
+      "quote_currency": "EUR",
+      "rate_date": "2022-12-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 131.6,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t12",
+   "question": "Brightwater plc FY2024 revenue, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Brightwater plc",
+      "fiscal_year": 2024,
+      "line_item": "revenue"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "GBP",
+      "quote_currency": "EUR",
+      "rate_date": "2024-03-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 1123.2,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t13",
+   "question": "Brightwater plc FY2023 EBITDA, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Brightwater plc",
+      "fiscal_year": 2023,
+      "line_item": "ebitda"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "GBP",
+      "quote_currency": "EUR",
+      "rate_date": "2023-03-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 146.6,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t14",
+   "question": "Brightwater plc FY2024 net debt, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Brightwater plc",
+      "fiscal_year": 2024,
+      "line_item": "net_debt"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "GBP",
+      "quote_currency": "EUR",
+      "rate_date": "2024-03-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 362.7,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t15",
+   "question": "Delta Holdings Inc FY2024 cash, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_get_line_item",
+     "args": {
+      "company": "Delta Holdings Inc",
+      "fiscal_year": 2024,
+      "line_item": "cash"
+     }
+    },
+    {
+     "tool": "fx_get_closing_rate",
+     "args": {
+      "base_currency": "USD",
+      "quote_currency": "EUR",
+      "rate_date": "2024-12-31"
+     }
+    }
+   ],
+   "answer": {
+    "value": 230.4,
+    "unit": "EUR millions"
+   }
+  },
+  {
+   "id": "t16",
+   "question": "How many employees did ACME SA have at the end of FY2024?",
+   "gold_calls": [
+    {
+     "tool": "filings_search_report",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2024
+     }
+    }
+   ],
+   "answer": {
+    "value": 6420,
+    "unit": "employees"
+   }
+  },
+  {
+   "id": "t17",
+   "question": "Corvo SpA FY2024 proposed dividend, in EUR per share?",
+   "gold_calls": [
+    {
+     "tool": "filings_search_report",
+     "args": {
+      "company": "Corvo SpA",
+      "fiscal_year": 2024
+     }
+    }
+   ],
+   "answer": {
+    "value": 0.42,
+    "unit": "EUR per share"
+   }
+  },
+  {
+   "id": "t18",
+   "question": "Brightwater plc lease liabilities at the end of FY2024, in GBP millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_search_report",
+     "args": {
+      "company": "Brightwater plc",
+      "fiscal_year": 2024
+     }
+    }
+   ],
+   "answer": {
+    "value": 88.4,
+    "unit": "GBP millions"
+   }
+  },
+  {
+   "id": "t19",
+   "question": "How many employees did Delta Holdings Inc have at the end of FY2024?",
+   "gold_calls": [
+    {
+     "tool": "filings_search_report",
+     "args": {
+      "company": "Delta Holdings Inc",
+      "fiscal_year": 2024
+     }
+    }
+   ],
+   "answer": {
+    "value": 9150,
+    "unit": "employees"
+   }
+  },
+  {
+   "id": "t20",
+   "question": "ACME SA order backlog at the end of FY2023, in EUR millions?",
+   "gold_calls": [
+    {
+     "tool": "filings_search_report",
+     "args": {
+      "company": "ACME SA",
+      "fiscal_year": 2023
+     }
+    }
+   ],
+   "answer": {
+    "value": 2100.0,
+    "unit": "EUR millions"
+   }
+  }
+ ]
+}
